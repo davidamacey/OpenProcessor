@@ -443,18 +443,99 @@ def _stub_a_page(monkeypatch: pytest.MonkeyPatch, keys: list[int]) -> None:
     monkeypatch.setattr(search, 'collections_found', collections)
 
 
+def _class_evidence(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]) -> None:
+    """Photo 5 holds a dog item at 0.6; video 7 a puppy track at 0.8 (and a dog one at 0.5), video 9 a doubtful
+    dog glimpse at 0.3."""
+
+    async def best_items(
+        _s: Any, _p: Any, ids: list[int], where: Any, params: Any, *, cap: int
+    ) -> tuple[list[tuple[int, float]], bool]:
+        seen['ids'] = list(ids)
+        seen['items_where'] = list(where)
+        return [(5, 0.6)], False
+
+    async def best_tracks(
+        _s: Any, _p: Any, names: Any, where: Any, params: Any, *, cap: int
+    ) -> tuple[list[object_reads.ObjectTrack], bool]:
+        seen['names'] = list(names)
+        seen['tracks_where'] = list(where)
+        return [
+            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8),
+            object_reads.ObjectTrack(9, 1, 'dog', 1.0, 2.0, 1.5, 0.3),
+        ], False
+
+    async def storyboards(*_a: Any) -> dict:
+        return {}
+
+    monkeypatch.setattr(search.reads, 'best_items', best_items)
+    monkeypatch.setattr(object_reads, 'best_tracks', best_tracks)
+    monkeypatch.setattr(moments, 'storyboards', storyboards)
+
+
 @pytest.mark.asyncio
-async def test_a_class_chip_gives_each_video_tile_its_object_moment(
+async def test_a_class_chip_alone_lists_the_class_strongest_first_and_each_video_at_its_best_track(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The ch14 objects row picked the class "dog" with ``media_kind=video``: the list came newest first, so a
+    video with one doubtful dog frame stood beside a video full of dogs (precision at 10 was 0.42). The class's
+    own list ranks by the best evidence of the class, the detector's confidence pooled by the maximum."""
     _stub_a_page(monkeypatch, [7, 5])
+    seen: dict[str, Any] = {}
+    _class_evidence(monkeypatch, seen)
     got = await search.search_library(
         cast('Any', None), PROJECT, SearchQuery(class_name=['dog']), _ENCODER
     )
-    video, photo = got.photos
+    assert len(got.photos) == 3
+    video, photo, glimpse = got.photos
     assert video.moment is not None
     assert (video.moment.why, video.moment.t_s) == ('object', 21.0), 'the best track of the family'
     assert photo.moment is None
+    assert glimpse.moment is not None
+    assert glimpse.moment.t_s == 1.5
+    assert (seen['ids'], seen['names']) == ([1, 2], ['dog', 'puppy'])
+    assert seen['items_where'] == seen['tracks_where'], 'both halves keep what the filter keeps'
+    assert any('video_object_tracks' in w for w in seen['tracks_where']), (
+        'the class chip is a filter'
+    )
+    assert (got.total, got.total_capped) == (3, False)
+
+
+@pytest.mark.asyncio
+async def test_the_viewer_steps_through_a_class_chips_list_in_its_ranked_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.schemas.curation.library_organise import NeighboursQuery
+
+    _stub_a_page(monkeypatch, [7, 5])
+    _class_evidence(monkeypatch, {})
+    stepped: dict[str, Any] = {}
+
+    async def own_key(*_a: Any) -> int:
+        return 5
+
+    async def pinned(_s: Any, keys: list[int]) -> dict:
+        return {}
+
+    async def timeline_neighbours(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError('a class chip steps through its ranked list, not the timeline')
+
+    def answer(before: list[int], after: list[int], *_a: Any) -> Any:
+        stepped.update(before=before, after=after)
+        return None
+
+    monkeypatch.setattr(search.timeline, 'photo_key', own_key)
+    monkeypatch.setattr(search.timeline, 'neighbours', timeline_neighbours)
+    monkeypatch.setattr(search.timeline, 'neighbours_answer', answer)
+    monkeypatch.setattr(search, 'pin_pictures', pinned)
+    monkeypatch.setattr(search, 'pin_media_kinds', pinned)
+    await search.search_neighbours(
+        cast('Any', None),
+        PROJECT,
+        'abc',
+        NeighboursQuery(context='search', class_name=['dog'], reach=5),
+        _ENCODER,
+    )
+    assert stepped == {'before': [7], 'after': [9]}
 
 
 @pytest.mark.asyncio

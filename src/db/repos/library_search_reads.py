@@ -1,9 +1,11 @@
-"""The reads of the library search: the ranked word matches and the suggestions.
+"""The reads of the library search: the ranked word matches, the photos of a class strongest first, and the
+suggestions.
 
 Every function takes a session inside ``project_tx``. The word list is the photos the library filter
 keeps whose search copy matches the words (``ix_photo_search_doc``, GIN, read for the bound project by
 the definer function ``op_photos_matching``: ``@@`` is not leakproof), ranked by ``ts_rank_cd``
-(PostgreSQL 18, "Controlling Text Search": ranking search results) and cut to a bound. The
+(PostgreSQL 18, "Controlling Text Search": ranking search results) and cut to a bound. The class list is the
+photos holding a class of a family by their best item of it (``ix_item_state_class_updated``). The
 suggestions read small registries by their listing index (``ix_entity_state_list``), the project's
 class table, and the place names of ``geo_places`` kept to the places the library holds
 (``ix_photo_places_filter``, every column of it probed).
@@ -14,9 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import ARRAY, Integer, TextClause, bindparam, text
 
 from src.db.repos.person_faces import OWNING
+from src.db.repos.video_moment_reads import keeps
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -56,6 +59,63 @@ async def ranked_words(
         text(ranked_words_sql(where)), {**params, 'search_words': words, 'search_limit': limit}
     )
     return [int(r[0]) for r in rows]
+
+
+BEST_CANDIDATES_MAX = 5_000
+"""The most photos of a class the class list ranks before the filter probes them, the strongest first; past it the
+list is bounded (ten times the search's depth, so a filter that keeps one photo in ten still fills it)."""
+
+
+def best_items_sql(where: Sequence[str]) -> str:
+    """The photos the filter ``where`` keeps that hold an item of the classes ``:class_ids``, each as strong as its
+    best item of them (a class a person validated counts 1, else the stored confidence), the strongest first (ties
+    newest first), at most ``:class_cap``; each row carries how many candidates were ranked.
+
+    The family's items are read by the project's class index and reduced to one row per photo; the strongest
+    ``:class_read_cap`` of them are the candidates, and only those are probed in ``photo_state`` by its key."""
+    return (
+        'WITH c AS MATERIALIZED (SELECT st.photo_key, '  # nosec B608  constant fragments; values are bound
+        'max(CASE WHEN st.class_validated THEN 1.0 ELSE COALESCE(st.class_confidence, 0.0) END) AS best '
+        'FROM item_state st WHERE st.project_id = :class_project AND st.class_id = ANY(:class_ids) '
+        'GROUP BY st.photo_key ORDER BY best DESC, st.photo_key DESC LIMIT :class_read_cap) '
+        'SELECT c.photo_key, c.best, (SELECT count(*) FROM c) AS n_ranked FROM c '
+        f'WHERE {keeps("c.photo_key", where)} ORDER BY c.best DESC, c.photo_key DESC LIMIT :class_cap'
+    )
+
+
+def best_items_text(where: Sequence[str]) -> TextClause:
+    """:func:`best_items_sql` as the statement the class list runs, its ids bound as a typed array."""
+    return text(best_items_sql(where)).bindparams(bindparam('class_ids', type_=ARRAY(Integer)))
+
+
+async def best_items(
+    session: AsyncSession,
+    project: uuid.UUID,
+    class_ids: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+    *,
+    cap: int,
+) -> tuple[list[tuple[int, float]], bool]:
+    """``(photo_key, strength)`` of the photos of the classes ``class_ids`` the filter keeps, strongest first (at
+    most ``cap``), and whether a bound cut the list (more photos could hold the class). No class reads nothing."""
+    if not class_ids:
+        return [], False
+    rows = (
+        await session.execute(
+            best_items_text(where),
+            {
+                **params,
+                'class_project': project,
+                'class_ids': sorted(set(class_ids)),
+                'class_read_cap': BEST_CANDIDATES_MAX,
+                'class_cap': cap,
+            },
+        )
+    ).all()
+    ranked = int(rows[0][2]) if rows else 0
+    found = [(int(r[0]), float(r[1])) for r in rows]
+    return found, len(found) >= cap or ranked >= BEST_CANDIDATES_MAX
 
 
 _KEYWORDS = (
