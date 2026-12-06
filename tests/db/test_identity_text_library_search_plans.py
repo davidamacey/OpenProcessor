@@ -218,7 +218,10 @@ def test_the_estimate_counts_the_vehicle_photos_of_the_project_by_its_index(seed
         estimate.PHOTOS_WITH_VEHICLES_SQL,
         {'project': project, 'classes': ['car', 'bus'], 'floor': 534},
     )
-    assert 'ix_item_state_project_key' in plan, plan
+    # the project's items are walked through an index on project_id (the planner takes the partial class index
+    # at this size: its predicate holds for every item with a detected class); never a scan of the table
+    assert 'ix_item_state_project_key' in plan or 'ix_item_state_detector_class' in plan, plan
+    assert 'pk_photos' in plan, plan
     _no_scan(plan, ('item_state', 'photos'))
 
 

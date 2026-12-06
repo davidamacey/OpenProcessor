@@ -2,8 +2,10 @@
 
 One statement, run inside the caller's ``project_tx`` as the application role. It is a module constant so the
 plan test (``tests/db/test_identity_text_library_search_plans.py``) reads the very text the code sends. The
-statement walks the project's items through ``ix_item_state_project_key`` and reads each photo by its primary
-key; the vehicle test is the plate pass's own (``IDENTITY_TEXT_VEHICLE_MIN_PX``, the box's longer side in
+statement walks the project's items through an index on ``project_id`` (``ix_item_state_project_key``, or the
+partial ``ix_item_state_detector_class`` when the planner prices that lower: every item with a detected class is
+in it) and reads each photo by its primary key (``pk_photos``), never by a scan of either table; the vehicle test
+is the plate pass's own (``IDENTITY_TEXT_VEHICLE_MIN_PX``, the box's longer side in
 native pixels), so the count is the photos the pass would search for plates.
 """
 
