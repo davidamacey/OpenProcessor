@@ -5,15 +5,18 @@ The statement that reads the still is planned in ``tests/db/test_video_plans.py`
 from __future__ import annotations
 
 import contextlib
+import json
 import uuid
 from typing import Any
 
 import pytest
 from fastapi import HTTPException
 
-from src.clients import photo_path_errors
+from src.clients import frame_engine, photo_path_errors
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_people_reads as reads
+from src.domain import frame_engine_wire as wire, video_keys
+from src.domain.content_ref import ContentRef
 from src.routers.curation import library_people
 from src.schemas.curation.library_people import FaceThumbnailQuery
 from src.services.curation import derived_files
@@ -178,3 +181,54 @@ async def test_the_thumbnail_of_a_video_face_whose_still_cannot_be_read_is_the_t
     assert refused.value.status_code == 404
     detail: Any = refused.value.detail
     assert detail['error'] == 'source_missing'
+
+
+class _FrontReading:
+    """The photo front, answering every key with one content (a file it could read)."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def fingerprint(self, keys: Any) -> list[Any]:
+        self.asked.extend(keys)
+        return [ContentRef(size=900, imohash='ab' * 16, sha256='cd' * 32) for _ in keys]
+
+
+@pytest.mark.asyncio
+async def test_a_video_face_is_rendered_from_the_still_key_the_native_front_and_engine_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The key the front fingerprints and the engine is told to read is the Rust form of the kept still
+    (``projects/<n>/derived/video/<32 hex>/stills/<9 digits>.jpg``, the one shape of ``check_stored_source``
+    in ``native/op_local_file/src/key.rs``), and the files are written under the same project."""
+    still = video_keys.still_file(7, IMAGE, 12.5)
+    front = _FrontReading()
+    sent: dict[str, Any] = {}
+
+    async def nothing_stored(*_a: Any) -> list[derived_files.CropCut]:
+        return [derived_files.CropCut(BOX, max_side=160)]
+
+    async def call_engine(_pool: Any, source: Any, _plan: Any, **kwargs: Any) -> Any:
+        sent['source'] = source
+        sent['derived'] = kwargs['derived']
+        name = derived_files.CropCut(BOX, max_side=160).name
+        return type('Answer', (), {'outputs': {wire.DERIVED_NAMES: [name.encode()]}})()
+
+    @contextlib.asynccontextmanager
+    async def pool() -> Any:
+        yield object()
+
+    monkeypatch.setattr(derived_files, 'missing_crop_cuts', nothing_stored)
+    monkeypatch.setattr(derived_files, 'current_project_key', lambda: 7)
+    monkeypatch.setattr(derived_files.photo_path, 'get_photo_path_client', lambda: front)
+    monkeypatch.setattr(derived_files, 'call_engine', call_engine)
+    monkeypatch.setattr(derived_files, '_engine_pool', pool)
+    cut = faces.face_source(_video(), _found(still))
+    await derived_files.crop_store_key(cut, BOX, max_side=160)
+
+    assert still == f'store/projects/7/derived/video/{IMAGE.hex}/stills/000012500.jpg'
+    assert front.asked == [still]
+    assert json.loads(frame_engine.source_document(sent['source']))['key'] == still.removeprefix(
+        'store/'
+    )
+    assert (sent['derived'].project_key, sent['derived'].image_id) == (7, IMAGE.hex)
