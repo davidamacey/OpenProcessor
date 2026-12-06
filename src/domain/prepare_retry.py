@@ -1,10 +1,14 @@
-"""When a failed storyboard is made again (pure rules; the prepare-ahead pass applies them).
+"""When a failed preparation is made again (pure rules; the prepare-ahead pass applies them).
 
-An attempt is one job, named by an idempotency key of the video, a digest of the stream facts the scan stored and
+One rule serves the storyboard and the prepared versions (remux, transcode, preview): after a failure the next
+attempt waits :data:`BACKOFF_S` for each failure in turn and then :data:`DAILY_S`; after :data:`MAX_ATTEMPTS` the
+video is left alone until its facts change; a failure that the same input will always repeat (:data:`PERMANENT`) is
+not retried until the facts change; changed facts (:func:`facts_digest`) start the count again at once.
+
+A storyboard attempt is one job, named by an idempotency key of the video, a digest of the stream facts the scan stored and
 the attempt number, so a new attempt is a new row and a changed input (the scan stored another duration, size or
-codec) starts the count again at once. After a failure the next attempt waits :data:`BACKOFF_S` for each failure in
-turn and then :data:`DAILY_S`; after :data:`MAX_ATTEMPTS` the video is left alone until its facts change. A failure
-that the same input will always repeat (:data:`PERMANENT`) is not retried until the facts change.
+codec) starts the count again at once. A prepared version is one ``video_playables`` row that carries its
+``attempts`` and the ``facts_digest`` it started with (:func:`playable_retry_due`).
 """
 
 from __future__ import annotations
@@ -39,6 +43,29 @@ class Attempt:
     error_code: str | None
 
 
+def wait_over(attempts: int, since_failure_s: float) -> bool:
+    """Whether the wait after the ``attempts``-th failure (the first is 1) is over."""
+    wait = BACKOFF_S[attempts - 1] if attempts - 1 < len(BACKOFF_S) else DAILY_S
+    return since_failure_s >= wait
+
+
+def playable_retry_due(
+    *,
+    attempts: int,
+    row_digest: str | None,
+    digest: str,
+    failure: str | None,
+    since_failure_s: float,
+) -> bool:
+    """Whether a failed prepared version is made again now: its facts changed (a ``NULL`` digest counts as
+    changed), or the failure can be repeated, the attempts are not used and the wait is over."""
+    if row_digest != digest:
+        return True
+    if failure in PERMANENT or attempts >= MAX_ATTEMPTS:
+        return False
+    return wait_over(attempts, since_failure_s)
+
+
 def facts_digest(facts: VideoFacts) -> str:
     """A short digest of the stream facts: equal while the scan stores the same file facts."""
     return hashlib.sha256(repr(facts).encode()).hexdigest()[:12]
@@ -68,7 +95,6 @@ def next_attempt(
     last = history[attempt_key(photo_key, digest, done - 1)]
     if last.finished_s is None or last.error_code in PERMANENT:
         return None
-    wait = BACKOFF_S[done - 1] if done - 1 < len(BACKOFF_S) else DAILY_S
-    if now_s < last.finished_s + wait:
+    if not wait_over(done, now_s - last.finished_s):
         return None
     return attempt_key(photo_key, digest, done)

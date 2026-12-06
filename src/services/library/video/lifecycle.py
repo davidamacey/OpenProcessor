@@ -21,7 +21,7 @@ from src.config.media import MediaSettings
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_playables as repo
 from src.db.session import project_tx
-from src.domain import video_keys
+from src.domain import prepare_retry, video_keys
 from src.domain.video_codec import PREVIEW_BITRATE, PREVIEW_SECONDS
 from src.services.jobs.service import start_job
 
@@ -111,11 +111,16 @@ def refuse_size(facts: VideoFacts, mode: str, cap_bytes: int) -> bool:
     return expected_bytes(facts, mode) > cap_bytes // 2
 
 
-def _restartable(row: repo.PlayableRow) -> bool:
+def _restartable(row: repo.PlayableRow, digest: str | None = None) -> bool:
+    """A dead row, a retryable or old failure, or (with ``digest``, the facts now) a failure at other facts."""
     if row.dead:
         return True
-    return row.state == 'failed' and (
-        row.failure in RETRYABLE or row.since_update_s >= PLAYABLE_RETRY_AFTER_S
+    if row.state != 'failed':
+        return False
+    return (
+        row.failure in RETRYABLE
+        or row.since_update_s >= PLAYABLE_RETRY_AFTER_S
+        or (digest is not None and row.facts_digest != digest)
     )
 
 
@@ -177,6 +182,7 @@ async def _new_attempt(
     old: repo.PlayableRow | None,
     project_key: int,
     store: Store,
+    digest: str,
 ) -> int | None:
     """The key of a fresh row this call made, or ``None`` when another caller made or replaced it.
 
@@ -185,13 +191,15 @@ async def _new_attempt(
     """
     async with session_factory() as session, project_tx(session, project):
         if old is None:
-            key, created = await repo.insert_or_get(session, project, source.photo_key, mode)
+            key, created = await repo.insert_or_get(
+                session, project, source.photo_key, mode, digest
+            )
             return key if created else None
     folder = video_keys.playable_folder(project_key, source.image_id, mode, old.playable_key)
     await asyncio.to_thread(store.delete_prefix, folder)
     async with session_factory() as session, project_tx(session, project):
         key, created = await repo.supersede(
-            session, project, old.playable_key, source.photo_key, mode
+            session, project, old.playable_key, source.photo_key, mode, digest
         )
     return key if created else None
 
@@ -247,11 +255,14 @@ async def prepare(
         src.core.exceptions.RequestRejectedError: the job queue refused the start (503, 422).
     """
     old = await _read(session_factory, project, source.photo_key, mode)
-    if old is not None and not _restartable(old):
+    digest = prepare_retry.facts_digest(source.facts)
+    if old is not None and not _restartable(old, digest):
         return _present(old)
     if refuse_size(source.facts, mode, cache_cap_bytes() if cap_bytes is None else cap_bytes):
         return replace(_present(old), refused=True)
-    key = await _new_attempt(session_factory, project, source, mode, old, project_key, store)
+    key = await _new_attempt(
+        session_factory, project, source, mode, old, project_key, store, digest
+    )
     if key is not None:
         await _start(session_factory, project, source, mode, kind, key)
     return _present(await _read(session_factory, project, source.photo_key, mode))

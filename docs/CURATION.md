@@ -1041,10 +1041,12 @@ leaves out a video in the locked folder or the trash and a version that already 
 preparations and never takes the cache above 90 percent of its bound; with `OP_MEDIA_TRANSCODE=off` it makes no
 encoded version.
 
-A storyboard that fails is made again after 15 minutes, then 1 hour, then 4 hours, then daily, at most 10 attempts
-(`src/domain/storyboard_retry.py` holds the values). When the metadata scan stores other facts for the video (a
-corrected duration, another size or codec) the count starts again and the next pass tries at once. A failure the same
-file always repeats (`unsupported_input`) is not tried again until the facts change.
+A storyboard or a prepared version (remux, transcode, preview) that fails is made again by the same pass, not only when
+someone asks: after 15 minutes, then 1 hour, then 4 hours, then daily, at most 10 attempts
+(`src/domain/prepare_retry.py` holds the values). When the metadata scan stores other facts for the video (a corrected
+duration, another size or codec) the count starts again and the next pass tries at once. A failure the same file
+always repeats (`unsupported_input`) is not tried again until the facts change. A prepared version's row keeps its
+attempt count and the digest of the facts it was started with (`video_playables.attempts`, `facts_digest`).
 
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90

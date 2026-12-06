@@ -39,7 +39,7 @@ def test_the_revision_follows_the_scan_queue_and_is_followed_by_the_graph() -> N
     assert module.revision == '0050_ingest_source_errors_index'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0049_library_scan_queue'
-    assert code_head() == '0052_ui_preferences'
+    assert code_head() == '0056_playable_attempts'
 
 
 def test_the_index_matches_the_errors_statement_where_and_order() -> None:

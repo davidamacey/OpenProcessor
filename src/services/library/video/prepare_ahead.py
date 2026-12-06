@@ -12,9 +12,9 @@ tuple; nothing else in this module changes. For each video a source lists the jo
 
 (a Live photo's clip gets only the first: it is itself the hover play, and it has no scrubber)
 
-and skips whatever has a row already (ready, preparing or failed: a failed version is made again only when someone
-asks for it, so a broken file is not re-run every tick). A failed storyboard is the exception: it is made again after
-a growing wait, and at once when the scan stores other facts for the video (``domain/storyboard_retry``). A video in the locked folder or the trash is never listed
+and skips whatever has a row already (ready or preparing). A failed version or storyboard is made again after a
+growing wait, and at once when the scan stores other facts for the video; a failure the same file always repeats
+waits for changed facts (``domain/prepare_retry``), so a broken file is not re-run every tick. A video in the locked folder or the trash is never listed
 (``video_prepare_reads``). The pass is bounded: it stops after :data:`PER_TICK_CAP` starts, and it never starts a
 version that would take the cache above 90 percent of ``OP_MEDIA_CACHE_MAX_GB`` (the bound travels in the job's
 parameters, because the media workers have no ``.env``; the 10-minute tick is ``services/periodic/video_prepare.py``).
@@ -34,7 +34,7 @@ from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_prepare_reads as reads
 from src.db.session import async_session_factory, project_tx
-from src.domain import storyboard_retry as retry
+from src.domain import prepare_retry as retry
 from src.domain.video_playback import universal_version
 from src.domain.wire_ids import to_wire
 from src.services.jobs.service import start_job
@@ -117,14 +117,29 @@ class Budget:
 
 def missing_modes(candidate: reads.Candidate, *, encoder: bool) -> list[str]:
     """The modes to make for ``candidate``, the version everyone plays first: none for a file the scan could
-    not read, none that has a row, and no encoded mode when the server has no encoder."""
+    not read, none that has a row (a failed one is made again when ``prepare_retry`` says so), and no encoded mode
+    when the server has no encoder."""
     if candidate.facts.container is None:
         return []
     universal = universal_version(candidate.facts)
     modes: list[str] = [] if universal == 'none' else [universal]
     if candidate.kind == 'video':
         modes.append('preview')
-    return [m for m in modes if m not in candidate.made and (encoder or m not in ENCODED)]
+    digest = retry.facts_digest(candidate.facts)
+
+    def wanted(mode: str) -> bool:
+        failed = candidate.failed.get(mode)
+        if failed is not None:
+            return retry.playable_retry_due(
+                attempts=failed.attempts,
+                row_digest=failed.digest,
+                digest=digest,
+                failure=failed.failure,
+                since_failure_s=failed.since_s,
+            )
+        return mode not in candidate.made
+
+    return [m for m in modes if wanted(m) and (encoder or m not in ENCODED)]
 
 
 async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, key: str) -> bool:

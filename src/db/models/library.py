@@ -330,6 +330,10 @@ class VideoPlayable(Base):
     ready_s: Mapped[float | None] = mapped_column(REAL)
     bytes: Mapped[int] = mapped_column(BigInteger, server_default='0')
     failure: Mapped[str | None]
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default='1')
+    """Which attempt this row is at the same facts (``prepare_retry``); the next one inserts one more."""
+    facts_digest: Mapped[str | None]
+    """``prepare_retry.facts_digest`` of the stream facts the attempt started with; ``NULL``: made before 0056."""
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     last_played_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

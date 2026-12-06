@@ -20,12 +20,12 @@ missing and no statement runs per video. Statements and the index each uses (pla
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import text
 
-from src.domain.storyboard_retry import Attempt
+from src.domain.prepare_retry import Attempt
 from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
 
 
@@ -34,6 +34,17 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+@dataclass(frozen=True)
+class FailedMode:
+    """A prepared version whose last attempt failed: how many attempts there were at its facts, the digest of those
+    facts, the failure word and the seconds since it failed (the database clock when the list was read)."""
+
+    attempts: int
+    digest: str | None
+    failure: str | None
+    since_s: float
 
 
 @dataclass(frozen=True)
@@ -47,10 +58,13 @@ class Candidate:
     made: frozenset[str]
     has_storyboard: bool
     kind: Literal['video', 'motion']
+    failed: dict[str, FailedMode] = field(default_factory=dict)
 
 
 _MADE = (
-    '(SELECT COALESCE(array_agg(p.mode), CAST(ARRAY[] AS text[])) FROM video_playables p '
+    "(SELECT COALESCE(jsonb_agg(jsonb_build_object('mode', p.mode, 'state', p.state, 'attempts', p.attempts, "
+    "'digest', p.facts_digest, 'failure', p.failure, "
+    "'since_s', extract(epoch FROM now() - p.updated_at))), '[]'::jsonb) FROM video_playables p "
     'WHERE p.project_id = :project AND p.photo_key = ph.photo_key) AS made '
 )
 _COLUMNS = (
@@ -89,13 +103,20 @@ BEST_HIGHLIGHTS_SQL = text(
 
 def _candidate(row: object, kind: Literal['video', 'motion'] = 'video') -> Candidate:
     r = row._mapping  # type: ignore[attr-defined]
+    made = r['made']
+    failed = {
+        m['mode']: FailedMode(m['attempts'], m['digest'], m['failure'], float(m['since_s']))
+        for m in made
+        if m['state'] == 'failed'
+    }
     return Candidate(
         r['photo_key'],
         r['image_id'],
         facts_of_row(r),
-        frozenset(r['made']),
+        frozenset(m['mode'] for m in made),
         r['has_storyboard'],
         kind,
+        failed,
     )
 
 

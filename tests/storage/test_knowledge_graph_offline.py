@@ -71,8 +71,8 @@ def test_the_revision_follows_the_ingest_source_errors_index_and_is_the_head() -
     assert module.revision == '0051_knowledge_graph'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0050_ingest_source_errors_index'
-    # 0052_ui_preferences chains after it and is the head now
-    assert code_head() == '0052_ui_preferences'
+    # later revisions chain after it; 0056_playable_attempts is the head now
+    assert code_head() == '0056_playable_attempts'
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
         .get_revision(code_head())
