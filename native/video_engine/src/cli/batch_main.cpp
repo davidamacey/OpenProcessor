@@ -31,10 +31,12 @@
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <stop_token>
 #include <string>
-#include <thread>
 #include <vector>
 
+#include "cli/event_line.hpp"
+#include "cli/feed_and_drain.hpp"
 #include "pipeline/pipeline.hpp"
 
 namespace op::video_engine {
@@ -270,11 +272,7 @@ class Writer {
     google::protobuf::util::JsonPrintOptions options;
     options.preserve_proto_field_names = true;
     (void)google::protobuf::util::MessageToJsonString(e, &event_json, options);
-    const nlohmann::json line = {{"video", video.path},
-                                 {"ref", item.index},
-                                 {"event", nlohmann::json::parse(event_json)},
-                                 {"still_file", still_file}};
-    std::fprintf(out_, "%s\n", line.dump().c_str());
+    std::fprintf(out_, "%s\n", event_line(video.path, item.index, event_json, still_file).c_str());
     std::fflush(out_);
     return terminal;
   }
@@ -366,14 +364,14 @@ int run(Args args) {
   Writer writer(*pipeline, out, args.stills_dir);
   std::vector<std::unique_ptr<QueueSink>> sinks;
   std::mutex feed_mu;
-  std::condition_variable feed_cv;
+  std::condition_variable_any feed_cv;  // _any: its wait takes the feeder's stop token
   std::size_t slots_freed = 0;
   const auto deadline = t0 + std::chrono::seconds(args.deadline_s);
 
   // Feeds the list into free slots; a video's end frees its slot (after the mux releases it, so
   // a refused submit waits for the next end).
-  std::thread feeder([&] {
-    for (std::size_t i = 0; i < videos.size(); ++i) {
+  const auto feed = [&](const std::stop_token& stop) {
+    for (std::size_t i = 0; i < videos.size() && !stop.stop_requested(); ++i) {
       SlotJob job;
       v1::AnalyseRequest& r = job.request;
       r.set_video_ref(std::to_string(i));
@@ -400,21 +398,23 @@ int run(Args args) {
         std::unique_lock<std::mutex> lock(feed_mu);
         const std::size_t seen = slots_freed;
         // The slot frees shortly after the video's last event; check again at least each second.
-        feed_cv.wait_for(lock, std::chrono::seconds(1), [&] { return slots_freed != seen; });
-        if (Clock::now() > deadline) {
+        // A stop request (the drain threw) ends the wait at once.
+        feed_cv.wait_for(lock, stop, std::chrono::seconds(1), [&] { return slots_freed != seen; });
+        if (stop.stop_requested() || Clock::now() > deadline) {
           return;
         }
       }
     }
+  };
+  const bool finished = feed_and_drain(feed, [&] {
+    return writer.drain(videos, deadline, [&] {
+      {
+        std::lock_guard<std::mutex> lock(feed_mu);
+        ++slots_freed;
+      }
+      feed_cv.notify_all();
+    });
   });
-  const bool finished = writer.drain(videos, deadline, [&] {
-    {
-      std::lock_guard<std::mutex> lock(feed_mu);
-      ++slots_freed;
-    }
-    feed_cv.notify_all();
-  });
-  feeder.join();
   const double wall_s = std::chrono::duration<double>(Clock::now() - t0).count();
   const PipelineStats st = pipeline->stats();
   pipeline->stop();

@@ -14,7 +14,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(op_video_engine LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -177,6 +177,11 @@ if(OP_VE_TESTS)
   target_link_libraries(op_video_core_tests PRIVATE op_video_core)
   target_compile_definitions(op_video_core_tests PRIVATE
                              OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
+  # The batch CLI's exit paths (header-only parts, no NVIDIA or GStreamer header, no GPU).
+  op_ve_test(op_video_batch_tests tests/batch_feed_test.cpp)
+  target_include_directories(op_video_batch_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_link_libraries(op_video_batch_tests PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 
   if(OP_VE_PIPELINE)
     # -- the server's tests (lane L-VE1b) run against a fake VideoPipeline: no GPU, no DeepStream.
