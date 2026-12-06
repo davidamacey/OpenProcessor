@@ -1,0 +1,7 @@
+// Device signing for a phone build: the one setting a person sets for themselves.
+// Copy Local.xcconfig.example to Local.xcconfig (ignored by git) and put your team id in it. Without that file the
+// team is empty, which is right for the simulator and for the checks.
+// https://developer.apple.com/documentation/xcode/build-settings-reference ("#include?" is an optional include:
+// https://developer.apple.com/documentation/xcode/adding-a-build-configuration-file-to-your-project)
+OP_DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

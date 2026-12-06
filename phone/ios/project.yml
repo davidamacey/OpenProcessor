@@ -4,6 +4,9 @@
 # Settings follow the owner's other XcodeGen iPhone app (Swift 6 with complete concurrency checking,
 # approachable concurrency, user-script sandboxing, string catalogs, unit tests and UI tests in separate schemes).
 name: Cropwright
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 options:
   bundleIdPrefix: io.github.davidamacey
   createIntermediateGroups: true
@@ -30,9 +33,11 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # The core's static library has an arm64 simulator slice only (Apple silicon build host).
     "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
-    # The simulator runs the ad-hoc signed build (the keychain needs a signature); device signing is the
-    # release lane's.
-    CODE_SIGN_IDENTITY: "-"
+    # The simulator runs the ad-hoc signed build (the keychain needs a signature). A phone is signed by Xcode's
+    # automatic signing with the team named in Local.xcconfig (Signing.xcconfig, docs/phone_device_testing.md).
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: $(OP_DEVELOPMENT_TEAM)
 targets:
   # The UniFFI-generated Swift bindings, in a module of their own: the generator's output is not yet
   # Sendable-clean under Swift 6 (uniffi-rs issue 2448), so it stays in Swift 5 mode and the app, in

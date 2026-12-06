@@ -4,3 +4,4 @@ Cropwright.xcodeproj/
 .results/
 *.xcresult
 DerivedData/
+Local.xcconfig
