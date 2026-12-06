@@ -90,9 +90,23 @@ describe('nginx.conf X-Accel-Redirect', () => {
   it('no other location can reach the mounts', () => {
     const aliases = locations().filter((l) => /^\s*alias /m.test(l.body));
     expect(aliases.map((l) => l.head).sort()).toEqual([
+      '= /trust/ca.pem',
       '^~ /_op_source/',
       '^~ /_op_store/',
     ]);
+    for (const { head, body } of aliases.filter((l) => l.head !== '= /trust/ca.pem')) {
+      expect(directives(body)[0], head).toBe('internal;');
+    }
+  });
+
+  it('the one public alias is the authority certificate: an exact match on one file, never a folder or a mount', () => {
+    const lines = directives(location('= /trust/ca.pem'));
+    expect(lines).toContain('alias /run/secrets/op_tls/ca.pem;');
+    const aliasTargets = lines.filter((l) => l.startsWith('alias '));
+    expect(aliasTargets).toHaveLength(1);
+    expect(aliasTargets[0]).not.toMatch(/\/data\/|\/;$/);
+    expect(lines).not.toContain('internal;');
+    expect(lines).toContain('add_header Cache-Control "no-store";');
   });
 
   it('falls back to the API stream, asked without the header, when a file cannot be opened', () => {
