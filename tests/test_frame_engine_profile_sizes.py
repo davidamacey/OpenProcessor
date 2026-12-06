@@ -46,7 +46,12 @@ SETTING_RANGES = {
     )['ranges']
 }
 PROFILES = ROOT / 'config_templates' / 'profiles'
-NAMES = ('minimal', 'small', 'standard', 'full')
+NAMES = ('micro', 'minimal', 'small', 'standard', 'full')
+#: The profiles whose card floor and model memory the installer already knows (``_triton_need_gb``,
+#: ``_profile_min_free_gb``). ``micro`` is the tiny footprint's profile: its floor is the footprint
+#: table's ``MIN_FREE_VRAM_MIB`` (lane 8 reads it into the installer) and its engines' peak on a card
+#: held to 3.2 GiB free is measured in the wave (deployment_profiles_plan sections 6.3 and 11.3).
+FLOOR_NAMES = ('minimal', 'small', 'standard', 'full')
 KEYS = (
     'frame_engine_region_mib',
     'frame_engine_pool_mib',
@@ -311,7 +316,7 @@ def test_every_profiles_region_holds_the_largest_first_round_and_chunk_the_produ
         assert region == 1 << (need - 1).bit_length()
 
 
-@pytest.mark.parametrize('name', ['minimal', 'small', 'standard'])
+@pytest.mark.parametrize('name', ['micro', 'minimal', 'small', 'standard'])
 def test_the_smallest_sizes_are_what_the_formulas_give_with_one_lane_and_one_worker(
     name: str,
 ) -> None:
@@ -333,7 +338,7 @@ def test_the_engine_starts_with_the_profile_sizes(name: str) -> None:
         assert limits['lo'] <= value <= limits['hi'], f'{field}={value}'
 
 
-@pytest.mark.parametrize('name', NAMES)
+@pytest.mark.parametrize('name', FLOOR_NAMES)
 def test_the_engine_at_the_profile_sizes_fits_beside_the_models_on_the_profiles_smallest_card(
     name: str,
 ) -> None:
@@ -345,6 +350,20 @@ def test_the_engine_at_the_profile_sizes_fits_beside_the_models_on_the_profiles_
     assert _sh(f'_profile_for_free_gb {floor_gb[name]}') == name
     allowance = MINIMAL_ALLOWANCE_MIB if name == 'minimal' else 0
     assert MODELS_MIB[name] + _resident_mib(name) <= floor_gb[name] * 1024 + allowance
+
+
+def test_micro_is_the_tiny_footprints_profile_and_runs_one_lane_one_worker() -> None:
+    """The tiny footprint writes ``micro`` (``footprint_gpu_profile``) and the profile exists with the
+    smallest engine sizes; its lanes need no card arithmetic because one lane is the minimum."""
+    done = subprocess.run(
+        ['bash', '-c', f'source "{ROOT}/scripts/lib/footprint.sh"; footprint_gpu_profile tiny 4'],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert done.stdout.strip() == _profile('micro')['name'] == 'micro'
+    assert _sizes('micro') == SMALLEST
 
 
 def test_the_minimal_overrun_is_the_engines_working_size_and_is_documented() -> None:
@@ -366,7 +385,7 @@ def test_the_setup_mirror_equals_the_profile_file(name: str) -> None:
     )
 
 
-@pytest.mark.parametrize('name', NAMES)
+@pytest.mark.parametrize('name', FLOOR_NAMES)
 def test_each_profiles_lanes_are_what_the_lane_arithmetic_gives(name: str) -> None:
     """One lane at the smallest sizes; else what fits on the profile's smallest card beside its
     models (``frame_engine_lane_budget.profile_lanes``), at most the cap."""

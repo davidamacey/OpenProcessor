@@ -37,6 +37,7 @@ from src.config.project_context import current_project_id
 from src.db.repos.item_records import load_item_records
 from src.db.repos.selection_reads import selection_crop_ids
 from src.db.session import async_session_factory, project_tx
+from src.domain.staged_analysis import is_analysis_scope
 from src.services.curation import reprocess_job
 from src.services.curation.dataset_import.limits import reprocess_sync_max
 from src.services.curation.item_selection import (
@@ -45,6 +46,7 @@ from src.services.curation.item_selection import (
     SelectionError,
     resolve_selection,
 )
+from src.services.curation.reprocess_analysis import count_pending, require_library_for
 from src.services.curation.reprocess_embed_spec import EmbedSpec, plan_embed_counts
 from src.services.curation.reprocess_images import IMAGE_SCOPES, process_images
 from src.services.curation.reprocess_models import (
@@ -89,7 +91,9 @@ if TYPE_CHECKING:
 
 # Execution order: detection first, derived vectors last, so an embed pass
 # sees the items a detect pass just wrote.
-_ORDER: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'region', 'vlm', 'embed')
+_ORDER: tuple[ReprocessScope, ...] = (
+    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr',
+)  # fmt: skip
 
 ServiceFactory = Callable[[], Awaitable['CurationIngestService']]
 
@@ -167,7 +171,7 @@ async def resolve_images(
         return photos, len(wanted) - len(found), list(found)
     assert targets.filter is not None
     if has_image_selector(targets.filter):
-        return await photos_for_filter(targets.filter), 0, None
+        return await photos_for_filter(targets.filter, limit=targets.limit), 0, None
     if targets.limit is not None:
         crops = await _capped_crop_ids(targets)
         found = await item_keys_for_crop_ids(crops)
@@ -234,6 +238,8 @@ async def _plan_images(
         return await plan_open_vocab_scope(photos, result.not_found)
     if scope == 'embed' and embed is not None and photos:
         result.detail = {**await plan_embed_counts(photos, embed)}
+    if is_analysis_scope(scope):
+        result.detail = {'pending': await count_pending(scope, photos)}
     return result
 
 
@@ -257,11 +263,17 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
         if has_image_selector(flt):
             if any(s in ('region', 'vlm') for s in scopes):
                 raise ReprocessTargetsError(
-                    'all_images / open_vocab_status select images; region and vlm work on items'
+                    'all_images / open_vocab_status / analysis_pending select images; '
+                    'region and vlm work on items'
                 )
-            if flt != type(flt)(all_images=flt.all_images, open_vocab_status=flt.open_vocab_status):
+            if flt != type(flt)(
+                all_images=flt.all_images,
+                open_vocab_status=flt.open_vocab_status,
+                analysis_pending=flt.analysis_pending,
+            ):
                 raise ReprocessTargetsError(
-                    'all_images / open_vocab_status cannot be combined with the item selectors'
+                    'all_images / open_vocab_status / analysis_pending cannot be combined with the '
+                    'item selectors'
                 )
         elif region_only_fields(flt) and any(s != 'region' for s in scopes):
             raise ReprocessTargetsError(
@@ -269,6 +281,7 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
                 'they only combine with the region scope'
             )
     plan = ReprocessPlan(kind=kind, results=[])
+    await require_library_for(scopes)
     if any(s in IMAGE_SCOPES for s in scopes):
         plan.photos, plan.not_found_crops, crop_ids = await resolve_images(
             request, kind, with_items='embed' in scopes

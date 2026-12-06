@@ -526,7 +526,7 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         if recipe.runs_faces():
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
-        if recipe.runs('ocr', default=True):
+        if recipe.runs_text():
             branches.append('ocr')
             ocr = ocr_spec()
         if recipe.runs('signals', default=True):
@@ -595,7 +595,7 @@ async def run_engine_stage(
     )
     if isinstance(answer, EngineFailure):
         return answer
-    if library and (outage := await _face_outage(answer)) is not None:
+    if library and (outage := await face_outage(answer)) is not None:
         return outage
     plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
@@ -626,7 +626,9 @@ async def run_engine_stage(
             width,
             height,
             faces_on=service.recipe.runs_faces(),
-            text_on=service.recipe.runs('ocr', default=True),
+            text_on=service.recipe.runs_text(),
+            faces_pending=service.recipe.defers_faces(),
+            text_pending=service.recipe.defers_text(),
         )
         if library
         else None,
@@ -634,7 +636,7 @@ async def run_engine_stage(
     return EngineStaged(frame, items, answer.decode_route, errors)
 
 
-async def _face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:
+async def face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:
     """A failed face branch while the models are still loading (or Triton is unreachable) is an
     outage, not a verdict on the photo: the photo is refused as ``engine_unavailable`` and
     retried, so no ``failed`` face row is stored for it. A failed branch on a ready server stays

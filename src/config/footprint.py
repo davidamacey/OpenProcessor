@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.config.env import env_choice
+from src.config.env import env_bool, env_choice
 
 
 FOOTPRINTS: Final = ('tiny', 'small', 'standard')
@@ -55,3 +55,10 @@ def value(name: str, key: str) -> str:
         msg = f'unknown footprint {name!r} (known: {", ".join(FOOTPRINTS)})'
         raise ValueError(msg)
     return TABLE[key][FOOTPRINTS.index(name)]
+
+
+def staged_ingest() -> bool:
+    """``OP_STAGED_INGEST``: a library's ingest reads only the detector and the library vector and leaves its faces and
+    text for the ``faces`` and ``ocr`` scopes of the reprocess. Unset, the footprint's cell decides (``tiny`` true);
+    a value that is not a boolean raises ``EnvError``."""
+    return env_bool('OP_STAGED_INGEST', value(footprint(), 'OP_STAGED_INGEST') == 'true')

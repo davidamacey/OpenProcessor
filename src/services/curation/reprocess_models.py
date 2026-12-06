@@ -19,10 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.item_filter import ItemFilter
 from src.domain.open_vocab_status import OpenVocabStatus
+from src.domain.staged_analysis import AnalysisScope
 from src.services.curation.item_selection import Sample
 
 
-ReprocessScope = Literal['detect', 'open_vocab', 'region', 'vlm', 'embed']
+ReprocessScope = Literal['detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr']
 RegionMode = Literal['redetect', 'reverify']
 
 MAX_TARGET_IDS = 5000
@@ -58,8 +59,10 @@ class ReprocessFilter(ItemFilter):
     missing_provenance: bool = False
     all_images: bool = False
     open_vocab_status: list[OpenVocabStatus] = Field(default_factory=list)
-    """Image-level selectors (``all_images``, ``open_vocab_status``) select
-    photos (the open-vocabulary entry of the analysis ledger), so they also reach photos with no
+    analysis_pending: list[AnalysisScope] = Field(default_factory=list)
+    """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``) select
+    photos (the open-vocabulary entry of the analysis ledger, or the ``pending`` ledger entry of the
+    faces or text analysis a staged ingest left), so they also reach photos with no
     item yet; they only combine with the image-unit scopes and not with the item selectors."""
 
 

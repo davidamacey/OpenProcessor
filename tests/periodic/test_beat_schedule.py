@@ -60,6 +60,7 @@ EXPECTED = {
     'project_size_reconcile',
     'project_delete_sweep',
     'region_text_vote',
+    'staged_analysis',
     'phone_sync_prune',
     'phone_marks_reconcile',
     'accounts_prune',

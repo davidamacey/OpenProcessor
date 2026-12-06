@@ -5,21 +5,24 @@
 # The shell twin of export/trt_build_settings.py (a test keeps the rules
 # equal; both read trt_engine_batch.tsv): trtexec builds and the engine build stamp need the same answers the
 # Python exporters give.
-#   OP_TRT_BUILD_TARGET  default|small (GPU_PROFILE=minimal or small implies small: the profiles whose
-#                        card has no room for the default workspace pools)
+#   OP_TRT_BUILD_TARGET  default|small|micro (GPU_PROFILE=minimal or small implies small: the profiles whose
+#                        card has no room for the default workspace pools; GPU_PROFILE=micro implies micro:
+#                        the tiny footprint's 4 to 6 GB card, a 1 GB workspace and a max batch of 4)
 #   OP_TRT_WORKSPACE_GB  whole number >= 1, overrides every model
 
 [[ -n "${_TRT_SETTINGS_SH_LOADED:-}" ]] && return 0
 _TRT_SETTINGS_SH_LOADED=1
 _TRT_SETTINGS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# export/trt_build_settings.py holds the same max batch (a test keeps them equal).
+_TRT_MICRO_MAX_BATCH=4
 
-# trt_target: prints default or small; returns 1 (message on stderr) for any other value.
+# trt_target: prints default, small or micro; returns 1 (message on stderr) for any other value.
 trt_target() {
     case "${OP_TRT_BUILD_TARGET:-}" in
-        "") case "${GPU_PROFILE:-}" in minimal | small) echo small ;; *) echo default ;; esac ;;
-        default | small) echo "$OP_TRT_BUILD_TARGET" ;;
+        "") case "${GPU_PROFILE:-}" in minimal | small) echo small ;; micro) echo micro ;; *) echo default ;; esac ;;
+        default | small | micro) echo "$OP_TRT_BUILD_TARGET" ;;
         *)
-            echo "OP_TRT_BUILD_TARGET must be default or small, got '${OP_TRT_BUILD_TARGET}'" >&2; return 1
+            echo "OP_TRT_BUILD_TARGET must be default, small or micro, got '${OP_TRT_BUILD_TARGET}'" >&2; return 1
             ;;
     esac
 }
@@ -38,6 +41,9 @@ trt_workspace_gb() {
         return 0
     fi
     target="$(trt_target)" || return 1
+    if [[ "$target" == micro ]]; then
+        echo 1; return 0
+    fi
     if [[ "$target" == small ]]; then
         echo 2; return 0
     fi
@@ -54,8 +60,8 @@ trt_engine_default_batch() {
 }
 
 # trt_max_batch MODEL: the max batch MODEL's engine is built with; halved on the small target, never
-# below the small profile's Triton max_batch_size (16) and never above the default. Returns 1 for a model
-# that is not in the table.
+# below the small profile's Triton max_batch_size (16) and never above the default; at most 4 on the micro
+# target. Returns 1 for a model that is not in the table.
 trt_max_batch() {
     local default target half floor=16
     default="$(trt_engine_default_batch "$1")"
@@ -63,6 +69,10 @@ trt_max_batch() {
         echo "no engine max batch for '$1' in trt_engine_batch.tsv" >&2; return 1
     }
     target="$(trt_target)" || return 1
+    if [[ "$target" == micro ]]; then
+        ((default > _TRT_MICRO_MAX_BATCH)) && echo "$_TRT_MICRO_MAX_BATCH" || echo "$default"
+        return 0
+    fi
     if [[ "$target" != small ]]; then
         echo "$default"; return 0
     fi

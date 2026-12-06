@@ -46,6 +46,7 @@ from src.services.periodic import (
     serving_inventory,
     share_notify,
     share_sweep,
+    staged_analysis,
     sum_compact,
     upload_sweep,
     video_cache,
@@ -301,6 +302,12 @@ def region_text_vote_tick() -> None:
 def identity_text_purge_tick() -> None:
     """Start the purge of plate text in each library whose effective mode is off while it still holds a reading."""
     run_periodic('identity_text_purge', identity_text_purge.tick())
+
+
+@app.task(name='op.periodic.staged_analysis', **_TICK)
+def staged_analysis_tick() -> None:
+    """Start the follow-up of a staged ingest in each library that still has pending face or text analysis."""
+    run_periodic('staged_analysis', staged_analysis.tick())
 
 
 @app.task(name='op.periodic.library_zip_expire', **_TICK)

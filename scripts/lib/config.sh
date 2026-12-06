@@ -187,6 +187,9 @@ get_batch_sizes_string() {
     local profile="$1"
 
     case "$profile" in
+        micro)
+            echo "4"
+            ;;
         minimal)
             echo "4, 8, 16"
             ;;

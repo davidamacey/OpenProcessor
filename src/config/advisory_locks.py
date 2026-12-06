@@ -132,3 +132,7 @@ EMBEDDING_BACKFILL = 107
 # whose effective mode is off while it still holds a reading (the job itself is one at a time per project by its
 # exclusive group).
 IDENTITY_TEXT_PURGE_SWEEP = 108
+# pg_try_advisory_xact_lock(111, <project lock_key>): the ten-minute tick that starts the follow-up of a staged ingest (the
+# faces and ocr scopes of the reprocess) in a library that still holds pending face or text analysis; at most a few projects
+# per tick (the job itself is one at a time per project by the reprocess exclusive group).
+STAGED_ANALYSIS_SWEEP = 111

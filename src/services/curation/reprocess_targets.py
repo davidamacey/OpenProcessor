@@ -30,6 +30,7 @@ from src.db.repos.rerun_reads import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.domain.open_vocab_status import ledger_states
+from src.domain.staged_analysis import LEDGER_KIND, AnalysisScope
 from src.services.curation.item_selection import MAX_SELECTION_SCAN
 from src.services.curation.reprocess_models import MAX_TARGET_IDS, ReprocessFilter, ReprocessTargets
 
@@ -94,8 +95,11 @@ def validate_targets(targets: ReprocessTargets) -> str:
         targets.limit is not None
         and targets.filter is not None
         and has_image_selector(targets.filter)
+        and not targets.filter.analysis_pending
     ):
-        raise ReprocessTargetsError('limit applies to item filters, not to image-level selectors')
+        raise ReprocessTargetsError(
+            'limit applies to item filters and to analysis_pending, not to the other image-level selectors'
+        )
     if targets.filter is not None:
         try:
             refuse_pending(targets.filter)
@@ -106,7 +110,7 @@ def validate_targets(targets: ReprocessTargets) -> str:
 
 def has_image_selector(f: ReprocessFilter) -> bool:
     """The filter selects images (not items): see :class:`ReprocessFilter`."""
-    return f.all_images or bool(f.open_vocab_status)
+    return f.all_images or bool(f.open_vocab_status) or bool(f.analysis_pending)
 
 
 def has_profile_selector(f: ReprocessFilter) -> bool:
@@ -161,15 +165,56 @@ async def item_keys_on_photos(photo_keys: Sequence[int]) -> list[int]:
         return await item_keys_of_photos(session, photo_keys)
 
 
-async def photos_for_filter(f: ReprocessFilter) -> list[StoredPhoto]:
+async def photos_pending_analysis(
+    scopes: Sequence[AnalysisScope], *, limit: int | None = None
+) -> list[StoredPhoto]:
+    """The photos with a ``pending`` ledger row of any of ``scopes`` (``faces``, ``ocr``), in photo order, walked by
+    keyset (``ix_analysis_ledger_open``). With ``limit`` the first ``limit`` photos: the follow-up of a staged
+    ingest takes a bounded part of a backlog and the next run takes the rest. Without it a selection above
+    :data:`MAX_SELECTION_SCAN` photos is refused (never truncated).
+
+    Raises:
+        ReprocessTargetsError: more photos than the bound and no ``limit``.
+    """
+    project = current_project_id()
+    bound = MAX_SELECTION_SCAN if limit is None else limit
+    found: dict[int, StoredPhoto] = {}
+    for scope in scopes:
+        after = 0
+        while True:
+            async with async_session_factory()() as session, project_tx(session, project):
+                page = await photos_in_ledger_states(
+                    session,
+                    project,
+                    LEDGER_KIND[scope],
+                    ['pending'],
+                    after=after,
+                    limit=min(PHOTO_PAGE, bound + 1),
+                )
+            found.update((p.photo_key, p) for p in page)
+            if len(found) > bound or len(page) < min(PHOTO_PAGE, bound + 1):
+                break
+            after = page[-1].photo_key
+    photos = [found[k] for k in sorted(found)]
+    if limit is not None:
+        return photos[:limit]
+    if len(photos) > bound:
+        raise ReprocessTargetsError(f'the filter reaches more than {bound} photos; narrow it')
+    return photos
+
+
+async def photos_for_filter(f: ReprocessFilter, *, limit: int | None = None) -> list[StoredPhoto]:
     """The photos an image-unit filter names: every photo (``all_images``), the photos whose
-    open-vocabulary ledger entry is in the named states, or the photos holding an item the item filter
+    open-vocabulary ledger entry is in the named states, the photos whose faces or text analysis is
+    ``pending`` (``analysis_pending``, bounded by ``limit``), or the photos holding an item the item filter
     selects. Walked by keyset; a selection above :data:`MAX_SELECTION_SCAN` photos is refused (never
     truncated).
 
     Raises:
         ReprocessTargetsError: more photos than the bound.
     """
+    if f.analysis_pending:
+        return await photos_pending_analysis(f.analysis_pending, limit=limit)
     project = current_project_id()
     where = None if has_image_selector(f) else await item_base_where(f)
     out: list[StoredPhoto] = []
@@ -211,6 +256,7 @@ __all__ = [
     'photos_for_filter',
     'photos_for_image_ids',
     'photos_for_item_keys',
+    'photos_pending_analysis',
     'region_only_fields',
     'validate_targets',
 ]

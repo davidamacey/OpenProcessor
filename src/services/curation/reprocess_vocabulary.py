@@ -33,6 +33,8 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
     'region': ('Regions', 'Re-detect (or re-verify) the profile region on each selected item.'),
     'vlm': ('VLM labels', 'Regenerate the machine VLM labels and text reads.'),
     'embed': ('Embeddings', 'Recompute the stored image, crop and region vectors.'),
+    'faces': ('Faces', 'Find the faces of the photos whose face analysis is still waiting.'),
+    'ocr': ('Text', 'Read the text of the photos whose text analysis is still waiting.'),
 }
 
 #: Selectors only a reprocess has (the shared item filter's own fields are
@@ -48,6 +50,7 @@ FILTER_FIELD_LABELS: dict[str, str] = {
     'missing_provenance': 'Missing provenance',
     'all_images': 'All images',
     'open_vocab_status': 'Open vocabulary status',
+    'analysis_pending': 'Analysis waiting',
 }
 
 JOB_STATUS_LABELS: dict[str, str] = {
