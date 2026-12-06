@@ -1,0 +1,59 @@
+# OpenProcessor's PostgreSQL: the pinned pgvector image plus VectorChord, the vector index of every
+# embedding space (`vchordrq`, docs/research/vector_index_vectorchord.md; owner decision 27 Nov 2026).
+#
+# VectorChord is the maintained fork https://github.com/pgsty/vchord (release 1.5.0, 2026-11-24,
+# AGPL-3.0-only, ATTRIBUTION.md). TensorChord's repository stopped at 1.1.1 and its image ships an older
+# PostgreSQL 18 minor, and PGSTY publishes no image ("install the .deb package in your own image",
+# https://vchord.pgsty.com/docs/vchord/getting-started/installation/). The method is Immich's
+# (https://github.com/immich-app/base-images/blob/main/postgres/Dockerfile, read at 4a9a027, 2026-12-03):
+# build on the pgvector project's image for the PostgreSQL major and add the fork's
+# postgresql-<major>-vchord .deb.
+#
+# Differences from Immich, and why:
+# * The package depends on the distribution's postgresql-18-pgvector, which this base does not register
+#   (the pgvector image builds pgvector from source), so its files are unpacked with `dpkg-deb -x` rather
+#   than installed with apt: no apt run, no network tool and no second pgvector build land in the image.
+# * The download is checked against the SHA-256 the release publishes
+#   (postgresql-18-vchord_1.5.0-1_amd64.deb.sha256) with `sha256sum -c`, which works with BuildKit and with
+#   the classic builder the test fixture's Docker SDK build uses (`ADD --checksum` needs BuildKit).
+# * The package is checked and unpacked in a first stage and only its library and extension files are
+#   copied, so the final image holds no downloaded .deb in a lower layer.
+# * The image set is linux/amd64 only (scripts/release/build_and_publish.sh), so one package is pinned.
+#
+# The library must be preloaded ("Add vchord to shared_preload_libraries ... and restart"; without it
+# CREATE EXTENSION stops with "vchord must be loaded via shared_preload_libraries"). The compose files pass
+# their own `-c shared_preload_libraries=...` list, which names vchord; the sample configuration that
+# initdb copies is edited too, so a server started from this image without a command (a plain
+# `docker run`, a CI service container) preloads it as well.
+#
+# User: the base's entrypoint starts as root only to own the data folder and read the password file, then
+# drops to the postgres user (uid 999) through gosu before the server starts; the server never runs as
+# root. A USER line would break the mode-600 secret files the compose files mount, so none is set.
+#
+# CVE note: PostgreSQL 18.7 (the base digest, built 2026-11-12) carries the fix for CVE-2026-6460 that
+# TensorChord's image lacks. The release scans this image with Trivy like every other published image.
+ARG BASE=pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+
+FROM ${BASE} AS vchord
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ARG VCHORD_VERSION=1.5.0
+ARG VCHORD_SHA256=35f311f4015b82d8f375dbb93bbe6137c75618a69bb08bfcc019226c182ed99d
+ADD https://github.com/pgsty/vchord/releases/download/${VCHORD_VERSION}/postgresql-18-vchord_${VCHORD_VERSION}-1_amd64.deb /tmp/vchord.deb
+RUN echo "${VCHORD_SHA256}  /tmp/vchord.deb" | sha256sum -c - \
+    && mkdir /out \
+    && dpkg-deb -x /tmp/vchord.deb /out \
+    && test -f /out/usr/lib/postgresql/18/lib/vchord.so \
+    && test -f /out/usr/share/postgresql/18/extension/vchord.control
+
+FROM ${BASE}
+ARG VCHORD_VERSION=1.5.0
+COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
+COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql/18/extension/
+RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord'/" \
+        /usr/share/postgresql/postgresql.conf.sample \
+    && grep -q "^shared_preload_libraries = 'vchord'" /usr/share/postgresql/postgresql.conf.sample
+
+LABEL org.opencontainers.image.title="openprocessor-postgres" \
+      org.opencontainers.image.description="PostgreSQL 18 with pgvector 0.8.7 and VectorChord (pgsty/vchord) ${VCHORD_VERSION}" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/pgsty/vchord/tree/${VCHORD_VERSION}"

@@ -65,7 +65,7 @@ def test_every_image_key_has_exactly_one_compose_override_variable() -> None:
     for key, env, *_ in image_table():
         used = {
             m.group(1)
-            for m in re.finditer(r'^\s+image: \$\{(\w+):-', compose, re.MULTILINE)
+            for m in re.finditer(r'^\s+image: (?:&\w+ )?\$\{(\w+):-', compose, re.MULTILINE)
             if m.group(1) == env
         }
         assert used == {env}, f'{key}: no compose service reads {env}'

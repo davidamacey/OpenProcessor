@@ -1,7 +1,9 @@
-"""The CI ``db`` job: same Postgres as compose, ``-m db``, code changes only; and no offline
+"""The CI ``db`` job: the product's Postgres image, ``-m db``, code changes only; and no offline
 pytest command of the workflow runs the ``db`` tier.
 
-GitHub Actions service containers: https://docs.github.com/en/actions/using-containerized-services/creating-postgresql-service-containers
+GitHub Actions service containers pull a published image
+(https://docs.github.com/en/actions/using-containerized-services/about-service-containers), so the job
+builds the image instead and the test fixture starts it.
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = yaml.safe_load((ROOT / '.github' / 'workflows' / 'ci.yml').read_text())
-COMPOSE = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())
 OFFLINE_EXPRESSION = "-m 'not live and not families and not db and not native'"
 
 
@@ -22,20 +23,21 @@ def _run_text(job: dict) -> str:
     return '\n'.join(step.get('run', '') for step in job['steps'])
 
 
-def test_db_job_uses_the_compose_postgres_image() -> None:
-    service = WORKFLOW['jobs']['db']['services']['postgres']
-    assert service['image'] == COMPOSE['services']['postgres']['image']
-
-
-def test_db_job_runs_the_db_tier_against_the_service() -> None:
+def test_db_job_builds_the_products_postgres_image_before_the_tier() -> None:
+    """A service container can only pull, and the product's PostgreSQL (docker/postgres: pgvector plus
+    VectorChord) is built, not pulled, so the job builds it first with the fixture's own build and the
+    fixture starts its servers from that tag (testcontainers, one per xdist worker)."""
     job = WORKFLOW['jobs']['db']
-    assert re.search(r'pytest .*-m db\b', _run_text(job))
-    assert job['services']['postgres']['env']['POSTGRES_USER'] == 'op_super'
-    url = job['env']['OP_TEST_DATABASE_URL']
-    assert url.startswith('postgresql://op_super:')
-    assert '@localhost:5432/' in url
-    assert '5432:5432' in job['services']['postgres']['ports']
-    assert '--health-cmd' in job['services']['postgres']['options']
+    assert 'services' not in job
+    assert 'OP_TEST_DATABASE_URL' not in job.get('env', {})
+    steps = [step.get('run', '') for step in job['steps']]
+    build = next(i for i, run in enumerate(steps) if 'ensure_postgres_image' in run)
+    tier = next(i for i, run in enumerate(steps) if re.search(r'pytest .*-m db\b', run))
+    assert build < tier
+
+
+def test_db_job_runs_the_db_tier() -> None:
+    assert re.search(r'pytest .*-m db\b', _run_text(WORKFLOW['jobs']['db']))
 
 
 def test_db_job_is_gated_by_the_code_path_filter() -> None:

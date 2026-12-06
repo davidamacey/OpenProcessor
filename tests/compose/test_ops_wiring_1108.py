@@ -32,8 +32,8 @@ def test_the_api_image_has_the_postgres_18_client() -> None:
     dockerfile = (REPO_ROOT / 'Dockerfile').read_text()
     base = dockerfile.split(' AS base', 1)[1].split('FROM ', 1)[0]
     assert 'postgresql-client-18' in base
-    postgres = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']['postgres']['image']
-    assert '-pg18-' in postgres
+    postgres = (REPO_ROOT / 'docker/postgres/Dockerfile').read_text()
+    assert re.search(r'^ARG BASE=pgvector/pgvector:\S+-pg18-', postgres, re.MULTILINE)
 
 
 def test_the_periodic_worker_holds_no_dump_wiring_and_no_owner_secret() -> None:

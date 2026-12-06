@@ -30,6 +30,7 @@ IMAGE_KEYS_TABLE=(
     "trainer|OP_TRAINER_IMAGE|build|Dockerfile|openprocessor-trainer|trainer"
     "library_render|OP_LIBRARY_RENDER_IMAGE|build|Dockerfile|openprocessor-library-render|render"
     "cropwright|OP_CROPWRIGHT_IMAGE|build|frontend/Dockerfile|cropwright|"
+    "postgres|OP_POSTGRES_IMAGE|build|docker/postgres/Dockerfile|openprocessor-postgres|"
     "vlm_gemma4|VLM_IMAGE|third|vllm/vllm-openai:gemma4-cu130"
     "vlm_generic|VLM_IMAGE|third|vllm/vllm-openai:gemma4-cu130"
     "mlflow|MLFLOW_IMAGE|third|ghcr.io/mlflow/mlflow:v3.18.0"

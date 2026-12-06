@@ -789,7 +789,9 @@ services:
     # The image and the command are anchored: `backup-verify-db` restores a backup into a second server
     # that must be the same build with the same preloaded libraries, or a restore that works there could
     # fail here (an extension that needs `shared_preload_libraries` does not load without it).
-    image: &postgres_image pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    # Built from docker/postgres (the pinned pgvector image plus VectorChord, the vector index of every
+    # embedding space); published with the release images (images.lock key `postgres`).
+    image: &postgres_image ${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -802,7 +804,7 @@ services:
       - SETGID
       - SETUID
     restart: unless-stopped
-    # The pgvector project's image: the official postgres:18-trixie plus the vector extension.
+    # The official postgres:18-trixie plus pgvector (the pgvector project's image) plus VectorChord.
     # postgres:18 moved PGDATA to /var/lib/postgresql/18/docker and the volume to /var/lib/postgresql.
     command: &postgres_command
       - postgres
@@ -826,8 +828,10 @@ services:
       # it is explained (``sample_rate=1``), which is cheap because plain EXPLAIN runs only for the slow
       # ones. ``track_io_timing`` fills the block read/write time columns of ``pg_stat_statements``.
       # ``CREATE EXTENSION pg_stat_statements`` is run by the bootstrap (src/db/roles.py).
+      # VectorChord (``vchord``) must be preloaded too: ``CREATE EXTENSION vchord`` refuses a server that
+      # did not load it at start (https://vchord.pgsty.com/docs/vchord/getting-started/installation/).
       - -c
-      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - shared_preload_libraries=vchord,pg_stat_statements,auto_explain
       - -c
       - auto_explain.log_min_duration=500ms
       - -c

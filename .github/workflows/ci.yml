@@ -131,33 +131,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The `db` tier: tests that need a real PostgreSQL (tests/db, the `pg` fixture). The service
-  # container is the image and digest of docker-compose.yml; the test fixture reads
-  # OP_TEST_DATABASE_URL and needs the server superuser to be named op_super. Each xdist worker
-  # migrates its own template database on that one server, so -n works. Service containers:
-  # https://docs.github.com/en/actions/using-containerized-services/creating-postgresql-service-containers
+  # The `db` tier: tests that need a real PostgreSQL (tests/db, the `pg` fixture). The server is the
+  # product's own image (docker/postgres: pgvector plus VectorChord). A service container can only pull
+  # a published image, so the job builds the image with the fixture's own build first, and the fixture
+  # starts one container of it per xdist worker (testcontainers) as a local run does.
+  # https://docs.github.com/en/actions/using-containerized-services/about-service-containers
   db:
-    name: db tests (PostgreSQL service container)
+    name: db tests (the product's PostgreSQL image)
     needs: changes
     if: needs.changes.outputs.code == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      OP_TEST_DATABASE_URL: postgresql://op_super:op-test-super-password@localhost:5432/postgres
       COVERAGE_FILE: .coverage.shard-db
-    services:
-      postgres:
-        image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
-        env:
-          POSTGRES_USER: op_super
-          POSTGRES_PASSWORD: op-test-super-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U op_super"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -173,6 +159,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
           pip install -r requirements-test.txt
+
+      - name: Build the product's PostgreSQL image (docker/postgres) for the test fixture
+        run: python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
 
       # The repositories and most job and project services run only against PostgreSQL, so the
       # coverage floor counts this tier together with the offline shards.

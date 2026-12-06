@@ -32,10 +32,11 @@ use crate::settings::{DbSettings, SslMode};
 use crate::statement::Statement;
 use crate::tls;
 
-/// The image the stack runs (`docker-compose.yml`, by tag; compose also pins the digest): PostgreSQL
-/// 18 with the `vector` extension, which the schema dump creates.
-const POSTGRES_IMAGE: &str = "pgvector/pgvector";
-const POSTGRES_TAG: &str = "0.8.7-pg18-trixie";
+/// The image the stack runs: the product's own PostgreSQL 18 (`docker/postgres`: the pinned pgvector
+/// image plus VectorChord), built locally under the tag the Python test fixture builds
+/// (`tests/fixtures/postgres.py`, `ensure_postgres_image`; `make postgres-image` builds it too).
+const POSTGRES_IMAGE: &str = "openprocessor-postgres";
+const POSTGRES_TAG: &str = "test";
 const SUPER_PASSWORD: &str = "postgres";
 const ROLE_PASSWORD: &str = "op-test-password";
 
