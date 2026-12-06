@@ -52,6 +52,18 @@ def test_pause_holds_a_queue_and_undo_resumes_it(stub, page, app_url):
     stub.assert_fail_closed()
 
 
+@VIEWPORTS
+def test_a_queue_the_gpu_sequencer_holds_says_why(stub, page, app_url, viewport):
+    serve_running(stub, gpu_hold=True)
+    _open(page, app_url, viewport)
+    expect(page.get_by_test_id('queue-gpu-hold-library')).to_contain_text(
+        'Paused while training uses the GPU.'
+    )
+    expect(page.get_by_test_id('queue-gpu-hold-places')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    stub.assert_fail_closed()
+
+
 def test_a_paused_queue_can_be_resumed(stub, page, app_url):
     data = serve_running(stub, paused=True)
     _open(page, app_url)

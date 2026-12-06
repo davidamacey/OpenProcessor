@@ -37,6 +37,7 @@
   import { plural } from '$lib/format/plural';
   import type { JobView } from '$lib/types_jobs';
   import { toastStore } from '$stores/toast.svelte';
+  import { gpuHoldLine } from './gpuHoldLine';
   import StageRunDialog from './StageRunDialog.svelte';
 
   let queues = $state<Queues | null>(null);
@@ -192,6 +193,14 @@
               {#if q.paused}<Badge tone="warn">Paused</Badge>{:else}<Badge tone="success">
                   Active
                 </Badge>{/if}
+              {#if q.gpu_hold}
+                <p
+                  class="mt-1 text-meta text-fg-3"
+                  data-testid="queue-gpu-hold-{q.queue}"
+                >
+                  {gpuHoldLine(q.gpu_hold)}
+                </p>
+              {/if}
             {:else if col.id === 'jobs'}
               <span class="flex flex-wrap gap-x-4 gap-y-1 text-body tabular-nums">
                 {#each Object.entries(q.counts) as [name, n] (name)}
