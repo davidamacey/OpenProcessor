@@ -217,11 +217,12 @@ pub struct SyncSummary {
     pub unchanged: usize,
 }
 
-const COLUMNS: &str = "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
+pub(super) const COLUMNS: &str =
+    "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
                        sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at,
                        last_code";
 
-fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
+pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
     let kind: String = row.get(1)?;
     let state: String = row.get(8)?;
     let size: Option<i64> = row.get(3)?;
@@ -513,18 +514,22 @@ pub fn mark_server_deleted(conn: &Connection, image_id: &str) -> Result<usize, S
     )?)
 }
 
-/// Offer an erased asset again (the person asked): its resources go back to `hashed`, to be
-/// checked and uploaded like any other.
+/// Offer erased assets again (the person asked): their resources go back to `hashed`, to be
+/// checked and uploaded like any other (`new` when never hashed). One statement for the list.
+/// Returns how many resources.
 ///
 /// # Errors
 ///
 /// A SQLite error.
-pub fn requeue_server_deleted(conn: &Connection, local_ref: &str) -> Result<usize, StoreError> {
+pub fn requeue_server_deleted(conn: &Connection, local_refs: &[String]) -> Result<u64, StoreError> {
+    if local_refs.is_empty() {
+        return Ok(0);
+    }
     Ok(conn.execute(
         "UPDATE local_assets SET state = CASE WHEN image_id IS NULL THEN 'new' ELSE 'hashed' END
-         WHERE local_ref = ?1 AND state = 'server_deleted'",
-        [local_ref],
-    )?)
+         WHERE local_ref IN rarray(?1) AND state = 'server_deleted'",
+        [ref_list(local_refs)],
+    )? as u64)
 }
 
 macro_rules! not_held {
@@ -564,7 +569,7 @@ pub const MARK_MISSING_SQL: &str = concat!(
 /// Forget the listed assets whatever their state (`?1` the refs).
 pub const FORGET_SQL: &str = "DELETE FROM local_assets WHERE local_ref IN rarray(?1)";
 
-fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
+pub(super) fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
     Rc::new(
         local_refs
             .iter()
@@ -732,4 +737,28 @@ pub fn deleted_on_phone(
         deleted_row,
         deleted_kind,
     )
+}
+
+/// The statement behind [`of_refs`] (`?1` the references).
+pub const OF_REFS_SQL: &str = concat!(
+    "SELECT ",
+    "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
+            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code",
+    " FROM local_assets WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NULL
+      ORDER BY local_ref, resource_kind"
+);
+
+/// Every resource of the listed assets that is still on the phone, by reference and kind: one
+/// statement for the whole list.
+///
+/// # Errors
+///
+/// A SQLite error, or [`StoreError::Unknown`].
+pub fn of_refs(conn: &Connection, local_refs: &[String]) -> Result<Vec<AssetRow>, StoreError> {
+    if local_refs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(OF_REFS_SQL)?;
+    let rows = stmt.query_map(params![ref_list(local_refs)], from_row)?;
+    rows.map(|row| row?).collect()
 }

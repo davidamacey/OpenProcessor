@@ -61,6 +61,8 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::Preview(_)
         | Route::PhotoDetail(_)
         | Route::Annotate
+        | Route::Trash
+        | Route::Restore
         | Route::Original(_)
         | Route::Member(..)
         | Route::DeviceToken
@@ -188,6 +190,13 @@ async fn the_acks_the_code_exchange_and_the_pictures_are_served_too() {
         .await
         .unwrap();
     assert!(key.secret.starts_with("op_"));
+    let named = ["p1".to_owned(), "p2".to_owned(), "p3".to_owned()];
+    assert_eq!(
+        client.trash(&named, &none).await.unwrap(),
+        3,
+        "the stub trashes what is named"
+    );
+    assert_eq!(client.restore(&named, &none).await.unwrap(), 3);
     for route in [Route::Thumbnail("p1"), Route::Preview("p1")] {
         let picture = client.call_bytes(route, &none).await.unwrap();
         assert_eq!(&picture[1..4], b"PNG");

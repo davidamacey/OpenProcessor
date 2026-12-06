@@ -60,6 +60,8 @@ final class BackupController {
   private(set) var phase: Phase = .idle
   private(set) var status: BackupStatus?
   private(set) var lastFinished: Date?
+  /// What the status card shows, kept across launches.
+  let tracker: StatusTracker
   private(set) var scope: BackupScope
   /// The first page of resources that keep failing, and the cursor of the next.
   private(set) var failures: [BackupFailure] = []
@@ -78,6 +80,8 @@ final class BackupController {
     self.parts = parts
     access = parts.scanner.reader.access()
     scope = parts.scopeStore.load()
+    tracker = StatusTracker(defaults: parts.settings.defaults)
+    lastFinished = tracker.lastBackup
   }
 
   /// The person chose what to back up; the next pass lists the whole new scope.
@@ -129,8 +133,10 @@ final class BackupController {
       advance(to: 90)
       lastFinished = parts.clock()
       phase = .finished
+      tracker.finished(at: parts.clock())
     } catch {
       phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
+      if case .failed(let sentence) = phase { tracker.failed(sentence) }
     }
     refreshStatus()
     if !cancel.isCancelled() { await report(cancel) }
@@ -338,15 +344,16 @@ extension BackupController {
     }
   }
 
-  /// The device report after every pass: the switches, the last finished backup and the last error (the
-  /// core adds its counts). A report that does not arrive is sent again after the next pass.
-  fileprivate func report(_ cancel: CancelToken) async {
-    var lastError: String?
-    if case .failed(let sentence) = phase { lastError = String(sentence.prefix(500)) }
+  /// The device report after every pass and from the heartbeat: the switches, the last finished backup and the
+  /// last error (the core adds its counts). A report that does not arrive is sent again after the next pass or
+  /// by the heartbeat; one that does is kept for the status card.
+  func report(_ cancel: CancelToken) async {
     let info = DeviceInfo(
       name: parts.device.name, platform: .ios, osVersion: parts.device.osVersion, appVersion: parts.device.appVersion,
-      lastBackupAt: lastFinished?.formatted(.iso8601), lastError: lastError, settings: parts.settings.reported())
-    _ = try? await parts.backup.reportDevice(info: info, cancel: cancel)
+      lastBackupAt: lastFinished?.formatted(.iso8601), lastError: tracker.lastError.map { String($0.prefix(500)) },
+      settings: parts.settings.reported())
+    guard let device = try? await parts.backup.reportDevice(info: info, cancel: cancel) else { return }
+    tracker.reported(device, at: parts.clock())
   }
 }
 

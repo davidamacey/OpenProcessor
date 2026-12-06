@@ -24,7 +24,7 @@ use crate::wire::{
     DeviceConnectAnswer, DeviceConnectRequest, DeviceReport, DeviceTokenRequest,
     ImportBatchRequest, ImportBatchResult, LibraryOpResponse, PhoneConfig, PhoneConnect,
     PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoDetail, PhotoRow, SyncAckRequest, SyncLine,
-    SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
+    SyncResetRequest, SyncStreamRequest, TrashRequest, VerifyAnswer, VerifyRequest,
 };
 use crate::wire_hints::{
     HintBatch, HintBatchAnswer, HintItem, LabelsHintPayload, ScoreHintPayload, TextHintPayload,
@@ -219,27 +219,27 @@ const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     (
         "LibrarySelection",
         "buckets",
-        "the phone sends no such field: it names photo ids and sets the favourite",
+        "the phone sends no such field: it names photo ids, sets the favourite, trashes and restores",
     ),
     (
         "LibrarySelection",
         "filter",
-        "the phone sends no such field: it names photo ids and sets the favourite",
+        "the phone sends no such field: it names photo ids, sets the favourite, trashes and restores",
     ),
     (
         "AnnotationSet",
         "archived",
-        "the phone sends no such field: it names photo ids and sets the favourite",
+        "the phone sends no such field: it names photo ids, sets the favourite, trashes and restores",
     ),
     (
         "AnnotationSet",
         "hidden",
-        "the phone sends no such field: it names photo ids and sets the favourite",
+        "the phone sends no such field: it names photo ids, sets the favourite, trashes and restores",
     ),
     (
         "AnnotationSet",
         "pick",
-        "the phone sends no such field: it names photo ids and sets the favourite",
+        "the phone sends no such field: it names photo ids, sets the favourite, trashes and restores",
     ),
 ];
 
@@ -510,6 +510,7 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("VerifyAnswer", rust_schema::<VerifyAnswer>()),
         ("PhotoDetail", rust_schema::<PhotoDetail>()),
         ("AnnotationsRequest", rust_schema::<AnnotationsRequest>()),
+        ("TrashRequest", rust_schema::<TrashRequest>()),
         ("LibraryOpResponse", rust_schema::<LibraryOpResponse>()),
         ("PhoneConfig", rust_schema::<PhoneConfig>()),
         ("PhoneConnect", rust_schema::<PhoneConnect>()),

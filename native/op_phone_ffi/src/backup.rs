@@ -11,9 +11,9 @@ use op_phone_core::wire::DeviceReport;
 
 use crate::browse_records::HttpHeader;
 use crate::records::{
-    AssetDescription, BackupStatus, CheckSummary, DeletedPage, DescribeSummary, DeviceInfo,
-    DeviceStatus, FailurePage, FileHashes, ListSummary, LocalResource, ResourceKind, UploadAnswer,
-    UploadPlan, UploadRequest, UploadResult, VerifySummary,
+    AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
+    DeviceInfo, DeviceStatus, FailurePage, FileHashes, HeldPage, ListSummary, LocalResource,
+    ResourceKind, UploadAnswer, UploadPlan, UploadRequest, UploadResult, VerifySummary,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -253,6 +253,87 @@ impl Backup {
     /// person chose to keep it). Returns how many resources.
     pub fn forget(&self, local_refs: Vec<String>) -> Result<u64, PhoneError> {
         Ok(self.inner.forget(&local_refs)?)
+    }
+
+    /// The assets the server holds byte for byte that were created before `created_before_ms`
+    /// (milliseconds since the epoch), oldest first: the candidates of freeing up space. Offer none
+    /// of them before `verify_for_deletion` proves it; `after` is the `next` of the page before
+    /// (made for the same cutoff) and `limit` is held between 1 and 500.
+    pub fn free_up_candidates(
+        &self,
+        created_before_ms: i64,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<HeldPage, PhoneError> {
+        Ok(self
+            .inner
+            .free_up_candidates(created_before_ms, after.as_deref(), limit)?
+            .into())
+    }
+
+    /// Prove right now, for up to 500 assets (one batch of the list), that the server holds every
+    /// resource of each byte for byte; the answer's `offered` are the only assets that may be
+    /// deleted from the phone. A resource the server holds with other bytes, or lost, is queued for
+    /// upload again; one it declined keeps its state; its asset is not offered.
+    pub async fn verify_for_deletion(
+        &self,
+        local_refs: Vec<String>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DeletionVerdict, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self
+            .inner
+            .verify_for_deletion(&config, &local_refs, &cancel.inner)
+            .await?
+            .into())
+    }
+
+    /// The assets the server erased or trashed that are still on the phone, oldest first, a page at
+    /// a time (`after` is the `next` of the page before; `limit` is held between 1 and 500). The
+    /// shell asks before it deletes them here, then calls `phone_deleted` with the ones it deleted.
+    pub fn deleted_on_server(
+        &self,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<HeldPage, PhoneError> {
+        Ok(self
+            .inner
+            .deleted_on_server(after.as_deref(), limit)?
+            .into())
+    }
+
+    /// The person keeps these server-deleted assets and wants them backed up again. Returns how
+    /// many resources went back to the queue.
+    pub fn back_up_again(&self, local_refs: Vec<String>) -> Result<u64, PhoneError> {
+        Ok(self.inner.back_up_again(&local_refs)?)
+    }
+
+    /// Move the originals of these assets, which the phone deleted (see `deleted_on_phone`), to the
+    /// server's trash. The server must change exactly the photos named (else an error and nothing
+    /// is forgotten). Answers the photos' ids, to pass to `restore_on_server` to undo; the assets
+    /// are forgotten.
+    pub async fn trash_deleted(
+        &self,
+        local_refs: Vec<String>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Vec<String>, PhoneError> {
+        Ok(self
+            .inner
+            .trash_deleted(&local_refs, &cancel.inner)
+            .await?
+            .image_ids)
+    }
+
+    /// Undo `trash_deleted`: move these photos out of the server's trash. Returns how many.
+    pub async fn restore_on_server(
+        &self,
+        image_ids: Vec<String>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<u32, PhoneError> {
+        Ok(self
+            .inner
+            .restore_on_server(&image_ids, &cancel.inner)
+            .await?)
     }
 
     /// The resources that failed to export or upload and why, by asset reference; `after` is the

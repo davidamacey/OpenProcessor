@@ -36,6 +36,10 @@ struct BackupScreen: View {
         } actions: {
           NavigationLink("Choose what to back up") { AlbumPicker(controller: controller) }
             .accessibilityIdentifier("backup.scope")
+          if let sync = BackupCenter.shared.sync {
+            NavigationLink("Deleting") { DeleteSyncReview(controller: sync) }
+              .accessibilityIdentifier("deleting.link")
+          }
         }
       } else {
         BackupStatusList(controller: controller, status: status)
@@ -83,9 +87,11 @@ private struct AccessNeeded: View {
 private struct BackupStatusList: View {
   let controller: BackupController
   let status: BackupStatus
+  private let center = BackupCenter.shared
 
   var body: some View {
     List {
+      StatusCard(controller: controller, space: center.space)
       Section {
         count("Backed up", status.backedUp, symbol: "checkmark.icloud", id: "backup.count.backedUp")
         count("Waiting", status.waiting, symbol: "clock", id: "backup.count.waiting")
@@ -114,6 +120,7 @@ private struct BackupStatusList: View {
             .accessibilityIdentifier("backup.limited")
         }
       }
+      if let space = center.space, let sync = center.sync { SpaceLinks(space: space, sync: sync) }
       if !controller.failures.isEmpty {
         Section("Not backed up yet") {
           ForEach(Array(controller.failures.enumerated()), id: \.offset) { _, failure in

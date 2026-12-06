@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use crate::client::{ByteStream, Request, Response, Route, TransportError};
-use crate::wire::{BackupCheckRequest, SyncStreamRequest, VerifyRequest};
+use crate::wire::{BackupCheckRequest, SyncStreamRequest, TrashRequest, VerifyRequest};
 
 const EXAMPLES: &str = include_str!(concat!(env!("OUT_DIR"), "/stub_examples.json"));
 
@@ -208,6 +208,20 @@ impl StubTransport {
                 Self::json(200, &detail)
             }
             Route::Annotate => Self::json(200, &self.example("LibraryOpResponse")),
+            Route::Trash | Route::Restore => {
+                let asked: TrashRequest = parse(body)?;
+                let count = asked.selection.image_ids.as_ref().map_or(0, Vec::len);
+                let field = if request.route == Route::Trash {
+                    "trashed"
+                } else {
+                    "restored"
+                };
+                let mut answer = self.example("LibraryOpResponse");
+                answer["n_photos"] = json!(count);
+                answer["changes"] = json!({ field: count });
+                answer["dry_run"] = json!(false);
+                Self::json(200, &answer)
+            }
             Route::Original(_) | Route::Member(..) => Response {
                 status: 200,
                 body: PICTURE.to_vec(),

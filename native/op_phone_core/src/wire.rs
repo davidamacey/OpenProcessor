@@ -960,6 +960,17 @@ pub struct AnnotationsRequest {
     pub dry_run: bool,
 }
 
+/// `POST {L}/photos/trash` and `POST {L}/photos/restore`: the same body, the photos named by id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct TrashRequest {
+    /// The photos.
+    pub selection: LibrarySelection,
+    /// Only count what would change.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
 /// The answer of a bulk act.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]

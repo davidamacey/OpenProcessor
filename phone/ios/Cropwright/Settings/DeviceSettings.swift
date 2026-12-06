@@ -21,13 +21,13 @@ struct DeviceSettings {
     static let cellular = false
     static let icloudOriginals = true
     static let cacheGB = 2
-    static let freeUpDays = 90
+    static let freeUpDays = 30
     static let deleteSyncUp = false
     static let deleteSyncDown = false
   }
 
   static let cacheChoices = [1, 2, 5, 10]
-  static let freeUpChoices = [30, 60, 90, 180]
+  static let freeUpChoices = [0, 7, 30, 60, 90, 180]
 
   let defaults: UserDefaults
 

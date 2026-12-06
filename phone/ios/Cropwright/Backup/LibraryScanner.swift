@@ -269,6 +269,8 @@ struct StubLibrary: LibraryReader {
   let assets: [LibraryAsset]
   let granted: LibraryAccess
   let delay: TimeInterval
+  /// What the person deleted through the stub's `LibraryDeleter`; the listings leave it out.
+  let removed = StubRemovals()
 
   static let albumMembers = ["stub-album-trips": ["stub-1", "stub-2"], "stub-album-garden": ["stub-3"]]
   static let albumTitles = ["stub-album-trips": "Trips", "stub-album-garden": "Garden"]
@@ -299,16 +301,17 @@ struct StubLibrary: LibraryReader {
 
   func assets(in scope: BackupScope) -> [LibraryAsset] {
     if delay > 0 { Thread.sleep(forTimeInterval: delay) }
-    guard case .albums(let chosen) = scope else { return assets }
+    let present = assets.filter { !removed.contains($0.identifier) }
+    guard case .albums(let chosen) = scope else { return present }
     let members = Set(chosen.flatMap { Self.albumMembers[$0] ?? [] })
-    return assets.filter { members.contains($0.identifier) }
+    return present.filter { members.contains($0.identifier) }
   }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
     assets(in: scope).filter { identifiers.contains($0.identifier) }
   }
 
-  func allIdentifiers() -> [String] { assets.map(\.identifier) }
+  func allIdentifiers() -> [String] { assets.map(\.identifier).filter { !removed.contains($0) } }
 
   func details(of identifiers: [String]) -> [AssetDetails] {
     assets.filter { identifiers.contains($0.identifier) }.map { asset in

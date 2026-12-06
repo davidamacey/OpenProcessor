@@ -1740,6 +1740,712 @@
           }
         }
       }
+    },
+    "Free up space": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free up space"
+          }
+        }
+      }
+    },
+    "Asking your server which photos it holds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asking your server which photos it holds"
+          }
+        }
+      }
+    },
+    "Nothing to free up yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to free up yet"
+          }
+        }
+      }
+    },
+    "Deleting from this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting from this iPhone"
+          }
+        }
+      }
+    },
+    "Stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "Space freed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space freed"
+          }
+        }
+      }
+    },
+    "They stay on your server. iOS keeps them in Recently Deleted for 30 days.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They stay on your server. iOS keeps them in Recently Deleted for 30 days."
+          }
+        }
+      }
+    },
+    "You said no to the iOS question, so the rest stays on this iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You said no to the iOS question, so the rest stays on this iPhone."
+          }
+        }
+      }
+    },
+    "Could not check": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not check"
+          }
+        }
+      }
+    },
+    "Space": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space"
+          }
+        }
+      }
+    },
+    "Can be removed from this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can be removed from this iPhone"
+          }
+        }
+      }
+    },
+    "Keep on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep on this iPhone"
+          }
+        }
+      }
+    },
+    "No albums": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No albums"
+          }
+        }
+      }
+    },
+    "Photos in these albums stay on this iPhone, however old they are.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos in these albums stay on this iPhone, however old they are."
+          }
+        }
+      }
+    },
+    "Status": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "Last backup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last backup"
+          }
+        }
+      }
+    },
+    "Not yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not yet"
+          }
+        }
+      }
+    },
+    "The server says": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server says"
+          }
+        }
+      }
+    },
+    "Freed so far": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freed so far"
+          }
+        }
+      }
+    },
+    "Reading what was deleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading what was deleted"
+          }
+        }
+      }
+    },
+    "Could not read the lists": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read the lists"
+          }
+        }
+      }
+    },
+    "Undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo"
+          }
+        }
+      }
+    },
+    "Keep them in the library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep them in the library"
+          }
+        }
+      }
+    },
+    "Deleted on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted on this iPhone"
+          }
+        }
+      }
+    },
+    "Deleted in the library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted in the library"
+          }
+        }
+      }
+    },
+    "Keep on this iPhone and back up again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep on this iPhone and back up again"
+          }
+        }
+      }
+    },
+    "Switch one on to be asked about photos deleted on one side.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch one on to be asked about photos deleted on one side."
+          }
+        }
+      }
+    },
+    "Nothing to review. Photos deleted on one side show here until you decide.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to review. Photos deleted on one side show here until you decide."
+          }
+        }
+      }
+    },
+    "The trash can be undone. Nothing is erased from the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The trash can be undone. Nothing is erased from the library."
+          }
+        }
+      }
+    },
+    "Both are off until you switch them on. Each act asks first; the library's trash can be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both are off until you switch them on. Each act asks first; the library's trash can be undone."
+          }
+        }
+      }
+    },
+    "Photos older than %lld days that your server holds are offered here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos older than %lld days that your server holds are offered here."
+          }
+        }
+      }
+    },
+    "Your server holds each of these byte for byte; it was checked just now. Older than %lld days.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your server holds each of these byte for byte; it was checked just now. Older than %lld days."
+          }
+        }
+      }
+    },
+    "Photos deleted: %lld, %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos deleted: %lld, %@."
+          }
+        }
+      }
+    },
+    "Free up %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free up %@"
+          }
+        }
+      }
+    },
+    "%@ is freed. The photos stay on your server. iOS asks you once more and keeps them in Recently Deleted for 30 days.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is freed. The photos stay on your server. iOS asks you once more and keeps them in Recently Deleted for 30 days."
+          }
+        }
+      }
+    },
+    "%@ is freed. iOS asks you once more and keeps them in Recently Deleted for 30 days.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is freed. iOS asks you once more and keeps them in Recently Deleted for 30 days."
+          }
+        }
+      }
+    },
+    "Deleted or trashed in the library and still on this iPhone: %lld, %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted or trashed in the library and still on this iPhone: %lld, %@."
+          }
+        }
+      }
+    },
+    "Checked %lld photos with your server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Checked %lld photo with your server"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Checked %lld photos with your server"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The server could not prove %lld photos, so they stay on this iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The server could not prove %lld photo, so it stays on this iPhone."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "The server could not prove %lld photos, so they stay on this iPhone."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos are kept by your albums.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photo is kept by your albums."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photos are kept by your albums."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete %lld photos from this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld photo from this iPhone"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld photos from this iPhone"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete %lld photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld photo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Delete %lld photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Moved %lld photos to the library's trash.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld photo to the library's trash."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Moved %lld photos to the library's trash."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Restored %lld photos in the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restored %lld photo in the library."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Restored %lld photos in the library."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Deleted %lld photos from this iPhone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld photo from this iPhone."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld photos from this iPhone."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Deleted %lld photos. You said no to the iOS question for the rest.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld photo. You said no to the iOS question for the rest."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Deleted %lld photos. You said no to the iOS question for the rest."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Move %lld photos to the library's trash": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld photo to the library's trash"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld photos to the library's trash"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Move %lld photos to the trash": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld photo to the trash"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move %lld photos to the trash"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Move these %lld photos to the server's trash too?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move this %lld photo to the server's trash too?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Move these %lld photos to the server's trash too?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos you deleted here are still in the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photo you deleted here is still in the library."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld photos you deleted here are still in the library."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

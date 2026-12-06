@@ -13,7 +13,8 @@ import Testing
     #expect(!settings.deleteSyncUp)
     #expect(!settings.deleteSyncDown)
     #expect(settings.cacheGB == 2)
-    #expect(settings.freeUpDays == 90)
+    #expect(settings.freeUpDays == 30)
+    #expect(DeviceSettings.freeUpChoices.first == 0, "the setting goes down to 0 days")
   }
 
   @Test func storedValuesAreReadUnderTheirStableNames() {

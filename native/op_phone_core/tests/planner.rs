@@ -242,7 +242,7 @@ fn a_server_deleted_asset_is_never_queued_and_stays_through_a_rescan() {
     assert!(needs_hashing(&store, 0, 10).unwrap().is_empty());
 
     // Only the person's ask brings it back, as a hashed item to check again.
-    assets::requeue_server_deleted(store.conn(), "L1").unwrap();
+    assets::requeue_server_deleted(store.conn(), &["L1".to_owned()]).unwrap();
     assert_eq!(state(&store, &a.key), AssetState::Hashed);
     assert_eq!(check_batch(&store).unwrap().len(), 1);
 }

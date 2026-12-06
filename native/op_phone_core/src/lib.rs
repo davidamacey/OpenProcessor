@@ -21,6 +21,7 @@ pub mod feed;
 pub mod hints;
 pub mod placeholder;
 pub mod planner;
+pub mod space;
 pub mod store;
 pub mod stub;
 pub mod titles;

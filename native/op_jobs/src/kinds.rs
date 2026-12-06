@@ -200,7 +200,10 @@ mod tests {
             kind("noop").unwrap().project_scope,
             ProjectScope::Deployment
         );
-        assert!(kind("train").unwrap().exclusive_group.is_none());
+        assert_eq!(
+            kind("train").unwrap().exclusive_group.as_deref(),
+            Some("train")
+        );
     }
 
     #[test]

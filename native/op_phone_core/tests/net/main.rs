@@ -15,6 +15,7 @@ mod download;
 mod engine;
 mod hints;
 mod library;
+mod space;
 mod stub;
 mod tus;
 mod upload_answer;
