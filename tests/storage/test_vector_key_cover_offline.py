@@ -29,7 +29,7 @@ def test_the_revision_follows_the_playable_attempts_and_the_identity_text_librar
     assert module.down_revision == '0056_playable_attempts'
     following = importlib.import_module('src.db.migrations.versions.0058_identity_text_library')
     assert following.down_revision == module.revision
-    assert code_head() == '0061_video_start_offset'
+    assert code_head() == '0062_reindex_relist_index'
 
 
 @pytest.mark.parametrize('table', TABLES)

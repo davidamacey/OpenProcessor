@@ -6,7 +6,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, true, update
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from src.db.models.embeddings import EmbeddingReindexRun, EmbeddingSpace
@@ -108,28 +108,34 @@ async def latest_runs_by_space(
 
 
 def relist_outcomes_statement(space_ids: Sequence[uuid.UUID], per_space: int) -> Select[Any]:
-    """The read of :func:`relist_outcomes` (its own function so a plan test explains the statement the service sends)."""
+    """The read of :func:`relist_outcomes` (its own function so a plan test explains the statement the service sends).
+
+    One lateral read per asked space: that space's runs by ``ix_embedding_reindex_runs_space_id``, each run's job by
+    its primary key, the newest ``per_space`` kept. A join of all the runs of the spaces to all the jobs lets the
+    planner read the whole ``jobs`` table once the runs outnumber what a probe per run is worth.
+    """
     newest = (
         select(
-            EmbeddingReindexRun.space_id.label('space_id'),
+            EmbeddingReindexRun.id.label('run_id'),
             Job.status.label('status'),
             Job.finished_at.label('finished_at'),
-            func.row_number()
-            .over(partition_by=EmbeddingReindexRun.space_id, order_by=EmbeddingReindexRun.id.desc())
-            .label('n'),
         )
         .join(Job, Job.id == EmbeddingReindexRun.job_id)
         .where(
-            EmbeddingReindexRun.space_id.in_(space_ids),
+            EmbeddingReindexRun.space_id == EmbeddingSpace.id,
             EmbeddingReindexRun.mode == 'relist',
             Job.finished_at.is_not(None),
         )
-        .subquery()
+        .order_by(EmbeddingReindexRun.id.desc())
+        .limit(per_space)
+        .lateral('newest')
     )
     return (
-        select(newest.c.space_id, newest.c.status, newest.c.finished_at)
-        .where(newest.c.n <= per_space)
-        .order_by(newest.c.space_id, newest.c.n)
+        select(EmbeddingSpace.id.label('space_id'), newest.c.status, newest.c.finished_at)
+        .select_from(EmbeddingSpace)
+        .join(newest, true())
+        .where(EmbeddingSpace.id.in_(space_ids))
+        .order_by(EmbeddingSpace.id, newest.c.run_id.desc())
     )
 
 

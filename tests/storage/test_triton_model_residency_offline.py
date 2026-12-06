@@ -13,7 +13,6 @@ from alembic.operations import Operations
 
 from src.db.migrations.schema_0060 import apply
 from src.db.models.projects import DEPLOYMENT_SETTING_KEYS
-from src.db.schema_check import code_head
 
 
 MODULE = 'src.db.migrations.versions.0060_triton_model_residency'
@@ -38,7 +37,6 @@ def test_the_revision_follows_the_identity_text_count_and_the_video_start_offset
     assert module.down_revision == '0059_identity_text_count'
     following = importlib.import_module('src.db.migrations.versions.0061_video_start_offset')
     assert following.down_revision == module.revision
-    assert code_head() == following.revision
 
 
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:

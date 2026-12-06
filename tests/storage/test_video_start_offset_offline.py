@@ -11,7 +11,6 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.models.library import LibraryVideo
-from src.db.schema_check import code_head
 
 
 if TYPE_CHECKING:
@@ -30,12 +29,13 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_follows_the_triton_model_residency_and_is_the_head() -> None:
+def test_the_revision_follows_the_triton_model_residency_and_the_relist_index_follows_it() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0061_video_start_offset'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0060_triton_model_residency'
-    assert code_head() == module.revision
+    following = importlib.import_module('src.db.migrations.versions.0062_reindex_relist_index')
+    assert following.down_revision == module.revision
 
 
 def test_the_upgrade_adds_one_checked_nullable_column_to_the_videos() -> None:
