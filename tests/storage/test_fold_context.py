@@ -22,6 +22,7 @@ from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.detection.region_text import DominantTextConfig, DominantTextReading, ocr_reader
 from src.services.detection.region_text_rules import region_text_rules
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from src.services.record import context as record_context
 from src.services.record.context import (
     NoActiveRegionProfileError,
     UnreadablePromptPackError,
@@ -193,6 +194,34 @@ async def test_the_active_prompt_packs_examples_are_placeholders(
     )
     assert got is not None
     assert (got.text, got.choice) == ('AB2', 'vlm_invalid')
+
+
+@pytest.fixture(autouse=True)
+def _workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The project is a workspace unless a test says it is a library."""
+
+    async def workspace(*_a: object) -> bool:
+        return False
+
+    monkeypatch.setattr(record_context, '_is_library', workspace)
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_no_active_profile_folds_readings_under_the_plate_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def library(*_a: object) -> bool:
+        return True
+
+    monkeypatch.setattr(record_context, '_is_library', library)
+    _use(monkeypatch, {'detection_profile': None})
+
+    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+
+    line, general = _row('line_reader', 'AB123'), _row('ocr', 'ab-123')
+    got = ctx.text_consensus([line, general])
+    assert got is not None
+    assert (got.text, got.tier) == ('AB123', 'confident')
 
 
 @pytest.mark.asyncio
