@@ -102,6 +102,10 @@ def test_a_folder_the_server_does_not_filter_by_yet_says_so_in_the_servers_words
     sentence = NOT_YET.format(family='folder')
     expect(page.get_by_text(sentence)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('button', name='Retry')).to_be_visible()
+    # Asking again is refused again: the next step is to take the filter off.
+    page.get_by_role('button', name='Take the filters off').click()
+    expect(page).to_have_url(re.compile(r'/library$'))
+    expect(page.get_by_test_id('error-state')).to_have_count(0)
     stub.assert_fail_closed()
 
 

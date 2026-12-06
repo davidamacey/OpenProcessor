@@ -1,8 +1,11 @@
 <script lang="ts">
   /**
    * A failed read: the served message, the request id (so a report can be traced in the
-   * API log) and a Retry. Pass an `ApiError` as `error`, or a `message` and `requestId`.
+   * API log) and a Retry. Pass an `ApiError` as `error`, or a `message` and `requestId`. A
+   * failure Retry cannot cure (the server refused what was asked) passes `action`: the one
+   * other step the screen can take, shown beside Retry.
    */
+  import type { Snippet } from 'svelte';
   import { ApiError } from '$lib/api_errors';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
@@ -13,6 +16,7 @@
     requestId?: string | null;
     error?: unknown;
     onretry?: () => void;
+    action?: Snippet;
   }
   let {
     title = 'Something went wrong',
@@ -20,6 +24,7 @@
     requestId,
     error,
     onretry,
+    action,
   }: Props = $props();
 
   const shownMessage = $derived(
@@ -54,7 +59,12 @@
       </code>
     </p>
   {/if}
-  {#if onretry}
-    <Button size="sm" icon="refresh-cw" onclick={onretry}>Retry</Button>
+  {#if onretry || action}
+    <div class="flex flex-wrap items-center gap-2">
+      {#if onretry}
+        <Button size="sm" icon="refresh-cw" onclick={onretry}>Retry</Button>
+      {/if}
+      {@render action?.()}
+    </div>
   {/if}
 </div>

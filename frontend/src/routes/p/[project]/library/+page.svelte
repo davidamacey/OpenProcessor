@@ -30,7 +30,12 @@
     void goto(resolve(withFilter(page.url, to) as '/'));
 </script>
 
-<LibraryPhotoList title="Photos" {filter} failedTitle="Your photos did not load">
+<LibraryPhotoList
+  title="Photos"
+  {filter}
+  failedTitle="Your photos did not load"
+  onclearfilters={terms.length > 0 ? () => go(NO_FILTER) : undefined}
+>
   {#snippet top()}
     <TodayCard />
   {/snippet}
