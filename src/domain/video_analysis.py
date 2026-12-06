@@ -67,7 +67,10 @@ FACE_CROP_WIDTH_PX: Final = 160
 #: ``5``: the poster renditions are q90 4:4:4 (``derived_keys.POSTER_JPEG``), not the photos' q80 4:2:0.
 #: ``6``: the engine's stills are cut to the container's frame size (no coding padding on the right or the
 #: bottom of a GoPro-style 854-wide clip) and encoded at a higher JPEG quality.
-ANALYSIS_VERSION: Final = '6'
+#: ``7``: every time the engine stamps counts from the file's presentation start (FFmpeg's start_time), not from
+#: stream time 0: a file whose streams all start late (a video-only MP4 with a leading empty edit) had every time
+#: late by that start against ``ffmpeg -ss``, the HLS and remuxed copies and the player on them.
+ANALYSIS_VERSION: Final = '7'
 
 #: A new segment starts when the cosine distance between a still's core vector and the previous still's passes
 #: this. PROVISIONAL: research run RV2 has not decided the scene rule yet; its change note replaces the value
