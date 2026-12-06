@@ -124,6 +124,10 @@ pub struct ServerConfig {
     pub cache_cap_default_bytes: u64,
     /// The served sentence of each refusal code.
     pub refusals: HashMap<String, String>,
+    /// Whether the server keeps what a phone read in its photos; false: read and send nothing.
+    pub hints: bool,
+    /// Whether the server takes title drafts from phones; false: draft nothing.
+    pub title_drafts: bool,
 }
 
 impl From<PhoneConfig> for ServerConfig {
@@ -137,6 +141,8 @@ impl From<PhoneConfig> for ServerConfig {
             page_size: c.page_size,
             cache_cap_default_bytes: c.cache_cap_default_bytes,
             refusals: c.refusals.into_iter().collect(),
+            hints: c.hints,
+            title_drafts: c.title_drafts,
         }
     }
 }

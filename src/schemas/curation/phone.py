@@ -442,6 +442,8 @@ class PhoneConfig(LibraryResponse):
         page_size=1000,
         cache_cap_default_bytes=2_000_000_000,
         refusals={'photo_withheld': 'This photo is not available to phones.'},
+        hints=True,
+        title_drafts=False,
     )
 
     upload_base_url: str = Field(description='Where the app sends uploads; never the request host.')
@@ -455,6 +457,14 @@ class PhoneConfig(LibraryResponse):
     )
     refusals: dict[str, str] = Field(
         description='The served sentence of each refusal code the app shows.'
+    )
+    hints: bool = Field(
+        description='Whether the server keeps what a phone read in its photos (`OP_PHONE_HINTS`); '
+        'false: the app reads and sends nothing.'
+    )
+    title_drafts: bool = Field(
+        description='Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`); '
+        'false: the app drafts nothing.'
     )
 
 

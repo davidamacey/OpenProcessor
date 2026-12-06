@@ -26990,10 +26990,12 @@
               "album.v1",
               "album_member.v1"
             ],
+            "hints": true,
             "page_size": 1000,
             "refusals": {
               "photo_withheld": "This photo is not available to phones."
             },
+            "title_drafts": false,
             "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
             "upload_max_bytes": 419430400,
             "verify_max_items": 500
@@ -27025,6 +27027,11 @@
             "title": "Feed Kinds",
             "type": "array"
           },
+          "hints": {
+            "description": "Whether the server keeps what a phone read in its photos (`OP_PHONE_HINTS`); false: the app reads and sends nothing.",
+            "title": "Hints",
+            "type": "boolean"
+          },
           "page_size": {
             "description": "Marks of one kind in a page of the feed.",
             "minimum": 1,
@@ -27038,6 +27045,11 @@
             "description": "The served sentence of each refusal code the app shows.",
             "title": "Refusals",
             "type": "object"
+          },
+          "title_drafts": {
+            "description": "Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`); false: the app drafts nothing.",
+            "title": "Title Drafts",
+            "type": "boolean"
           },
           "upload_base_url": {
             "description": "Where the app sends uploads; never the request host.",
@@ -27063,7 +27075,9 @@
           "feed_kinds",
           "page_size",
           "cache_cap_default_bytes",
-          "refusals"
+          "refusals",
+          "hints",
+          "title_drafts"
         ],
         "title": "PhoneConfig",
         "type": "object"

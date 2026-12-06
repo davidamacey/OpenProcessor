@@ -36,6 +36,8 @@ def phone_config(settings: PhoneSettings) -> PhoneConfig:
         page_size=settings.sync_page,
         cache_cap_default_bytes=CACHE_CAP_DEFAULT_BYTES,
         refusals=dict(words.REFUSAL_WORDS),
+        hints=settings.hints,
+        title_drafts=settings.title_drafts,
     )
 
 

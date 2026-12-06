@@ -133,12 +133,17 @@ class PhoneSettings:
     """The address people use (``OP_PUBLIC_URL``'s origin); Cropwright on loopback when it is not set."""
     upload_base_url: str
     """Where a phone sends uploads: the base of the upload service, with its path."""
+    hints: bool
+    """Whether the server keeps the readings a phone made of its photos (``OP_PHONE_HINTS``)."""
+    title_drafts: bool
+    """Whether the server takes title drafts from phones (``OP_PHONE_TITLE_DRAFTS``)."""
 
     @classmethod
     def from_env(cls) -> Self:
         """``OP_PHONE_SYNC_PAGE``, ``OP_PHONE_TOMBSTONE_DAYS``, ``OP_PHONE_UPLOAD_MAX_BYTES`` (default the
         served ingest upload limit), ``OP_PHONE_UPLOAD_EXPIRE_H``, ``OP_PHONE_UPLOAD_ROOT``,
-        ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL`` and ``PHONE_UPLOAD_PORT``."""
+        ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL``, ``PHONE_UPLOAD_PORT``,
+        ``OP_PHONE_HINTS`` and ``OP_PHONE_TITLE_DRAFTS``."""
         public = _public_origin()
         server = (
             f'http://{LOOPBACK}:{cropwright_port()}'
@@ -153,6 +158,8 @@ class PhoneSettings:
             upload_root=upload_root(),
             server_url=server,
             upload_base_url=_upload_origin(public) + UPLOAD_PATH,
+            hints=hints_enabled(),
+            title_drafts=title_drafts_enabled(),
         )
 
 

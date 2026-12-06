@@ -496,6 +496,10 @@ pub struct PhoneConfig {
     pub cache_cap_default_bytes: u64,
     /// The served sentence of each refusal code the app shows.
     pub refusals: BTreeMap<String, String>,
+    /// Whether the server keeps what a phone read in its photos; false: the app reads nothing.
+    pub hints: bool,
+    /// Whether the server takes title drafts from phones; false: the app drafts nothing.
+    pub title_drafts: bool,
 }
 
 /// What `GET .../phone/connect` serves for the QR code.
