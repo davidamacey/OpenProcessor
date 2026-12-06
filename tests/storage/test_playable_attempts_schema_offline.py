@@ -37,7 +37,7 @@ def test_the_revision_follows_the_query_indexes_and_the_vector_key_cover_follows
     assert module.down_revision == '0055_query_indexes'
     following = importlib.import_module('src.db.migrations.versions.0057_vector_key_cover')
     assert following.down_revision == module.revision
-    assert code_head() == '0059_identity_text_count'
+    assert code_head() == '0060_triton_model_residency'
 
 
 def test_the_upgrade_adds_a_counted_default_and_a_nullable_digest() -> None:

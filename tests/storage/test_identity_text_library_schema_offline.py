@@ -19,7 +19,6 @@ from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.boxes import READERS
 from src.db.models.region_text import RUN_TRIGGERS
 from src.db.models.sharing import AlbumShare, PartnerShare, ShareLink
-from src.db.schema_check import code_head
 
 
 if TYPE_CHECKING:
@@ -49,7 +48,6 @@ def test_the_revision_follows_the_vector_key_cover_and_is_the_head() -> None:
     assert module.down_revision == '0057_vector_key_cover'
     following = importlib.import_module('src.db.migrations.versions.0059_identity_text_count')
     assert following.down_revision == module.revision
-    assert code_head() == following.revision
 
 
 def test_the_models_hold_exactly_the_lists_the_revision_makes() -> None:
