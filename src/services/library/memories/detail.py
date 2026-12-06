@@ -55,6 +55,7 @@ from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
 from src.services.library.memories.served_about import about_facts
 from src.services.library.tiles import keyed_tiles_for
+from src.services.library.video import list_moments, moments
 from src.services.rejections import rejection
 
 
@@ -269,6 +270,9 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         stored = await views.chapters(session, row.entity_key)
         scope = await query.library_scope(session, project, positions=False)
         tiles = dict(await keyed_tiles_for(session, scope, [m.photo_key for m in members]))
+        picked = await list_moments.highlights(
+            session, project, list_moments.video_keys_of(list(tiles.items()))
+        )
         counts = await eligible_reads.eligible_counts(
             session, project, [row.entity_key], e.member_where, e.params
         )
@@ -294,6 +298,9 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         by_chapter.setdefault(idx, []).append(
             MemoryPhoto(
                 **tile.model_dump(),
+                moment=moments.wire(picked[m.photo_key], tile.image_id)
+                if m.photo_key in picked
+                else None,
                 role=m.role or 'member',
                 caption=m.caption,
                 reasons=_items({'items': m.reasons or []}),

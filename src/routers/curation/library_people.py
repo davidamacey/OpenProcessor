@@ -27,7 +27,7 @@ from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import send_derived
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_organise import TimelinePhotos
+from src.schemas.curation.library_moment import MomentPhotos
 from src.schemas.curation.library_people import (
     FaceActRequest,
     FaceMoveRequest,
@@ -253,13 +253,13 @@ async def forget_person(
 
 @router.get(
     '/library/people/{person_id}/photos',
-    response_model=TimelinePhotos,
+    response_model=MomentPhotos,
     tags=[TAG],
     dependencies=FACES_ON,
 )
 async def list_person_photos(
     person_id: str, session: DbSessionDep, q: Annotated[PersonPhotosQuery, Query()]
-) -> TimelinePhotos:
+) -> MomentPhotos:
     """The photos that hold a face of the person (a merged person lists the photos of the person it
     was merged into), newest first, narrowed by any other filter term. `bucket` is empty: it is one
     list."""

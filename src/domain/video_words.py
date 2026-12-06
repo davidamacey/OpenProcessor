@@ -51,6 +51,8 @@ MOMENT_WHY_WORDS: Final[dict[str, str]] = {
     'text': 'Words shown in the picture match.',
     'caption': 'Words in the captions match.',
     'object': 'An object in the picture matches.',
+    'person': 'The person is seen here.',
+    'highlight': 'The best part of the video.',
 }
 
 MOMENTS_NONE_WORDS: Final = 'Nothing in this video matches those words.'

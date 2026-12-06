@@ -14,19 +14,22 @@ from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
 from src.domain import video_words
-from src.schemas.curation import library_storage as storage_wire, library_video_analysis as wire
+from src.schemas.curation import (
+    library_moment as moment_wire,
+    library_storage as storage_wire,
+    library_video_analysis as wire,
+)
 from src.schemas.curation.library_organise import LibraryResponse, MediaKind, PhotoTile, sample
 from src.schemas.curation.library_search import SearchTile
 from src.schemas.curation.library_timeline import TimelineClip, TimelineShot
 from src.schemas.curation.library_video import MotionPlayback, PlaybackPlan, VideoDetail
 
 
-MODULES = (wire, storage_wire)
+MODULES = (moment_wire, wire, storage_wire)
 ALL_MODELS = [m for module in MODULES for m in module.WIRE_MODELS]
 MODELS = pytest.mark.parametrize('model', ALL_MODELS, ids=lambda m: m.__name__)
 EXPECTED_ANALYSIS = {
     'VideoAnalysis',
-    'VideoMoment',
     'VideoMoments',
     'VideoPersonSpan',
     'VideoPerson',
@@ -43,6 +46,7 @@ EXPECTED_ANALYSIS = {
     'VideoClipRequest',
     'VideoClipState',
 }
+EXPECTED_MOMENT = {'VideoMoment', 'MomentTile', 'MomentPhotos'}
 EXPECTED_STORAGE = {'StorageBar', 'StorageRoot', 'StorageUse'}
 REQUESTS = {'VideoTrimEdit', 'VideoClipRequest'}
 
@@ -88,6 +92,7 @@ def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
 
 def test_the_models_are_exactly_the_interface_set() -> None:
     assert {m.__name__ for m in wire.WIRE_MODELS} == EXPECTED_ANALYSIS
+    assert {m.__name__ for m in moment_wire.WIRE_MODELS} == EXPECTED_MOMENT
     assert {m.__name__ for m in storage_wire.WIRE_MODELS} == EXPECTED_STORAGE
     for module in MODULES:
         assert all(m.__module__ == module.__name__ for m in module.WIRE_MODELS)
@@ -186,14 +191,19 @@ def test_a_face_track_page_is_bounded_and_a_track_never_ends_before_it_starts() 
 
 def test_moments_are_at_most_200_per_video() -> None:
     moments = _example(wire.VideoMoments)
-    moment = _example(wire.VideoMoment)
+    moment = _example(moment_wire.VideoMoment)
     wire.VideoMoments.model_validate({**moments, 'moments': [moment] * 200})
     with pytest.raises(ValidationError):
         wire.VideoMoments.model_validate({**moments, 'moments': [moment] * 201})
 
 
 def test_a_span_ends_after_it_starts() -> None:
-    for model in (wire.VideoPersonSpan, wire.VideoMoment, wire.VideoHighlight, wire.VideoTrim):
+    for model in (
+        wire.VideoPersonSpan,
+        moment_wire.VideoMoment,
+        wire.VideoHighlight,
+        wire.VideoTrim,
+    ):
         body = _example(model)
         with pytest.raises(ValidationError):
             model.model_validate({**body, 'end_s': body['start_s']})
@@ -212,7 +222,7 @@ def test_the_storage_bars_of_a_root_are_bounded() -> None:
 
 def test_the_library_document_holds_every_model() -> None:
     schemas = json.loads(export.render_library_models_json())['components']['schemas']
-    assert set(schemas) >= EXPECTED_ANALYSIS | EXPECTED_STORAGE
+    assert set(schemas) >= EXPECTED_ANALYSIS | EXPECTED_MOMENT | EXPECTED_STORAGE
 
 
 def test_the_export_lists_both_modules() -> None:
@@ -260,7 +270,9 @@ def test_a_video_tile_carries_its_length_as_seconds_and_as_words() -> None:
 
 def test_a_search_tile_has_no_moment_unless_it_is_a_video_hit() -> None:
     assert SearchTile.model_validate(_without(_example(SearchTile), 'moment')).moment is None
-    hit = SearchTile.model_validate({**_example(SearchTile), 'moment': _example(wire.VideoMoment)})
+    hit = SearchTile.model_validate(
+        {**_example(SearchTile), 'moment': _example(moment_wire.VideoMoment)}
+    )
     assert hit.moment is not None
     assert hit.moment.why == 'picture'
 

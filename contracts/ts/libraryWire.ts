@@ -2546,6 +2546,7 @@ export interface MemoryPhoto {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
+  moment: VideoMoment | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -2591,6 +2592,36 @@ export interface MetadataReport {
   offset_labels: Record<string, string>;
   computed_at: string | null;
   refreshing: boolean;
+}
+
+export interface MomentPhotos {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  bucket: string;
+  photos: MomentTile[];
+}
+
+export interface MomentTile {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
+  moment: VideoMoment | null;
 }
 
 export interface MotionPlayback {
@@ -4032,8 +4063,8 @@ export interface SearchTile {
   duration_s: number | null;
   duration_words: string | null;
   preview_url: string | null;
-  score: number;
   moment: VideoMoment | null;
+  score: number;
 }
 
 export interface SendToProjectJobResult {

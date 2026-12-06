@@ -43097,7 +43097,7 @@
       },
       "MemoryPhoto": {
         "additionalProperties": false,
-        "description": "A photo of a memory, with its place in it.",
+        "description": "A photo of a memory, with its place in it; a video carries its highlight as the moment.",
         "examples": [
           {
             "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
@@ -43214,6 +43214,17 @@
             ],
             "title": "Media Kind",
             "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A video found by what is in it: the best moment, where the player opens; null for a photo and for a video with no single moment."
           },
           "motion_url": {
             "anyOf": [
@@ -43335,6 +43346,7 @@
           "duration_s",
           "duration_words",
           "preview_url",
+          "moment",
           "role",
           "caption",
           "reasons"
@@ -44733,6 +44745,335 @@
           "models"
         ],
         "title": "ModelsStatusResponse",
+        "type": "object"
+      },
+      "MomentPhotos": {
+        "additionalProperties": false,
+        "description": "One page of a list of photos whose videos carry the moment they were found at\n(`GET {L}/timeline/photos`, the smart album and the person lists).",
+        "examples": [
+          {
+            "bucket": "2019-06",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "media_kind": "photo",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "bucket": {
+            "title": "Bucket",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MomentTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "bucket",
+          "photos"
+        ],
+        "title": "MomentPhotos",
+        "type": "object"
+      },
+      "MomentTile": {
+        "additionalProperties": false,
+        "description": "A photo in a grid. A video listed because something was found in it (a class, a person, a rule that\nnames them, or its highlight in a memory) also carries the moment: the second the player opens at and\nthe still of that frame. One shape for every list; a photo, and a video with no single moment (listed by\ndate), carry none.",
+        "examples": [
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "photo",
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          },
+          {
+            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "duration_s": 245.3,
+            "duration_words": "4:05",
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "media_kind": "video",
+            "moment": {
+              "end_s": 42.0,
+              "frame_url": "/curation/projects/holiday/library/videos/3fa85f64-5717-4562-b3fc-2c963f66afa6/frame?t_s=41.0",
+              "start_s": 40.0,
+              "t_s": 41.0,
+              "time_words": "0:41",
+              "why": "picture",
+              "why_words": "What is in the picture matches."
+            },
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "analysis_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.",
+            "title": "Analysis Words"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of a video; else null.",
+            "title": "Duration S"
+          },
+          "duration_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`duration_s` as `1:02`.",
+            "title": "Duration Words"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "media_kind": {
+            "default": "photo",
+            "description": "`video` for a video file.",
+            "enum": [
+              "photo",
+              "video"
+            ],
+            "title": "Media Kind",
+            "type": "string"
+          },
+          "moment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoMoment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A video found by what is in it: the best moment, where the player opens; null for a photo and for a video with no single moment."
+          },
+          "motion_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip of a Live or motion photo, for hover play; else null.",
+            "title": "Motion Url"
+          },
+          "panorama": {
+            "anyOf": [
+              {
+                "const": "equirectangular",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The 360-degree kind: the GPano XMP `ProjectionType` value (https://developers.google.com/streetview/spherical-metadata); else null.",
+            "title": "Panorama"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Silent hover preview, once made.",
+            "title": "Preview Url"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "motion_url",
+          "panorama",
+          "media_kind",
+          "analysis_words",
+          "duration_s",
+          "duration_words",
+          "preview_url",
+          "moment"
+        ],
+        "title": "MomentTile",
         "type": "object"
       },
       "MotionPlayback": {
@@ -71268,7 +71609,7 @@
                 "type": "null"
               }
             ],
-            "description": "A video hit: the best moment, where the player opens; null for a photo."
+            "description": "A video found by what is in it: the best moment, where the player opens; null for a photo and for a video with no single moment."
           },
           "motion_url": {
             "anyOf": [
@@ -71378,8 +71719,8 @@
           "duration_s",
           "duration_words",
           "preview_url",
-          "score",
-          "moment"
+          "moment",
+          "score"
         ],
         "title": "SearchTile",
         "type": "object"
@@ -84684,7 +85025,9 @@
               "picture",
               "text",
               "caption",
-              "object"
+              "object",
+              "person",
+              "highlight"
             ],
             "title": "Why",
             "type": "string"
@@ -124592,7 +124935,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimelinePhotos"
+                  "$ref": "#/components/schemas/MomentPhotos"
                 }
               }
             },
@@ -132732,7 +133075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimelinePhotos"
+                  "$ref": "#/components/schemas/MomentPhotos"
                 }
               }
             },
@@ -136088,7 +136431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TimelinePhotos"
+                  "$ref": "#/components/schemas/MomentPhotos"
                 }
               }
             },

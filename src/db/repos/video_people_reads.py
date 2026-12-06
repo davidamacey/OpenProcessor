@@ -31,6 +31,21 @@ _SPANS = text(
     'WHERE t.photo_key = :photo AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states) '
     'ORDER BY t.start_s, t.track_no LIMIT :cap'
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
+# The tracks of the given persons in a page of videos (one statement for the page): the track by the primary key of
+# video_face_tracks (one probe per video), the exemplar's state, face and frame by their primary keys. ``t_s`` is the
+# second of the exemplar's frame, the one the face was found in.
+_PERSON_TRACKS = text(
+    'SELECT t.photo_key, t.start_s, t.end_s, vf.t_s, f.quality '
+    'FROM video_face_tracks t JOIN face_state fs ON fs.face_key = t.exemplar_face_key '
+    'JOIN faces f ON f.face_key = t.exemplar_face_key '
+    'JOIN video_frames vf ON vf.video_frame_key = f.video_frame_key '
+    'WHERE t.project_id = :project AND t.photo_key = ANY(:keys) AND fs.person_entity_key = ANY(:persons) '
+    'AND fs.person_state = ANY(:states) ORDER BY t.photo_key DESC, t.start_s, t.track_no LIMIT :cap'
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('persons', type_=ARRAY(BigInteger())),
+    bindparam('states', type_=ARRAY(Text())),
+)
 # The persons by key (the primary key of entity_state, then of entities).
 _PERSONS = text(
     'SELECT e.entity_key, en.entity_id, e.name, e.hidden FROM entity_state e '
@@ -79,6 +94,17 @@ class TrackSpan:
 
 
 @dataclass(frozen=True)
+class PersonTrack:
+    """One track of a listed person in a video: its span, the second of the exemplar's frame and the face's quality."""
+
+    photo_key: int
+    start_s: float
+    end_s: float
+    t_s: float
+    quality: float | None
+
+
+@dataclass(frozen=True)
 class VideoPersonRow:
     entity_key: int
     person_id: uuid.UUID
@@ -91,6 +117,31 @@ async def person_spans(session: AsyncSession, photo_key: int, *, cap: int) -> li
     most ``cap``."""
     rows = await session.execute(_SPANS, {'photo': photo_key, 'states': list(OWNING), 'cap': cap})
     return [TrackSpan(r.person_key, r.start_s, r.end_s, r.face_id, r.quality) for r in rows]
+
+
+async def person_tracks_in(
+    session: AsyncSession,
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    person_keys: Sequence[int],
+    *,
+    cap: int,
+) -> list[PersonTrack]:
+    """The tracks of the persons ``person_keys`` (assigned or confirmed exemplars) in the videos ``photo_keys``, newest
+    video first then in time order, at most ``cap``. No key or no person reads nothing."""
+    if not photo_keys or not person_keys:
+        return []
+    rows = await session.execute(
+        _PERSON_TRACKS,
+        {
+            'project': project,
+            'keys': sorted(set(photo_keys)),
+            'persons': sorted(set(person_keys)),
+            'states': list(OWNING),
+            'cap': cap,
+        },
+    )
+    return [PersonTrack(r.photo_key, r.start_s, r.end_s, r.t_s, r.quality) for r in rows]
 
 
 async def persons_by_key(session: AsyncSession, keys: Sequence[int]) -> list[VideoPersonRow]:

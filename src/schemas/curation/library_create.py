@@ -20,6 +20,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, StringConstraints, model_validator
 
 from src.domain.graph_served import ABOUT_MAX, AboutKind
+from src.schemas.curation.library_moment import MomentTile
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
     MAX_SELECTION_IDS,
@@ -499,11 +500,11 @@ class MemoryKindCount(LibraryResponse):
     count: int = Field(ge=0)
 
 
-class MemoryPhoto(PhotoTile):
-    """A photo of a memory, with its place in it."""
+class MemoryPhoto(MomentTile):
+    """A photo of a memory, with its place in it; a video carries its highlight as the moment."""
 
     model_config = example(
-        **sample(PhotoTile), role='cover', caption=None, reasons=[sample(ReasonItem)]
+        **sample(MomentTile), role='cover', caption=None, reasons=[sample(ReasonItem)]
     )
 
     role: MemoryRole

@@ -50,7 +50,6 @@ from src.schemas.curation.library_organise import (
     TimelineBucket,
     TimelineBuckets,
     TimelineLocate,
-    TimelinePhotos,
 )
 from src.services.curation.image_facts import picture_preview_url, picture_thumbnail_url
 from src.services.library import list_pages, query
@@ -68,6 +67,7 @@ if TYPE_CHECKING:
     from src.db.repos.photo_reads import PictureRef
     from src.domain.library_filter import LibraryFilterSpec
     from src.domain.list_totals import Total
+    from src.schemas.curation.library_moment import MomentPhotos
     from src.schemas.curation.library_organise import (
         NeighboursQuery,
         TimelineBucketsQuery,
@@ -175,8 +175,9 @@ def context_spec(context: str, f: LibraryFilterSpec, order: str = 'taken') -> qu
 
 async def timeline_photos(
     session: AsyncSession, project_id: uuid.UUID, q: TimelinePhotosQuery
-) -> TimelinePhotos:
-    """One page of one bucket (``undated`` included), newest first or by ``added``.
+) -> MomentPhotos:
+    """One page of one bucket (``undated`` included), newest first or by ``added``; a video the filter holds
+    because of a class or a person in it carries the moment it was found at.
 
     Raises:
         CursorError: a cursor of another order or list (400).
@@ -186,10 +187,12 @@ async def timeline_photos(
     async with project_tx(session, project_id):
         asked = filter_of(q)
         scope = await scope_for(session, project_id, asked)
-        return await list_pages.tile_page(
+        return await list_pages.moment_page(
             session,
+            project_id,
             scope,
             query.ListSpec(defaulted(scope, asked), q.order, buckets),
+            asked,
             bucket=q.bucket,
             cursor=q.cursor,
             limit=q.limit,

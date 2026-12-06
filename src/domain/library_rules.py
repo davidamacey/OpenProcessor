@@ -224,6 +224,20 @@ def values_of(rule: Mapping[str, Any], field: str) -> list[str]:
     return out
 
 
+def positive_values(rule: Mapping[str, Any], field: str) -> list[str]:
+    """The string values the conditions on ``field`` ask for: those of ``contains_any`` and ``contains_all``, never
+    the ones a ``contains_none`` leaves out. What a list opens a video at (the class or person the rule keeps)."""
+    out: list[str] = []
+    for item in conditions(rule):
+        if (
+            item['field'] == field
+            and item['op'] != 'contains_none'
+            and isinstance(item['value'], list)
+        ):
+            out.extend(v for v in item['value'] if isinstance(v, str))
+    return out
+
+
 def holds_meaning(rule: Mapping[str, Any]) -> bool:
     """Whether a valid ``rule`` holds a meaning search (then it is a search, not a set of photos SQL can name)."""
     return any(c['field'] == MEANING_FIELD for c in conditions(rule))
@@ -313,6 +327,7 @@ __all__ = [
     'conditions_of_filter',
     'holds_meaning',
     'is_forgotten',
+    'positive_values',
     'split_meaning',
     'validate_rule',
     'values_of',

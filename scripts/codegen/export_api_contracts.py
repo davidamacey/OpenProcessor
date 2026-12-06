@@ -102,6 +102,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_metadata',
     'src.schemas.curation.library_people',
     'src.schemas.curation.library_video',
+    'src.schemas.curation.library_moment',
     'src.schemas.curation.library_video_analysis',
     'src.schemas.curation.library_storage',
     'src.schemas.curation.library_create',
