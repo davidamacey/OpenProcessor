@@ -244,24 +244,26 @@ def oldest_terminal_ids(
     kinds: Sequence[str] | None = None,
     statuses: Sequence[str] | None = None,
 ) -> Select[Any]:
-    """The ids a retention delete takes next: terminal rows older than ``max_age``, oldest first."""
+    """The ids a retention delete takes next: terminal rows older than ``max_age``.
+
+    The deployment-wide delete takes the oldest first (``ix_jobs_finished_at``). Narrowed to a project it takes
+    them in no order: "clear failed" removes every one of them, and an order by ``finished_at`` would let the
+    planner walk ``ix_jobs_finished_at`` across every library's finished jobs to find the few of this one
+    instead of reading the library's own (``ix_jobs_project_recent``: project, then kind)."""
     narrowed = []
     if project_id is not None:
         narrowed.append(Job.project_id == project_id)
     if kinds is not None:
         narrowed.append(Job.kind.in_(sorted(kinds)))
-    return (
-        select(Job.id)
-        .where(
-            Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
-            Job.finished_at < func.now() - max_age,
-            *narrowed,
-            *conditions,
-        )
-        .order_by(Job.finished_at)
-        .limit(batch)
-        .with_for_update(skip_locked=True)
+    stmt = select(Job.id).where(
+        Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
+        Job.finished_at < func.now() - max_age,
+        *narrowed,
+        *conditions,
     )
+    if project_id is None:
+        stmt = stmt.order_by(Job.finished_at)
+    return stmt.limit(batch).with_for_update(skip_locked=True)
 
 
 def delete_old_terminal_jobs(

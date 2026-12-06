@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 
 from scripts.db import migrate
 from src.db.migrations.schema_0054 import changes
@@ -32,6 +33,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 PREVIOUS = '0053_autovacuum_tuning'
+HEAD = ScriptDirectory.from_config(migrate.alembic_config()).get_current_head()
 
 
 def _downgrade_to(pg: PgDatabase, revision: str) -> None:
@@ -101,7 +103,7 @@ def test_the_upgrade_swaps_hnsw_for_vchordrq_and_the_downgrade_swaps_it_back(
 
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
 
-    assert migrate.current(pg.settings) == '0054_vchord_indexes'
+    assert migrate.current(pg.settings) == HEAD
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         found = _indexes(conn, item)
         assert list(found) == [index_name(item)]
@@ -125,4 +127,4 @@ def test_the_upgrade_swaps_hnsw_for_vchordrq_and_the_downgrade_swaps_it_back(
         assert all(s == changes.HNSW_SPEC for s in _specs(conn, scratch_world.project))
 
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
-    assert migrate.current(pg.settings) == '0054_vchord_indexes'
+    assert migrate.current(pg.settings) == HEAD

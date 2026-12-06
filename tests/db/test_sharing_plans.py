@@ -1139,16 +1139,20 @@ def test_the_photos_a_page_of_links_serve_are_counted_by_the_link_and_photo_keys
 def jobs_world(world):
     conn, lib = world['conn'], world['lib']
     conn.execute('SET session_replication_role = replica')
+    # each job finishes 20 seconds after it was made, a minute apart over two weeks: a finish time older than a
+    # day is most of the table, as in a library (one finish time for all would make it look like none)
     conn.execute(
         'INSERT INTO jobs (project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
         "created_at, finished_at) SELECT %s, 'share_zip', gen_random_uuid()::text, 'library', 'completed', "
-        "interval '2 hours', 'api', now() - n * interval '1 minute', now() FROM generate_series(1, %s) n",
+        "interval '2 hours', 'api', now() - n * interval '1 minute', now() - n * interval '1 minute' "
+        "+ interval '20 seconds' FROM generate_series(1, %s) n",
         (lib.project, ZIP_JOBS),
     )
     conn.execute(
         'INSERT INTO jobs (project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
         "created_at, finished_at) SELECT %s, 'library_zip', '', 'library', 'completed', "
-        "interval '2 hours', 'api', now() - n * interval '1 minute', now() FROM generate_series(1, %s) n",
+        "interval '2 hours', 'api', now() - n * interval '1 minute', now() - n * interval '1 minute' "
+        "+ interval '20 seconds' FROM generate_series(1, %s) n",
         (lib.project, OTHER_JOBS),
     )
     conn.execute('RESET session_replication_role')

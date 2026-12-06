@@ -66,11 +66,11 @@ async def test_same_text_key_reads_the_box_text_of_this_project_only(pg_env: Any
         mine_crop, foreign = _crops(conn, mine)[0], _crops(conn, other)[0]
 
     async with async_session_factory()() as session:
-        assert await same_text_key(session, mine, f'{mine_crop}:b1') == 'AB1'
+        assert await same_text_key(session, mine, f'{to_wire(mine_crop)}:b1') == 'AB1'
         with pytest.raises(LookupError):
-            await same_text_key(session, mine, f'{foreign}:b1')
+            await same_text_key(session, mine, f'{to_wire(foreign)}:b1')
         with pytest.raises(LookupError):
-            await same_text_key(session, mine, f'{mine_crop}:b2')
+            await same_text_key(session, mine, f'{to_wire(mine_crop)}:b2')
 
 
 @pytest.mark.asyncio

@@ -157,10 +157,10 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         ),
         {'project': None, 'pattern': 'a%', 'n': 8, 'exclude': []},
     ),
-    ('faces of the library', 'uq_faces_face_id', ('faces',), _psycopg(reads._FACES_TOTAL), {}),
+    ('faces of the library', 'ix_faces_project_key', ('faces',), _psycopg(reads._FACES_TOTAL), {}),
     (
         'faces no person holds',
-        'uq_faces_face_id|pk_face_state',
+        'ix_faces_project_key|uq_faces_face_id|pk_face_state',
         ('face_state', 'faces'),
         _psycopg(reads._FACES_UNASSIGNED),
         {},
@@ -188,7 +188,7 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
     ),
     (
         'faces no person holds since the mark',
-        'pk_faces|uq_faces_face_id',
+        'ix_faces_project_key|pk_faces',
         ('face_state', 'faces'),
         _psycopg(person_faces._UNHELD_SINCE),
         {},

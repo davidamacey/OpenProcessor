@@ -8,6 +8,7 @@ from _curation_app import SCOPED
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.domain.wire_ids import to_wire
 from tests.db._review_seed import seed_items
 from tests.db.test_review_routes import _states
 
@@ -29,7 +30,7 @@ def client(world):
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     with TestClient(app) as c:
-        c.crops = {k: str(v) for k, v in seed_items(world, _states()).items()}  # type: ignore[attr-defined]
+        c.crops = {k: to_wire(v) for k, v in seed_items(world, _states()).items()}  # type: ignore[attr-defined]
         yield c
 
 

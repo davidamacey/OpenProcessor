@@ -81,12 +81,12 @@ class EdgeWrite:
 
 
 # The faces the people service sees: a still's faces and the exemplars of video tracks, which alone have a
-# face_state row (uq_faces_face_id, its leading project column; face_state by primary key).
+# face_state row (ix_faces_project_key, its leading project column; face_state by primary key).
 _FACES = text(
     'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM faces f '  # nosec B608  constant fragment
     f'WHERE f.project_id = :p AND ({PEOPLE_VISIBLE})'
 )
-# How many faces the project holds, counted up to :cap (uq_faces_face_id, project first): a
+# How many faces the project holds, counted up to :cap (ix_faces_project_key, project first): a
 # library past the bound is refused without reading all of its rows.
 _COUNT_FACES = text(
     'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p '  # nosec B608  constant fragment

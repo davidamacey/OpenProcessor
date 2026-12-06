@@ -230,8 +230,9 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
     ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
     ('year facet', 'ix_photo_state_favourite', _facet('year')),
     # a facet whose rows are few (classes, keywords) may be read from its own side, each photo
-    # then by its key: either way photo_state is never scanned
-    ('class facet', 'ix_photo_state_favourite|pk_photo_state', _facet('class_name')),
+    # then by its key (``pk_photo_state``, or ``ix_photo_state_added`` on project and key, the same
+    # one-row probe): either way photo_state is never scanned
+    ('class facet', 'ix_photo_state_favourite|pk_photo_state|ix_photo_state_added', _facet('class_name')),
     ('camera facet', 'ix_photo_state_favourite', _facet('camera_model')),
     ('lens facet', 'ix_photo_state_favourite', _facet('lens_model')),
     ('keyword facet', 'ix_photo_state_favourite|pk_photo_state', _facet('keyword')),

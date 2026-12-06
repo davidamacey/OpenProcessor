@@ -512,7 +512,9 @@ def test_policies(catalog) -> None:
     assert _set(catalog, 'SELECT tablename, policyname FROM pg_policies') == POLICIES
 
 
-def test_every_table_with_a_project_column_has_forced_row_level_security(catalog) -> None:
+def test_every_table_with_a_project_column_has_forced_row_level_security(
+    catalog, pg: PgDatabase
+) -> None:
     protected = _set(
         catalog,
         "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
@@ -528,13 +530,21 @@ def test_every_table_with_a_project_column_has_forced_row_level_security(catalog
     assert protected == TABLES - UNPROTECTED
     # projects and project_slugs carry no project column; every other project table is protected
     assert (with_project_column - {'combine_sources'}) <= protected | {'model_shares'}
-    # a view over a protected table applies the caller's policies only with security_invoker (CREATE VIEW)
+    # a view over a protected table applies the caller's policies only with security_invoker (CREATE VIEW);
+    # an extension's own view (VectorChord's vchordrq_sampled_queries) reads no table of ours and is the
+    # extension's to guard: the application role may not read it at all
     views = catalog.execute(
-        "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) FROM pg_class c "
-        "WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
+        "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false), "
+        "EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid "
+        "AND d.deptype = 'e'), has_table_privilege(%s, c.oid, 'SELECT') FROM pg_class c "
+        "WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'",
+        (pg.settings.app_user,),
     ).fetchall()
-    assert views
-    assert [name for name, invoker in views if not invoker] == []
+    assert [name for name, _, of_extension, _ in views if not of_extension]
+    assert [
+        name for name, invoker, of_extension, _ in views if not of_extension and not invoker
+    ] == []
+    assert [name for name, _, of_extension, readable in views if of_extension and readable] == []
 
 
 def test_hot_row_tables_carry_their_storage_parameters(catalog) -> None:

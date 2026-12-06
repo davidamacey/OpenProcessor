@@ -43,11 +43,13 @@ RULE_FIELDS = (
 # into, as ONE set joined to the photos (``(project, photo, name)``; counted once per class however many
 # items or tracks hold it, by the facet's ``count(DISTINCT s.photo_key)``). It is not correlated: a
 # lateral subquery per photo ran its joins once per photo (12,000 loops, 6.1 s for a library of 12,000
-# photos); the set is read once and hash-joined, and the project scopes both ends of the join.
+# photos); the set is read once and hash-joined, and the project scopes both ends of the join. An item's
+# photo and project are read from ``item_state`` (``photo_key`` and ``project_id``, its item's, written
+# with it and never changed), by the project's class index: through ``items`` the planner probed
+# ``item_state`` once per item and class (40,000 probes for 8,000 items) or ``items`` once per item.
 _CLASSES_OF = (
-    'SELECT i.project_id, i.photo_key, r.name AS name FROM items i '
-    'JOIN item_state st ON st.item_key = i.item_key '
-    'JOIN project_classes pc ON pc.project_id = i.project_id AND pc.class_id = st.class_id '
+    'SELECT st.project_id, st.photo_key, r.name AS name FROM item_state st '
+    'JOIN project_classes pc ON pc.project_id = st.project_id AND pc.class_id = st.class_id '
     'JOIN project_classes r ON r.project_id = pc.project_id '
     'AND r.class_id = COALESCE(pc.merged_into, pc.class_id) '
     'WHERE NOT r.deprecated '

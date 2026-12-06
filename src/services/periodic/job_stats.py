@@ -40,7 +40,8 @@ OP_JOBS_FAILED_24H = Gauge(
 
 # The statuses are written into the text (constants of ``job_states``), not bound: the statements must imply
 # the predicate of ``ix_jobs_open`` (kind, status, with queued_at carried, where the status is one of
-# these), which the planner can prove only from constants. Both are index-only scans of the open rows.
+# these), which the planner can prove only from constants. The counts are an index-only scan of the open rows;
+# the oldest queued job reads ``ix_jobs_queued`` (``queued_at`` where the status is 'queued'), the queued rows only.
 _OPEN = ', '.join(f"'{status}'" for status in STATUSES)
 _COUNTS = text(
     f'SELECT kind, status, count(*) AS n FROM jobs WHERE status IN ({_OPEN}) GROUP BY kind, status'  # nosec B608  constants of job_states

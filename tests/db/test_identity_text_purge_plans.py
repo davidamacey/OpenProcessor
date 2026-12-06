@@ -192,11 +192,12 @@ def test_the_scope_reads_the_items_of_the_photos_then_their_class_and_proposal(
     # ``EXISTS`` branches of one ``OR``, which the planner may turn into a hashed sub-plan: that reads
     # every detection or item of the project in those classes once per chunk of photos. The chunk's
     # items (``ix_items_photo_key``) must instead probe each branch by their own key: the class of an
-    # item by its primary key, its detection by ``uq_detections_item_analyser``, the claims of its
+    # item by its primary key (or by ``ix_item_state_project_key``, project then item: the same one-row probe),
+    # its detection by ``uq_detections_item_analyser``, the claims of its
     # photo by ``ix_claims_photo``. The indexes led by project and class (``ix_item_state_class_updated``,
     # ``ix_detections_class_name``) would read the project's whole share of the class.
     assert 'hashed SubPlan' not in plan, plan
-    assert 'pk_item_state' in plan, plan
+    assert 'pk_item_state' in plan or 'ix_item_state_project_key' in plan, plan
     assert 'uq_detections_item_analyser' in plan, plan
     assert 'ix_claims_photo' in plan, plan
     assert 'ix_item_state_class_updated' not in plan, plan

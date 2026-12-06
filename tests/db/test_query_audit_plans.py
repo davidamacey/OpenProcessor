@@ -51,8 +51,9 @@ def world(pg) -> Iterator[tuple[psycopg.Connection[Any], audit.AuditWorld]]:
 
 
 def _psycopg(statement: Any) -> str:
-    """A statement's ``:name`` binds as the driver's ``%(name)s`` style."""
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
+    """A statement's ``:name`` binds as the driver's ``%(name)s`` style, its literal ``%`` (a ``LIKE`` pattern,
+    a modulo) doubled as the driver's own escape."""
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement).replace('%', '%%'))
 
 
 def _plan(
@@ -218,7 +219,9 @@ def test_the_first_level_names_of_a_page_are_one_index_probe_per_region(world) -
 
 def test_the_class_facet_reads_the_items_once_not_once_per_photo(world) -> None:
     """Before the rewrite a lateral subquery ran per photo (8,000 loops for this project, 12,000 on the
-    audited one); the classes of every photo are one set joined once."""
+    audited one); the classes of every photo are one set joined once: ``item_state`` is read by the project's
+    class index once per class of the registry, never once per photo or item (through ``items`` it was 40,000
+    probes, one per item and class)."""
     conn, w = world
     sql = _psycopg(
         facet_sql(
@@ -232,18 +235,23 @@ def test_the_class_facet_reads_the_items_once_not_once_per_photo(world) -> None:
         if n.get('Relation Name') in ('items', 'item_state')
     ]
     assert loops, json.dumps(plan)[:600]
-    assert max(loops) <= 3, loops
+    assert max(loops) <= audit.CLASSES, loops
 
 
 # --- C3: the job gauges and sweeps -------------------------------------------------------------------
 
 
 def test_the_job_gauges_read_the_open_rows_by_index_only(world) -> None:
-    """Before 0055 each gauge read all 60,000 rows of ``jobs`` (a sequential scan every tick)."""
+    """Before 0055 each gauge read all 60,000 rows of ``jobs`` (a sequential scan every tick). The counts read
+    ``ix_jobs_open``; the oldest queued job reads ``ix_jobs_queued`` (revision 0001, ``queued_at`` of the
+    queued rows only: a third of the open rows ``ix_jobs_open`` holds)."""
     conn, _ = world
-    for statement in (job_stats._COUNTS, job_stats._OLDEST):
+    for statement, index in (
+        (job_stats._COUNTS, 'ix_jobs_open'),
+        (job_stats._OLDEST, 'ix_jobs_queued'),
+    ):
         plan = _plan(conn, str(statement), {}, None)
-        assert 'ix_jobs_open' in _index_names(plan), json.dumps(plan)[:600]
+        assert index in _index_names(plan), json.dumps(plan)[:600]
         assert scanned(plan) <= 1_000, scanned(plan)
         _no_seq_scan(plan, 'jobs')
 

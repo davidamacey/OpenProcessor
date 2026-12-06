@@ -218,7 +218,7 @@ def _core_cases(people: Any) -> list[tuple[str, str, tuple[str, ...], str, dict[
         ),
         (
             'faces by keys',
-            'pk_faces|faces_pkey',
+            'pk_faces|ix_faces_project_key',
             ('faces',),
             str(core_reads.FACES_SQL),
             {'project': project, 'keys': [face]},

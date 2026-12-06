@@ -90,8 +90,8 @@ OTHER_HOLDERS = {'postgres'}
 READERS: dict[str, set[str]] = {
     'vector': {
         'src/db/engine.py',
-        # 0054 builds each space's vchordrq index as op_vector (the owner may not index the vec tables)
-        'src/db/migrations/schema_0054/apply.py',
+        # 0054 and 0057 change each space's table as op_vector (the owner may not index the vec tables)
+        'src/db/migrations/vector_owner.py',
     },
     'owner': {
         'src/db/roles.py',

@@ -862,9 +862,11 @@ def test_v21_the_fresh_work_list_walks_the_open_ledger_backwards_and_reads_the_p
     assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
     assert_plan(conn, bound, sql, 'photos', 'pk_photos')
     assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
-    # a waiting row is held back only while its copy's job is live: the copy row by its photo and mode, the job by key
+    # a waiting row is held back only while its copy's job is live: the copy row by its photo and mode, the job by
+    # its key or among the open jobs (``ix_jobs_open``, revision 0055: only the queued, running, paused and
+    # interrupted rows, a few where the table holds every finished job)
     assert_plan(conn, bound, sql, 'video_playables', 'uq_video_playables_photo_mode')
-    assert_plan(conn, bound, sql, 'jobs', 'pk_jobs')
+    assert_plan(conn, bound, sql, 'jobs', 'pk_jobs|ix_jobs_open')
 
 
 def test_v21b_the_recheck_of_analysed_videos_walks_the_ledger_by_key_and_reads_each_video_and_photo_by_key(
@@ -923,13 +925,15 @@ def test_v23_the_counts_read_the_videos_and_the_open_ledger_by_index(world) -> N
 
 
 def test_v24_the_rate_and_the_live_jobs_read_the_recent_jobs_of_the_kind_by_index(world) -> None:
-    """V24: the analysis jobs of the last hour and the live ones walk ``ix_jobs_project_recent``."""
+    """V24: the analysis jobs of the last hour walk ``ix_jobs_project_recent``; the live ones are read from
+    ``ix_jobs_open`` (revision 0055: the open rows of the kind only, where the recent index walks the project's
+    finished jobs of the kind too)."""
     from src.db.repos import video_dispatch_reads as reads
 
     conn, params = world
     bound = {**params, 'project': params['p'], 'n': 1000}
     assert_plan(conn, bound, _own(reads.RATE_SQL), 'jobs', 'ix_jobs_project_recent')
-    assert_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_project_recent')
+    assert_plan(conn, bound, _own(reads.LIVE_SQL), 'jobs', 'ix_jobs_open')
 
 
 def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(world) -> None:
@@ -1049,13 +1053,19 @@ def test_v29_the_objects_filter_reads_a_videos_tracks_by_index_beside_the_photos
 def test_v30_the_class_facet_counts_the_tracks_of_each_listed_video_by_the_primary_key(
     world,
 ) -> None:
-    """V30: the class facet over the videos reads the classes of each photo from its items and its
-    tracks (``pk_video_object_tracks``), joined to the registry by its primary key."""
+    """V30: the class facet over the videos reads the classes of the project's photos from their items and
+    the tracks of its videos by index (the classes are one set joined once, so the tracks are read by the
+    class index of the project or by key), never by a scan. The conditions carry the project as
+    ``query.build`` writes them: the set is scoped by the project the photos are."""
     from src.db.queries.library_filter import facet_sql
 
     conn, params = world
-    sql = psycopg_style(facet_sql('class_name', ["s.media_kind = 'video'"], limit_param='lim'))
-    assert_plan(conn, {**params, 'lim': 20}, sql, 'video_object_tracks', 'pk_video_object_tracks')
+    sql = psycopg_style(
+        facet_sql('class_name', ['s.project_id = :p', "s.media_kind = 'video'"], limit_param='lim')
+    )
+    found = explain(conn, sql, {**params, 'lim': 20}, project=params['p'])
+    _reads_tracks_by_index(found)
+    assert 'Seq Scan on photo_state' not in found, found
 
 
 def test_v31_a_class_rule_reads_the_videos_with_the_class_by_the_class_index(world) -> None:

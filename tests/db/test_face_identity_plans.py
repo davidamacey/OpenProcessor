@@ -33,8 +33,8 @@ def _psycopg(statement: Any) -> str:
 
 # (case, index that must appear, large tables never scanned, statement)
 CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
-    ('face count', 'uq_faces_face_id', ('faces',), _psycopg(repo._COUNT_FACES)),
-    ('grouping faces', 'uq_faces_face_id', ('faces',), _psycopg(repo._FACES)),
+    ('face count', 'ix_faces_project_key', ('faces',), _psycopg(repo._COUNT_FACES)),
+    ('grouping faces', 'ix_faces_project_key', ('faces',), _psycopg(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), _psycopg(repo._FACES_OF_PHOTOS)),
     ('faces by key', 'pk_faces', ('faces',), _psycopg(repo._FACES_BY_KEY)),
     ('faces with a person', 'ix_face_state', ('face_state',), _psycopg(repo._FACE_PEOPLE)),

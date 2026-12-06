@@ -34,7 +34,7 @@ LRU = 'ix_video_playables_lru'
 
 def sql_of(statement: Any) -> str:
     """The repository statement with psycopg's parameter style."""
-    return re.sub(r':([a-z_]+)', r'%(\1)s', statement.text)
+    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
 @pytest.fixture
@@ -52,6 +52,8 @@ def params(planner) -> dict[str, Any]:
         'photo_key': row[0],
         'job_id': uuid.uuid4(),
         'mode': row[1],
+        'attempts': 2,
+        'digest': 'facts',
         'grace': 60.0,
         'dead': list(repo.DEAD_JOB_STATUSES),
         'cutoff': dt.datetime.now(dt.UTC),

@@ -13,8 +13,8 @@ a list is paged by a served keyset cursor, never by ``OFFSET``, and every statem
 - the cover of a card: a face of the person on the cover photo (``ix_faces_photo_key``), else any face
   of the person (``ix_face_state_person_entity_key``);
 - a face by its wire id: ``uq_faces_face_id``;
-- the grouping status: the project's faces by ``uq_faces_face_id`` (``project_id`` is its first column,
-  an index-only count), the faces a person holds by the project's ``face_state`` index, and the last
+- the grouping status: the project's faces by ``ix_faces_project_key`` (``project_id`` is its first
+  column, an index-only count), the faces a person holds by the project's ``face_state`` index, and the last
   finished grouping or assignment job by ``ix_jobs_project_recent``, one probe per kind.
 """
 
@@ -136,7 +136,7 @@ _ALBUMS_NAMING = text(
     'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
 ).bindparams(bindparam('patterns', type_=ARRAY(Text())))
 # The faces of the library and the faces no person holds, each counted to :cap (the count stops at
-# :cap rows, uq_faces_face_id with the project first; the unassigned ones through a left join on the
+# :cap rows, ix_faces_project_key with the project first; the unassigned ones through a left join on the
 # face_state primary key), so a status read never walks a library's faces.
 _FACES_TOTAL = text(
     'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
@@ -144,13 +144,15 @@ _FACES_TOTAL = text(
 _FACES_UNASSIGNED = text(
     f'SELECT count(*) FROM (SELECT 1 FROM {UNHELD_FACES} LIMIT :cap) AS bounded'  # nosec B608  constant fragment
 ).bindparams(_STATES)
-# The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the distinct
-# photo keys of the same project-led index range, one pass over the project's faces: a join against the
-# photos made the planner read every library's faces in sequence): the numbers a purge of every face
-# confirms. Exact, not capped: the person types the count back.
+# The faces of the library and the photos that hold one, the numbers a purge of every face confirms, in one
+# pass over the project's faces (``ix_faces_project_key``). The pass is a MATERIALIZED CTE: as a subquery,
+# ``count(DISTINCT photo_key)`` let the planner walk ``ix_faces_photo_key`` in full for its order, every
+# library's faces, rather than sort the project's (PostgreSQL 18 docs, "WITH Queries": MATERIALIZED computes
+# the query once on its own; a join against the photos read every library's faces in sequence too). Exact,
+# not capped: the person types the count back.
 _FACES_HELD = text(
-    'SELECT (SELECT count(*) FROM faces WHERE project_id = :p) AS faces, '
-    '(SELECT count(DISTINCT photo_key) FROM faces WHERE project_id = :p) AS photos'
+    'WITH held AS MATERIALIZED (SELECT photo_key FROM faces WHERE project_id = :p) '
+    'SELECT count(*) AS faces, count(DISTINCT photo_key) AS photos FROM held'
 )
 _LAST_RUN = text(
     """SELECT max(finished_at) FROM (

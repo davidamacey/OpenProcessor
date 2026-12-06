@@ -95,7 +95,9 @@ def test_every_foreign_key_of_a_new_table_is_covered_by_an_index_unless_it_point
 def test_the_summary_views_apply_the_callers_row_security(catalog) -> None:
     rows = catalog.execute(
         "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) "
-        "FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
+        "FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' "
+        "AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass "
+        "AND d.objid = c.oid AND d.deptype = 'e')"  # an extension's own view is not ours (test_schema_matches_plan)
     ).fetchall()
     assert {r[0] for r in rows} == plan.VIEWS_NOW
     assert all(invoker for _, invoker in rows)

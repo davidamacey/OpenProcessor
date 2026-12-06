@@ -149,7 +149,8 @@ def test_the_upgrade_keeps_every_copy_under_its_videos_photo(pg_own: PgDatabase)
             )
         }
         assert 'video_key' not in _columns(conn, 'video_playables')
-        assert _columns(conn, 'video_playables')[-1] == 'photo_key'
+        # the column 0041 adds, followed by the two of 0056
+        assert _columns(conn, 'video_playables')[-3:] == ['photo_key', 'attempts', 'facts_digest']
     assert found == {key: (photo, 'ready', 1234) for key, photo in expected.items()}
     after = catalogue(pg_own)
     for kind in CATALOGUE:

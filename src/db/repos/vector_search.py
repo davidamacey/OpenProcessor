@@ -76,10 +76,14 @@ INDEX_LISTS_SQL = (
 _ITEM_FROM = 'item_state s'
 _BOX_FROM = 'box_state bs JOIN item_state s ON s.item_key = bs.item_key'
 _FRAME_FROM = 'photo_state s'
-# a face is searched where its photo is not in the trash; ``ps`` is a photo_state alias a filter may use
+# a face is searched where its photo is not in the trash; ``ps`` is a photo_state alias a filter may use. The
+# face and the photo are the subject's project's (row security admits no other), said in the join so the
+# planner carries ``:search_project`` to them (an implied equality): a hash join then reads the project's
+# ``faces`` by ``ix_faces_project_key`` instead of every library's faces in sequence
 _FACE_FROM = (
-    'face_state s JOIN faces fc ON fc.face_key = s.face_key '
-    'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.trashed_at IS NULL'
+    'face_state s JOIN faces fc ON fc.face_key = s.face_key AND fc.project_id = s.project_id '
+    'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.project_id = s.project_id '
+    'AND ps.trashed_at IS NULL'
 )
 # a video frame is searched where its video is not in the trash; ``ps`` is the video's ``photo_state`` row
 _VIDEO_FRAME_FROM = (
@@ -194,8 +198,10 @@ async def count_filtered(
     sequential scan of the vector table, whose rows hold the vector inline (about 2.7 kB: a project of
     76,000 items reads its 200 MB to answer one number, every two minutes in the cluster refresh and
     on every photo search). A scalar subquery stays a filter: one probe of the key index per
-    candidate, an index-only scan that reads the heap only for the pages the visibility map does not
-    cover (PostgreSQL 18 docs: "Subquery Expressions", "Index-Only Scans and Covering Indexes")."""
+    candidate. The table is read under row security whose policy tests ``project_id``, so the probe is
+    index-only only because the key carries that column (``PRIMARY KEY (subject_key) INCLUDE
+    (project_id)``, revision 0057); it then reads the heap only for the pages the visibility map does
+    not cover (PostgreSQL 18 docs: "Subquery Expressions", "Index-Only Scans and Covering Indexes")."""
     source, subject = _from(target)
     vec = checked_table(table)
     row = await session.execute(
