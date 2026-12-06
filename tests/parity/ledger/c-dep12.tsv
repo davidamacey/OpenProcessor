@@ -1,0 +1,3 @@
+# Lane c-dep12: the API worker cap is the standard footprint's (8), so the two tests are renamed for what they prove now.
+tests/installer/test_setup_env_and_flags.py::test_api_workers_is_min_of_nproc_and_32	gone: renamed to test_api_workers_is_min_of_nproc_and_the_standard_cap in the same file (the cap is 8, from scripts/lib/footprint.sh) (lane c-dep12)
+tests/test_host_sizing.py::test_api_workers_are_the_cpu_count_capped_at_32	gone: renamed to test_api_workers_are_the_cpu_count_capped_at_the_standard_cap in the same file (the cap is 8, from scripts/lib/footprint.sh) (lane c-dep12)

@@ -5,14 +5,15 @@
 # Sourced by setup-openprocessor.sh and scripts/lib/config.sh.
 # =============================================================================
 
-# api_workers_for_host -> API_WORKERS default: min(nproc, 32). uvicorn reads it as WEB_CONCURRENCY;
-# the database, thread and Triton pool shares per process shrink as it grows (src/config/api_pools.py).
+# shellcheck source=footprint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+
+# api_workers_for_host -> API_WORKERS default: min(nproc, cap of the footprint) with the cap from
+# footprint.sh (`standard` 8, `small` 2, `tiny` 1); OP_FOOTPRINT picks the footprint, `standard` when unset.
+# uvicorn reads it as WEB_CONCURRENCY; the database, thread and Triton pool shares per process shrink as it
+# grows (src/config/api_pools.py).
 api_workers_for_host() {
-    local n="${OP_NPROC:-}"
-    [[ "$n" =~ ^[0-9]+$ ]] || n="$(nproc 2>/dev/null)"
-    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 )) || return 1
-    (( n > 32 )) && n=32
-    echo "$n"
+    footprint_api_workers "${OP_FOOTPRINT:-standard}"
 }
 
 # host_memory_mb -> this host's memory in MB (OP_HOST_MEM_MB overrides; else MemTotal of

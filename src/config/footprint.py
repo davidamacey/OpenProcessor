@@ -1,0 +1,55 @@
+"""The footprint of this deployment (``OP_FOOTPRINT``) and the value table per footprint.
+
+Python twin of ``scripts/lib/footprint.sh``, which holds the same table for the installer and the CLI;
+``tests/test_footprint_tables.py`` keeps the two equal. Every number is a proposal until the
+measurement wave replaces it (docs/design/deployment_profiles_plan.md sections 5.3, 5.4, 6.3, 7.1, 7.2).
+An empty cell means the footprint does not set the key.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from src.config.env import env_choice
+
+
+FOOTPRINTS: Final = ('tiny', 'small', 'standard')
+DEFAULT_FOOTPRINT: Final = 'standard'
+
+# key -> (tiny, small, standard)
+TABLE: Final[dict[str, tuple[str, str, str]]] = {
+    'API_WORKERS_CAP': ('1', '2', '8'),
+    'OP_HOME_BULK_CONCURRENCY': ('1', '3', ''),
+    'OP_HOME_FAST_CONCURRENCY': ('3', '3', ''),
+    'OP_HOME_MAX_MEMORY_PER_CHILD_KB': ('1200000', '1000000', ''),
+    'OP_STOP_GRACE_HOME': ('210', '210', ''),
+    'OP_PG_SHARED_BUFFERS': ('256MB', '512MB', '1GB'),
+    'OP_PG_MAX_CONNECTIONS': ('60', '100', '400'),
+    'OP_PG_MEM_LIMIT': ('1g', '2g', '4g'),
+    'OP_PG_EFFECTIVE_CACHE_SIZE': ('2GB', '4GB', '3GB'),
+    'OP_PG_WORK_MEM': ('4MB', '8MB', '16MB'),
+    'OP_PG_MAINTENANCE_WORK_MEM': ('64MB', '256MB', '256MB'),
+    'OP_VALKEY_MAXMEMORY': ('128mb', '256mb', '1gb'),
+    'OP_VALKEY_MEM_LIMIT': ('256m', '512m', '2g'),
+    'OP_DB_API_CONNECTIONS_TOTAL': ('16', '16', '128'),
+    'OP_TRITON_ON_DEMAND': ('true', 'true', 'false'),
+    'OP_TRITON_IDLE_UNLOAD_S': ('300', '300', '0'),
+    'OP_STAGED_INGEST': ('true', 'false', 'false'),
+    'OP_DEFAULT_TIERS': ('core,cropwright', 'core,cropwright', ''),
+    'MIN_RAM_MIB': ('7168', '14336', '28672'),
+    'MIN_FREE_VRAM_MIB': ('3277', '7168', '8192'),
+    'AUTO_MIN_FREE_VRAM_MIB': ('3277', '7168', '14336'),
+}
+
+
+def footprint() -> str:
+    """``OP_FOOTPRINT``; ``standard`` when unset. An unknown value raises ``EnvError`` naming the variable."""
+    return env_choice('OP_FOOTPRINT', FOOTPRINTS, DEFAULT_FOOTPRINT)
+
+
+def value(name: str, key: str) -> str:
+    """The cell of ``key`` for footprint ``name`` (empty when the footprint does not set it)."""
+    if name not in FOOTPRINTS:
+        msg = f'unknown footprint {name!r} (known: {", ".join(FOOTPRINTS)})'
+        raise ValueError(msg)
+    return TABLE[key][FOOTPRINTS.index(name)]

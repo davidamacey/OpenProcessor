@@ -95,7 +95,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | Serves the TensorRT models. Explicit model control; loads the list in the compose command; a missing engine leaves that model unloaded instead of killing the server |
 | `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and calls the TensorRT models in `triton-server` as a client; inputs travel as slices of one CUDA shared-memory region registered with Triton. `native/frame_engine/`, `docker/frame-engine/` |
 | `api` | none | 4603 | The Rust front (`op-server api`, `native/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
-| `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
+| `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 8)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
 | `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record, and the record of the photos, items, vectors and recognised text. Row-level security scopes every project query. Internal only |
 | `valkey` | none | | Valkey 9: the Celery broker and the event wake-ups. Internal only, password required |
 | `volumes-init` | none | | One-shot: makes the `projects`, `training_runs` and `landing` folders in the state and store volumes before any service mounts them; every mounter waits for it (Docker copies an image folder into an empty volume once per container, and parallel copies raced on a fresh install) |
@@ -776,7 +776,7 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
   `.env` GPU keys place each service. Instance counts per Triton model are in
   the `config.pbtxt` files; raise them for hot paths when VRAM is free.
 - The API scales by uvicorn workers within one host: `API_WORKERS` in `.env` feeds
-  `WEB_CONCURRENCY` (the installer writes `min(nproc, 32)`). The database, thread and Triton pools
+  `WEB_CONCURRENCY` (the installer writes `min(nproc, 8)`). The database, thread and Triton pools
   are split from deployment totals per process (`src/config/api_pools.py`, formulas in
   [INSTALLATION.md](../INSTALLATION.md#api-worker-count)), so the count is a tuning knob and
   several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.

@@ -269,7 +269,7 @@ generate_env_file() {
     # Load profile
     load_profile "$profile" || return 1
 
-    # A worker count the user already set survives a forced regeneration (D-33: default min(nproc, 32)).
+    # A worker count the user already set survives a forced regeneration (default min(nproc, cap of the footprint), footprint.sh).
     local workers=""
     [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
     [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || { log_error "could not read the CPU count to size API_WORKERS"; return 1; }

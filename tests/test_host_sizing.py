@@ -1,6 +1,6 @@
 """Defaults sized from the host: the API worker count (scripts/lib/host_sizing.sh).
 
-The rule lives in exactly one place: API_WORKERS = min(nproc, 32). Both config generators (the
+The rule lives in exactly one place: API_WORKERS = min(nproc, cap of the footprint) with the cap in scripts/lib/footprint.sh. Both config generators (the
 one-line installer and scripts/lib/config.sh) use it, and neither overwrites a value the user
 already set.
 """
@@ -32,8 +32,8 @@ def _bash(script: str, **env: str) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.mark.parametrize(('cpus', 'workers'), [(1, '1'), (8, '8'), (32, '32'), (96, '32')])
-def test_api_workers_are_the_cpu_count_capped_at_32(cpus: int, workers: str) -> None:
+@pytest.mark.parametrize(('cpus', 'workers'), [(1, '1'), (6, '6'), (8, '8'), (32, '8'), (96, '8')])
+def test_api_workers_are_the_cpu_count_capped_at_the_standard_cap(cpus: int, workers: str) -> None:
     result = _bash(f'source "{SIZING_LIB}"; api_workers_for_host', OP_NPROC=str(cpus))
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == workers
@@ -81,19 +81,19 @@ def _generate(proj: Path, fn: str, **env: str) -> subprocess.CompletedProcess:
 
 def test_config_sh_env_file_workers_come_from_the_host(tmp_path: Path) -> None:
     proj = _project(tmp_path)
-    result = _generate(proj, 'generate_env_file standard 0', OP_NPROC='12')
+    result = _generate(proj, 'generate_env_file standard 0', OP_NPROC='6')
     assert result.returncode == 0, result.stderr
-    assert re.search(r'^API_WORKERS=12$', (proj / '.env').read_text(), re.MULTILINE)
+    assert re.search(r'^API_WORKERS=6$', (proj / '.env').read_text(), re.MULTILINE)
 
 
 def test_config_sh_forced_regen_keeps_a_user_worker_count(tmp_path: Path) -> None:
     proj = _project(tmp_path)
     (proj / '.env').write_text('GPU_PROFILE=standard\nAPI_WORKERS=5\n')
-    result = _generate(proj, 'generate_env_file standard 0 true', OP_NPROC='12')
+    result = _generate(proj, 'generate_env_file standard 0 true', OP_NPROC='6')
     assert result.returncode == 0, result.stderr
     env = (proj / '.env').read_text()
     assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE)
-    assert 'API_WORKERS=12' not in env
+    assert 'API_WORKERS=6' not in env
 
 
 def test_env_template_names_no_heap() -> None:

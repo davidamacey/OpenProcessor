@@ -39,7 +39,7 @@ def _project(tmp_path: Path) -> Path:
 def _checkout_generate(proj: Path, tmp_path: Path, force: str = 'false') -> None:
     done = _bash(
         f'PROJECT_DIR="{proj}"; source "{LIB}/config.sh"; generate_env_file standard 1 {force}',
-        OP_NPROC='16',
+        OP_NPROC='6',
     )
     assert done.returncode == 0, done.stderr + done.stdout
 
@@ -54,7 +54,7 @@ def test_checkout_generator_writes_mode_600_and_every_active_template_key(tmp_pa
     assert wanted <= set(_ACTIVE_KEY.findall(env.read_text()))
     text = env.read_text()
     assert re.search(r'^GPU_ID=1$', text, re.MULTILINE)
-    assert re.search(r'^API_WORKERS=16$', text, re.MULTILINE)
+    assert re.search(r'^API_WORKERS=6$', text, re.MULTILINE)
     assert 'OPENSEARCH' not in text
 
 
