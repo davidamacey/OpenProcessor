@@ -282,16 +282,36 @@ def test_a_red_others_changed_names_the_photos_and_the_columns_that_changed(
 
     def alter_one_other(*args: Any, **kw: Any) -> Any:
         held = dict(real(*args, **kw))
-        victim = next(i for i in sorted(held) if i not in args[3])
+        victim = sorted(set(args[3]) - server.person_photos)[-1]
         planted['id'] = victim
         held[victim] = {**held[victim], 'title': 'changed by something else'}
         return held
 
     monkeypatch.setattr(sync_rows, 'read_until_back', alter_one_other)
-    verdicts = sync_rows.row_exclusion(make_kit(library(), tmp_path), relaxed('exclusion'))
+    server = library()
+    verdicts = sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion'))
     row = next(v for v in verdicts if v['bar'] == 'exclusion_others_changed')
     assert row['verdict'] == 'fail'
     assert row['changed'] == {planted['id']: ['title']}
+
+
+def test_the_exclusion_row_waits_for_every_photo_the_phone_held_before_except_the_hidden_and_trashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rule sweeps photos beyond the person's own list; they come back with the rest, so the wait names them."""
+    real = sync_rows.read_until_back
+    waited_for: list[set[str]] = []
+
+    def spy(http: Any, store: Any, device: str, back: set[str], **kw: Any) -> Any:
+        waited_for.append(set(back))
+        return real(http, store, device, back, **kw)
+
+    monkeypatch.setattr(sync_rows, 'read_until_back', spy)
+    server = library()
+    sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion'))
+    # the person's 6 and the 5 newly assigned, and every other photo but the 20 hidden or trashed ones
+    assert waited_for[0] == set(server.photos) - server.hidden - server.trashed
+    assert len(waited_for[0]) > 6 + 5
 
 
 def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(

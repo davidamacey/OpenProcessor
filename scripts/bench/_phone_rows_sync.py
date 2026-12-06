@@ -53,7 +53,7 @@ MEDIA_ROUTES = ('thumbnail', 'preview', 'original')
 WITHHELD = 410
 WITHHELD_CODE = 'photo_withheld'
 PERSON_PHOTO_PAGE = 200
-RETURN_WAIT_S = 60.0  # the longest the row waits for a deleted rule's photos to come back
+RETURN_WAIT_S = 300.0  # the longest the row waits for a deleted rule's photos to come back (a loaded host takes minutes)
 RETURN_POLL_S = 2.0
 DETAIL_SCAN_LIMIT = 400  # photo details read while looking for photos that hold an unassigned face
 UNKNOWN_KIND = 'photo.v99'
@@ -364,7 +364,8 @@ def _exclusion_bars(
     ]
     http.send('DELETE', f'/exclusions/{rule["rule"]["rule_id"]}').raise_for_status()
     back = (ruled | set(faces)) - set(hidden) - set(trashed)
-    after = read_until_back(http, store, device, back)
+    # a rule sweeps more photos than the person's own list, and every one returns through the same marking job
+    after = read_until_back(http, store, device, set(before) - set(hidden) - set(trashed))
     others = [i for i in before if i not in targets]
     changes = changed_columns(before, after, others)
     out += [
