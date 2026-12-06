@@ -52,7 +52,7 @@
   ]);
   const unknown = (r: CohortRow, id: string) => r.counts_unknown.includes(id);
   const fmt = (r: CohortRow, id: string) =>
-    unknown(r, id) ? 'many' : (r.counts[id] ?? 0).toLocaleString();
+    formatTotal(r.counts[id] ?? 0, false, unknown(r, id));
   const hiddenText = $derived(
     `${ctl.hiddenEmpty} ${ctl.hiddenEmpty === 1 ? 'class' : 'classes'} with no candidates hidden.`,
   );

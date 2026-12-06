@@ -5,7 +5,8 @@
    * summed here.
    */
   import type { DatasetStats } from '$lib/api_stats';
-  import { fmt, labeledRowsOf } from '$lib/datasetStats';
+  import { labeledRowsOf } from '$lib/datasetStats';
+  import { formatCount } from '$lib/format/count';
 
   let { stats, class: className = '' }: { stats: DatasetStats | null; class?: string } =
     $props();
@@ -13,7 +14,7 @@
   const labeledTotal = $derived(stats?.labeled?.total ?? 0);
   const labeledRows = $derived(labeledRowsOf(stats));
   const note = $derived(
-    `A label is not ground truth until a human validates it. Only ${fmt(stats?.validated ?? 0)} of ${fmt(stats?.total_crops ?? 0)} objects are validated; VLM and detector labels are suggestions.`,
+    `A label is not ground truth until a human validates it. Only ${formatCount(stats?.validated ?? 0)} of ${formatCount(stats?.total_crops ?? 0)} objects are validated; VLM and detector labels are suggestions.`,
   );
 </script>
 
@@ -22,7 +23,7 @@
     <header class="mb-3 flex items-center justify-between">
       <h3 class="text-body font-semibold text-fg-2">Labeled by source</h3>
       <span class="text-meta text-fg-3" data-testid="labeled-total">
-        {fmt(labeledTotal)} total
+        {formatCount(labeledTotal)} total
       </span>
     </header>
     <p class="mb-2 text-meta text-fg-3" data-testid="labeled-not-ground-truth">
@@ -43,7 +44,7 @@
               ></div>
             </div>
             <span class="w-20 shrink-0 text-right text-fg-2 tabular-nums">
-              {fmt(row.count)}
+              {formatCount(row.count)}
             </span>
             <span class="w-12 shrink-0 text-right text-fg-3 tabular-nums">
               {row.pct.toFixed(1)}%

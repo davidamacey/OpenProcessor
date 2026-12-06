@@ -5,7 +5,7 @@
    * served `labeled.rows` entry, with its served label) and objects with no class. Nothing is
    * summed here.
    */
-  import { fmt } from '$lib/datasetStats';
+  import { formatCount } from '$lib/format/count';
   import type { DatasetStats } from '$lib/api_stats';
 
   let { stats }: { stats: DatasetStats | null } = $props();
@@ -31,7 +31,7 @@
       <div class="surface p-4" data-kpi={tile.id}>
         <dt class="text-meta text-fg-2">{tile.label}</dt>
         <dd class="mt-1 text-kpi font-semibold text-fg-1 tabular-nums">
-          {fmt(tile.value)}
+          {formatCount(tile.value)}
         </dd>
       </div>
     {/each}

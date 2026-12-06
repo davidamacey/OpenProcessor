@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { formatCount } from '$lib/format/count';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import ReprocessControl from '$components/datasets/ReprocessControl.svelte';
   import { embeddingStateChips } from '$components/embedding/embeddingCopy';
@@ -23,7 +24,6 @@
   });
 
   const s = $derived(summaryState.summary);
-  const fmt = (n: number) => n.toLocaleString();
 </script>
 
 <section class="surface space-y-3 p-4" data-testid="detections-summary">
@@ -54,23 +54,23 @@
   {:else}
     <div class="flex flex-wrap items-center gap-3 text-meta">
       <span class="text-fg-1 tabular-nums" data-testid="detections-total">
-        {fmt(s.total)} detections
+        {formatCount(s.total)} detections
       </span>
       <span class="text-fg-2">
-        embedded {fmt(s.embedding.embedded)} · not embedded {fmt(
+        embedded {formatCount(s.embedding.embedded)} · not embedded {formatCount(
           s.embedding.not_embedded,
         )}
       </span>
       {#each embeddingStateChips(s.embedding.by_state as Record<string, number>) as chip (chip.state)}
         <span class="chip text-caption" title={chip.title}>
-          {`${chip.label} ${fmt(chip.count)}`}
+          {`${chip.label} ${formatCount(chip.count)}`}
         </span>
       {/each}
       {#if s.suggested_reprocess}
         <ReprocessControl
           target={{ kind: 'request', request: s.suggested_reprocess }}
           buttonClass="btn btn-sm btn-primary"
-          buttonLabel="Embed {fmt(s.embedding.not_embedded)} detections"
+          buttonLabel="Embed {formatCount(s.embedding.not_embedded)} detections"
           onapplied={() => void summaryState.load()}
         />
       {/if}
@@ -90,9 +90,9 @@
           {#each s.by_label as l, i (i)}
             <tr class="border-t border-line">
               <td class="py-0.5 pr-3 text-fg-1">{l.name}</td>
-              <td class="py-0.5 pr-3 text-right">{fmt(l.count)}</td>
-              <td class="py-0.5 pr-3 text-right">{fmt(l.embedding.embedded)}</td>
-              <td class="py-0.5 text-right">{fmt(l.embedding.not_embedded)}</td>
+              <td class="py-0.5 pr-3 text-right">{formatCount(l.count)}</td>
+              <td class="py-0.5 pr-3 text-right">{formatCount(l.embedding.embedded)}</td>
+              <td class="py-0.5 text-right">{formatCount(l.embedding.not_embedded)}</td>
             </tr>
           {/each}
         </tbody>
