@@ -1002,3 +1002,29 @@ with the `bundled` feature, which compiles **SQLite** (https://sqlite.org, publi
 
 The phone apps are released with **fastlane 2.242.0** (https://github.com/fastlane/fastlane, MIT), pinned in
 `phone/ios/Gemfile.lock` and `phone/android/Gemfile.lock`. It is a developer tool: it is not in any image or app.
+
+---
+
+## MP4 track reader (`native/op_media`, video)
+
+### Repository Information
+
+- **Crate (exact pin, `native/Cargo.toml`):** `mp4-atom` 0.17.1 (https://github.com/kixelated/mp4-atom, https://docs.rs/mp4-atom/0.17.1/mp4_atom/)
+- **License:** MIT OR Apache-2.0, used under MIT.
+
+### Usage in This Project
+
+- `native/op_media/src/tracks/` reads the boxes of an MP4 or MOV file's first video sample entry (the `avcC`, `hvcC` or `av1C` codec configuration and the `colr` boxes) and its start time, walking the top-level atoms by their headers so a large `mdat` is never loaded. The crate is not vendored or modified; decoding a frame is the video engine's (DeepStream), not this crate's.
+
+---
+
+## Caption files (Python package of video)
+
+### Repository Information
+
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `webvtt-py` 0.8.0 (https://github.com/glut23/webvtt-py, https://webvtt-py.readthedocs.io/en/latest/)
+- **License:** MIT.
+
+### Usage in This Project
+
+- `src/domain/webvtt.py` reads an SRT or WebVTT caption file with `WebVTT.from_buffer` and writes WebVTT; this project adds only the size and cue bounds and the refusals. It is not vendored or modified.
