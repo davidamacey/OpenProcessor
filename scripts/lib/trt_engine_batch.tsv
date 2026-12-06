@@ -1,4 +1,4 @@
-# model	default engine max batch (the default target; the small target halves it, never below 16)
+# model	default engine max batch (the default target; the small target halves it, never below 16; the micro target caps it at 4)
 # The one table of scripts/lib/trt_settings.sh and export/trt_build_settings.py: every engine build and every
 # config.pbtxt max_batch_size cap reads it. Tab separated; a model that is not listed has a fixed batch of its own.
 arcface_w600k_r50	128

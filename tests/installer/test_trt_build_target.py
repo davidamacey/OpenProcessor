@@ -46,7 +46,7 @@ def _stale(bash, tmp_path: Path, flags: str, env: str = '') -> tuple[bool, str]:
     return out.startswith('STALE'), out
 
 
-@pytest.mark.parametrize('target', ['default', 'small'])
+@pytest.mark.parametrize('target', ['default', 'small', 'micro'])
 @pytest.mark.parametrize(
     'model', ['yolo', 'pe_image_encoder', 'paddleocr_rec_trt_uint8', 'arcface']
 )
@@ -61,13 +61,29 @@ def test_shell_workspace_table_agrees_with_python(
 
 
 @pytest.mark.parametrize('model', tbs._default_max_batches())
-@pytest.mark.parametrize('target', ['default', 'small'])
+@pytest.mark.parametrize('target', ['default', 'small', 'micro'])
 def test_shell_max_batch_agrees_with_python(
     bash, monkeypatch: pytest.MonkeyPatch, target: str, model: str
 ) -> None:
     out = bash(f'source {LIB}; OP_TRT_BUILD_TARGET={target} trt_max_batch {model}').stdout.strip()
     monkeypatch.setenv('OP_TRT_BUILD_TARGET', target)
     assert int(out) == tbs.max_batch(model)
+
+
+def test_the_micro_profile_builds_every_engine_with_a_1_gb_workspace_and_max_batch_4(
+    bash, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GPU profile micro (the tiny footprint's card, deployment_profiles_plan section 6.3): the
+    target is implied by the profile, the workspace is 1 GB and no engine takes more than 4."""
+    monkeypatch.setenv('GPU_PROFILE', 'micro')
+    assert tbs.build_target() == 'micro'
+    out = bash(f'source {LIB}; GPU_PROFILE=micro trt_target').stdout.strip()
+    assert out == 'micro'
+    for model in tbs._default_max_batches():
+        assert tbs.workspace_gb(model) == 1
+        assert tbs.max_batch(model) == 4
+    assert tbs.max_batch('yolo', 64) == 4
+    assert tbs.max_batch('yolo', 2) == 2
 
 
 def test_shell_and_python_refuse_a_model_without_a_table_row(
@@ -93,6 +109,17 @@ def test_shell_rejects_a_bad_target(bash) -> None:
 def test_a_matching_default_stamp_is_current(bash, tmp_path: Path) -> None:
     stale, out = _stale(bash, tmp_path, 'trt-python-api fp16 target=default workspace=4G')
     assert not stale, out
+
+
+def test_a_small_stamp_is_stale_for_the_micro_profile(bash, tmp_path: Path) -> None:
+    stale, out = _stale(
+        bash,
+        tmp_path,
+        'trt-python-api fp16 target=small workspace=2G',
+        env='GPU_PROFILE=micro',
+    )
+    assert stale
+    assert 'built for target small, now micro' in out
 
 
 def test_a_default_stamp_is_stale_for_the_small_target(bash, tmp_path: Path) -> None:
