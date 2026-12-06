@@ -158,7 +158,7 @@ def parse_luma_max(metadata_text: str) -> float | None:
 
 def ffprobe_of(ffmpeg: str, explicit: str | None = None) -> str:
     """The ffprobe the kit runs: ``explicit`` (``--ffprobe``) when given; else the one beside the product's
-    ffmpeg when that file is there; else the first ``ffprobe`` on the ``PATH``. The product's media image ships
+    ffmpeg when that file is there; else the first ``ffprobe`` on the ``PATH``. The product's api image ships
     ``/opt/ffmpeg/ffmpeg`` alone, so a copy of it is run with the host's ffprobe (same ffmpeg family)."""
     if explicit:
         return explicit

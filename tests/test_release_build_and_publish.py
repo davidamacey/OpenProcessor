@@ -52,7 +52,7 @@ def sandbox(tmp_path: Path) -> Path:
     (repo / 'Dockerfile').write_text(
         ''.join(
             f'FROM scratch AS {t}\n'
-            for t in ('export', 'ml', 'media', 'segmenter', 'trainer', 'render', 'api')
+            for t in ('export', 'ml', 'segmenter', 'trainer', 'render', 'api')
         )
     )
     (repo / 'VERSION').write_text('1.2.3\n')
@@ -608,14 +608,13 @@ def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'ml', 'media', 'segmenter', 'trainer', 'render']
+    assert targets == ['api', 'export', 'ml', 'segmenter', 'trainer', 'render']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
         'openprocessor:1.2.3',
         'openprocessor-export:1.2.3',
         'openprocessor-ml:1.2.3',
-        'openprocessor-media:1.2.3',
         'openprocessor-segmenter:1.2.3',
         'openprocessor-trainer:1.2.3',
         'openprocessor-library-render:1.2.3',
@@ -645,14 +644,14 @@ def test_every_target_image_is_audited_against_its_own_stage(
         f'import sys\nopen("{audit_args}", "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
     )
     subprocess.run(['git', 'commit', '-q', '-am', 'stub audit'], cwd=sandbox, check=True)
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml,media'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml,segmenter'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
     assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
         'api',
         'export',
         'ml',
-        'media',
+        'segmenter',
     ]
 
 
@@ -733,7 +732,7 @@ def test_every_build_gets_todays_utc_date_as_the_os_refresh_arg(
     today = datetime.now(UTC).strftime('%Y-%m-%d')
     yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime('%Y-%m-%d')
     values = _refresh_values(fake_bin)
-    assert len(values) == 12  # every image the script builds
+    assert len(values) == 11  # every image the script builds
     assert set(values) <= {today, yesterday}  # tolerates a midnight rollover during the run
     assert len(set(values)) == 1
     assert f'OS_PACKAGES_REFRESH={values[0]}' in result.stderr
@@ -761,7 +760,7 @@ def test_a_full_build_fails_when_an_image_regrew_past_its_budget(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:
     budgets = tmp_path / 'tight.tsv'
-    budgets.write_text(''.join(f'{k}\t-\t999\n' for k in ('api',)) + 'media\t-\t10000\n')
+    budgets.write_text('api\t-\t999\n')
     result = _run(sandbox, fake_bin, ['--dry-run'], {'IMAGE_BUDGETS_FILE': str(budgets)})
     assert result.returncode == 1
     assert 'OVER BUDGET api' in result.stderr

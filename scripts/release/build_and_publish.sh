@@ -110,7 +110,7 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
-  --only LIST         comma-separated subset of: api,server,export,ml,media,triton,segmenter,frame_engine,trainer,library_render,cropwright,postgres
+  --only LIST         comma-separated subset of: api,server,export,ml,triton,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
   --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)

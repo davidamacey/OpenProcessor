@@ -92,7 +92,7 @@ _UNREADABLE = (
 
 
 class FfmpegUnavailableError(RuntimeError):
-    """ffmpeg or ``setpriv`` cannot be executed here: the media image is wrong, not the file."""
+    """ffmpeg or ``setpriv`` cannot be executed here: the api image is wrong, not the file."""
 
 
 class InputRefusedError(ValueError):

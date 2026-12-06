@@ -429,7 +429,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Repository Information
 
-- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the media image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
+- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the api image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
 - **License:** GPL-3.0-or-later, built with `--enable-gpl --enable-version3` and never `--enable-nonfree` (https://ffmpeg.org/legal.html). The licence text is shipped at `/usr/share/doc/media/COPYING.GPLv3`. `tests/docker/test_render_image_licence.py` fails when the built image
   reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
 

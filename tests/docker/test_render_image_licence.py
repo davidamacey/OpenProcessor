@@ -1,10 +1,10 @@
-"""The render image: FFmpeg is the media image's one pinned GPL build and never a nonfree build, the
+"""The render image: FFmpeg is the one pinned GPL build of the ffmpeg-fetch stage and never a nonfree build, the
 extra packages are exact pins that repeat nothing the parent pins, and the Dockerfile fetches the
 Beat This! checkpoint against a hash.
 
 The first group reads the files (no Docker). The second runs ``ffmpeg -buildconf`` inside the built
-image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` (the render image) or ``OP_MEDIA_IMAGE`` (the
-media image, which carries the same binary) names a built image (the gate's image step sets them).
+image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` (the render image) or ``OP_API_IMAGE`` (the
+api image, which carries the same binary) names a built image (the gate's image step sets them).
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ DOCKERFILE = REPO_ROOT / 'Dockerfile'
 REQUIREMENTS = REPO_ROOT / 'docker' / 'library-render' / 'requirements.txt'
 PARENT_REQUIREMENTS = (REPO_ROOT / 'requirements.txt', REPO_ROOT / 'requirements-ml.txt')
 IMAGE = os.environ.get('OP_LIBRARY_RENDER_IMAGE')
-MEDIA_IMAGE = os.environ.get('OP_MEDIA_IMAGE')
+API_IMAGE = os.environ.get('OP_API_IMAGE')
 needs_image = pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<built image tag>')
-# The FFmpeg of the media and render images is one binary: both are checked for what it links.
+# The FFmpeg of the api and render images is one binary: both are checked for what it links.
 BUILT_IMAGES = pytest.mark.parametrize(
     'image',
     [
@@ -35,9 +35,9 @@ BUILT_IMAGES = pytest.mark.parametrize(
             marks=pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<tag>'),
         ),
         pytest.param(
-            MEDIA_IMAGE,
-            id='media',
-            marks=pytest.mark.skipif(not MEDIA_IMAGE, reason='set OP_MEDIA_IMAGE=<tag>'),
+            API_IMAGE,
+            id='api',
+            marks=pytest.mark.skipif(not API_IMAGE, reason='set OP_API_IMAGE=<tag>'),
         ),
     ],
 )

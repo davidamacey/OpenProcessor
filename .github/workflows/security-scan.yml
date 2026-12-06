@@ -66,10 +66,6 @@ jobs:
             file: Dockerfile
             context: .
             target: ml
-          - image: media
-            file: Dockerfile
-            context: .
-            target: media
           - image: server
             file: docker/op-server/Dockerfile
             context: .
@@ -123,7 +119,6 @@ jobs:
             api: *root
             export: *root
             ml: *root
-            media: *root
             server:
               - 'docker/op-server/Dockerfile'
             trainer:

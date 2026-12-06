@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import ast
-import os
 import re
 import subprocess
 import sys
@@ -147,7 +146,6 @@ _STAGE_PARENTS = {
     'ml': 'ml-base',
     'ffmpeg-fetch': 'builder',
     'restic-fetch': 'builder',
-    'media': 'runtime-base',
     'builder-segmenter': 'builder-ml',
     'segmenter': 'ml-base',
     'builder-trainer': 'builder-ml',
@@ -159,7 +157,7 @@ _STAGE_PARENTS = {
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
-_TARGETS = ['api', 'export', 'ml', 'media', 'trainer', 'render']
+_TARGETS = ['api', 'export', 'ml', 'trainer', 'render']
 # Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
 _PUBLISHED_TARGETS = [*_TARGETS, 'segmenter']
 _RUNTIME_STAGES = [
@@ -168,7 +166,6 @@ _RUNTIME_STAGES = [
     'ml-base',
     'export',
     'ml',
-    'media',
     'segmenter',
     'trainer',
     'render',
@@ -202,16 +199,13 @@ def test_root_dockerfile_stage_graph() -> None:
     assert parents == _STAGE_PARENTS
 
 
-def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
+def test_ml_and_export_descend_from_ml_base_and_api_does_not() -> None:
     for target in ('ml', 'export', 'trainer', 'render'):
         assert 'ml-base' in _stage_chain(target)
-    for target in ('api', 'media'):
-        assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
+    assert not {'ml-base', 'builder-ml'} & set(_stage_chain('api'))
 
 
-def test_render_target_copies_the_one_ffmpeg_of_the_media_target_and_the_checked_checkpoint() -> (
-    None
-):
+def test_render_target_copies_the_one_ffmpeg_of_the_api_target_and_the_checked_checkpoint() -> None:
     copies = {
         tuple(w for w in r.split() if not w.startswith('--chown'))[:1] + tuple(r.split()[-2:])
         for k, r in _named_stages()['render']
@@ -260,7 +254,7 @@ def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     assert not [1 for k, r in runtime_base if k == 'ARG' and r.startswith('OP_BUILD_SHA')]
 
 
-@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'media', 'trainer'])
+@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'trainer'])
 def test_stage_puts_the_app_dir_on_the_import_path(stage: str) -> None:
     # Celery imports the app with the working directory on sys.path only for that import; a job
     # importing `scripts.` later needs /app on PYTHONPATH.
@@ -814,28 +808,34 @@ def test_every_image_carries_the_src_files_its_entry_points_import(target: str) 
     assert missing == [], f'{target} does not COPY what its entry points import: {missing}'
 
 
-def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence() -> None:
-    """GPL-3.0 ffmpeg is a separate program in its own image (a child process, never linked):
-    the binary comes from the checksum-pinned fetch stage, ffprobe is not shipped, the licence
-    text is, and the labels name both licences."""
+def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache_folder() -> None:
+    """GPL-3.0 ffmpeg is a separate program in the api image (a child process, never linked): the
+    binary comes from the checksum-pinned fetch stage, ffprobe is not shipped, the licence text is,
+    the labels name both licences, and no `media` target is left to build."""
     stages = _named_stages()
-    assert stages['media'][0][1].split()[:3] == ['runtime-base', 'AS', 'media']
+    assert 'media' not in stages
     assert stages['ffmpeg-fetch'][0][1].split()[:3] == ['builder', 'AS', 'ffmpeg-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
     assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 3
-    copies = [r for k, r in stages['media'] if k == 'COPY' and '--from=ffmpeg-fetch' in r]
+    copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-fetch' in r]
     assert any(r.endswith('/out/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
-    assert 'ffprobe' not in ' '.join(r for _, r in stages['media'])
+    assert 'ffprobe' not in ' '.join(r for _, r in stages['api'])
     assert not [
         1 for k, r in stages['ffmpeg-fetch'] if k == 'RUN' and 'ffprobe' in r.split('&&')[-1]
     ]
-    media_text = text.split('AS media', 1)[1].split('AS api', 1)[0]
-    assert (
-        'org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"' in media_text
+    api_text = text.split('AS api', 1)[1]
+    assert 'org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"' in api_text
+    assert 'jellyfin-ffmpeg 8.1.3-2' in api_text
+    assert 'tree/v8.1.3-2' in api_text
+    # The CUDA kernel cache folder is made while still root, so the named volume mounted there by the
+    # two media workers inherits the app user as its owner.
+    stage = stages['api']
+    made = next(
+        i for i, (k, r) in enumerate(stage) if k == 'RUN' and '/home/appuser/.nv/ComputeCache' in r
     )
-    assert 'jellyfin-ffmpeg 8.1.3-2' in media_text
-    assert 'tree/v8.1.3-2' in media_text
+    user = max(i for i, (k, _) in enumerate(stage) if k == 'USER')
+    assert made < user
 
 
 def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
@@ -845,7 +845,7 @@ def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
     stages = _named_stages()
     assert stages['restic-fetch'][0][1].split()[:3] == ['builder', 'AS', 'restic-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    fetch = text.split('AS restic-fetch', 1)[1].split('AS media', 1)[0]
+    fetch = text.split('AS restic-fetch', 1)[1].split('AS builder-segmenter', 1)[0]
     assert 'ARG RESTIC_VERSION=0.20.0' in fetch
     assert re.search(
         r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/releases/download/'
@@ -857,30 +857,6 @@ def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
     }
     assert [r for r in copies['api'] if r.endswith('/out/restic /usr/local/bin/restic')]
     assert not [r for t in _TARGETS if t != 'api' for r in copies[t]]
-
-
-def test_media_target_copies_what_the_worker_imports() -> None:
-    """The media image copies only ``src/`` and ``scripts/healthcheck/``: importing the Celery app
-    and every task module must load nothing under ``scripts/``."""
-    dirs, files = _copied_scripts('Dockerfile', 'media')
-    assert dirs == {'scripts/healthcheck'}
-    assert not files
-    code = (
-        'import importlib, sys; import src.tasks.app as a; '
-        '[importlib.import_module(m) for m in a.TASK_MODULES]; '
-        "print(sorted(m for m in sys.modules if m == 'scripts' or m.startswith('scripts.')))"
-    )
-    done = subprocess.run(  # nosec B603 - fixed argv, the project interpreter
-        [sys.executable, '-c', code],
-        cwd=REPO_ROOT,
-        env={**os.environ, 'PYTHONPATH': str(REPO_ROOT), 'OP_QUEUE_URL': 'redis://valkey:6379/0'},
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr[-500:]
-    assert done.stdout.strip() == '[]', done.stdout
 
 
 def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:

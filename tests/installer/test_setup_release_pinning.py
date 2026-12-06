@@ -181,7 +181,6 @@ def _local_images(shimmed: Shimmed, repo: str, tag: str) -> None:
         'openprocessor-export',
         'openprocessor-triton',
         'openprocessor-frame-engine',
-        'openprocessor-media',
     ):
         (images / f'{repo}_{name}_{tag}').write_text(f'{repo}/{name}@sha256:{"0" * 64}\n')
 

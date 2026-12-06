@@ -1,21 +1,20 @@
 # =============================================================================
 # OpenProcessor images built from the repository root
 # =============================================================================
-# One build graph, five published Python targets that share their heavy layers:
+# One build graph, published Python targets that share their heavy layers:
 #
-#   api        FastAPI service and the Celery workers on the runtime set (the LAST stage, so an
-#              untargeted `docker build .` still produces the API)
-#   media      the two media workers (video remux and GPU transcode): the runtime set plus a
-#              pinned jellyfin-ffmpeg build, run as a child process
+#   api        FastAPI service and every Celery worker on the runtime set, plus a pinned
+#              jellyfin-ffmpeg build run as a child process by the media workers (the LAST stage,
+#              so an untargeted `docker build .` still produces the API)
 #   ml         the CUDA machine-learning workers: the bake-off runner (queue gpu_eval) and the
 #              probe worker (queue gpu_probe); the command comes from compose
 #   export     the engine-build toolchain: TensorRT, ModelOpt and the model-repo seed.
 #              `openprocessor models install` and `export` run in it.
 #   segmenter  the promptable segmentation service (SAM 3): the ML layer plus SAM 3 and its extras
 #
-#   base ------------------------------> runtime-base --+--> api (+ restic-fetch binary, + op-print)
-#   builder (runtime set, freeze)                        +--> media (+ ffmpeg-fetch binary)
-#     \-> builder-ml (requirements-ml.txt) -> /delta/ml   \--> ml-base (+ /delta/ml, one layer)
+#   base ------------------------------> runtime-base --+--> api (+ ffmpeg-fetch and restic-fetch binaries, + op-print)
+#   builder (runtime set, freeze)                        \--> ml-base (+ /delta/ml, one layer)
+#     \-> builder-ml (requirements-ml.txt) -> /delta/ml
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
 #            \-> builder-segmenter -> /delta/segmenter          \--> segmenter (+ builder-segmenter delta)
@@ -388,40 +387,6 @@ RUN python -I -c "import bz2, pathlib; pathlib.Path('/out').mkdir(); pathlib.Pat
     && grep -q "^restic ${RESTIC_VERSION} " /tmp/restic.version
 
 # -----------------------------------------------------------------------------
-# media: the two media workers (compose services media-remux-worker and media-transcode-worker)
-# -----------------------------------------------------------------------------
-# ffmpeg (GPL-3.0) is a separate program in this image, run as a child process and never linked:
-# the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
-# /usr/share/doc/media/ and the source is the tag named in the labels.
-FROM runtime-base AS media
-
-COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
-COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
-COPY --chown=appuser:appuser src/ ./src/
-# src/domain/accepted_formats.py reads the one table of accepted file types at import.
-COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
-# The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
-# that the worker imports nothing else from scripts/.
-COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
-# The transcode worker mounts a named volume here (CUDA_CACHE_PATH, the driver's compiled filter
-# kernels); a new volume takes the ownership of this folder, so appuser can write it.
-RUN mkdir -p /home/appuser/.nv/ComputeCache && chown -R appuser:appuser /home/appuser/.nv
-
-USER appuser
-
-ENV PYTHONPATH=/app
-
-LABEL org.opencontainers.image.title="OpenProcessor Media Workers" \
-      org.opencontainers.image.description="Video remux and GPU transcode workers; bundles jellyfin-ffmpeg 8.1.3-2 (GPL-3.0-or-later), source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2" \
-      org.opencontainers.image.vendor="OpenProcessor" \
-      org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later" \
-      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
-# Build identity: see the export target.
-ARG OP_BUILD_SHA=""
-ENV OP_BUILD_SHA=${OP_BUILD_SHA}
-LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
-
-# -----------------------------------------------------------------------------
 # builder-segmenter: SAM 3 and its extras on top of the ML set
 # -----------------------------------------------------------------------------
 FROM builder-ml AS builder-segmenter
@@ -662,9 +627,10 @@ RUN test -n "${BEAT_THIS_CHECKPOINT_SHA256}" \
 # -----------------------------------------------------------------------------
 # Renders a memory's slideshow to an MP4 (an FFmpeg filtergraph over files the engine cut) and analyses
 # the beats of a music track (Beat This!, on the CPU). It builds on ml-base for torch, so it shares those
-# layers with the ml and export images, and takes the media image's one jellyfin-ffmpeg, a separate
-# program run as a child process and never linked (GPL-3.0 section 6: the licence text is shipped at
-# /usr/share/doc/media/ and the source is the tag named in the labels). The build is GPL and never
+# layers with the ml and export images, and takes the one jellyfin-ffmpeg of the ffmpeg-fetch stage (the
+# api image carries it too), a separate program run as a child process and never linked (GPL-3.0
+# section 6: the licence text is shipped at /usr/share/doc/media/ and the source is the tag named in
+# the labels). The build is GPL and never
 # `--enable-nonfree` (tests/docker/test_render_image_licence.py). The worker reads the local checkpoint
 # and never downloads at run time.
 FROM ml-base AS render
@@ -737,6 +703,11 @@ FROM runtime-base AS api
 
 # restic (BSD-2-Clause), the backup engine; root-owned, mode 0755, started only by src/clients/restic.py.
 COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
+# ffmpeg (GPL-3.0) is a separate program in this image, run as a child process by the media workers and
+# never linked: the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
+# /usr/share/doc/media/ and the source is the tag named in the labels.
+COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
 # The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user
 # runs them and cannot replace them (tests/compose/test_image_policy.py).
@@ -783,6 +754,11 @@ COPY --chown=appuser:appuser examples/ ./examples/
 # Celery puts the working directory on sys.path only while importing the app; jobs import `scripts.*` later.
 ENV PYTHONPATH=/app
 
+# The two media workers mount a named volume here (CUDA_CACHE_PATH, the driver's compiled filter kernels);
+# a new volume takes the ownership of this folder, so appuser can write it
+# (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container).
+RUN mkdir -p /home/appuser/.nv/ComputeCache && chown -R appuser:appuser /home/appuser/.nv
+
 USER appuser
 
 EXPOSE 8000
@@ -808,10 +784,10 @@ CMD ["uvicorn", "src.main:app", \
      "--log-level", "info"]
 
 LABEL org.opencontainers.image.title="OpenProcessor FastAPI Service" \
-      org.opencontainers.image.description="Visual AI API with object detection, face recognition, embeddings, and OCR" \
+      org.opencontainers.image.description="Visual AI API with object detection, face recognition, embeddings, and OCR; bundles jellyfin-ffmpeg 8.1.3-2 (GPL-3.0-or-later), source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2" \
       org.opencontainers.image.vendor="OpenProcessor" \
       org.opencontainers.image.authors="OpenProcessor Contributors" \
-      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor" \
       org.opencontainers.image.documentation="https://github.com/davidamacey/OpenProcessor/blob/main/README.md"
 # Build identity: the commit this image was built from, baked in so every manifest's

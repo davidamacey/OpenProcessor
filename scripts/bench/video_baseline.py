@@ -11,7 +11,7 @@ Four measurements on this host in one quiet window, three repetitions each:
 * today's transcode speed on three files (the product's own argument list, ``hls_argv``).
 
 Run by the coordinator under ``oplock.sh exclusive`` on GPU 2, never by a lane. Every ffmpeg run is
-the product's jellyfin-ffmpeg (``/opt/ffmpeg/ffmpeg`` of the media image), never ``/usr/bin/ffmpeg``;
+the product's jellyfin-ffmpeg (``/opt/ffmpeg/ffmpeg`` of the api image), never ``/usr/bin/ffmpeg``;
 ``ffmpeg -version`` is recorded in the JSON. A run whose load average (1 minute) is above 24 at
 its start or end is marked void.
 
