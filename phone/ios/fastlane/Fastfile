@@ -1,0 +1,69 @@
+# The iPhone app's lanes (run from phone/ios with `bundle exec fastlane <lane>`):
+#
+#   test   the same checks as scripts/test.sh (lint, unit tests, stub-mode UI tests); needs a Mac with Xcode
+#   beta   sign with the certificates in the match repository (read only), build, upload to TestFlight;
+#          nothing runs it on a push: the coordinator runs it on the owner's word
+#
+# `beta` needs these environment variables (a missing one stops the lane at once, naming it):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT   the App Store Connect API key (the .p8 file's text, base64)
+#   MATCH_GIT_URL, MATCH_PASSWORD                the private certificates repository and its passphrase
+#   MATCH_GIT_BASIC_AUTHORIZATION                read access to that repository (base64 of "user:token")
+#   FASTLANE_TEAM_ID                             the Apple team id
+# Docs: https://docs.fastlane.tools/actions/match/ (readonly), /actions/app_store_connect_api_key/,
+# /actions/build_app/, /actions/upload_to_testflight/, /actions/latest_testflight_build_number/,
+# /actions/update_code_signing_settings/
+default_platform(:ios)
+
+BUNDLE_ID = "io.github.davidamacey.cropwright"
+SCHEME = "Cropwright"
+BETA_ENV = %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_CONTENT MATCH_GIT_URL MATCH_PASSWORD
+              MATCH_GIT_BASIC_AUTHORIZATION FASTLANE_TEAM_ID].freeze
+
+def require_env!(names)
+  missing = names.select { |name| ENV.fetch(name, "").empty? }
+  return if missing.empty?
+
+  UI.user_error!("beta needs these environment variables, and they are not set: #{missing.join(', ')} " \
+                 "(see the header of phone/ios/fastlane/Fastfile and docs/PHONE.md)")
+end
+
+platform :ios do
+  desc "Lint, unit tests and stub-mode UI tests (scripts/test.sh)"
+  lane :test do
+    sh(File.expand_path("../scripts/test.sh", __dir__))
+  end
+
+  desc "Build a signed release and upload it to TestFlight"
+  lane :beta do
+    require_env!(BETA_ENV)
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_CONTENT"),
+      is_key_content_base64: true,
+      in_house: false
+    )
+    # CI has no keychain of its own: a temporary one holds the certificate for this run.
+    setup_ci if ENV["CI"]
+    match(type: "appstore", app_identifier: BUNDLE_ID, api_key: api_key, readonly: true)
+    sh("xcodegen", "generate", "--spec", File.expand_path("../project.yml", __dir__), "--quiet")
+    update_code_signing_settings(
+      use_automatic_signing: false,
+      path: File.expand_path("../Cropwright.xcodeproj", __dir__),
+      team_id: ENV.fetch("FASTLANE_TEAM_ID"),
+      code_sign_identity: "Apple Distribution",
+      profile_name: ENV.fetch("sigh_#{BUNDLE_ID}_appstore_profile-name"),
+      targets: [SCHEME]
+    )
+    # The build number is TestFlight's latest plus one, passed as a build setting: the tree is not edited.
+    build_number = latest_testflight_build_number(app_identifier: BUNDLE_ID, api_key: api_key) + 1
+    build_app(
+      project: File.expand_path("../Cropwright.xcodeproj", __dir__),
+      scheme: SCHEME,
+      export_method: "app-store",
+      xcargs: "CURRENT_PROJECT_VERSION=#{build_number}",
+      output_directory: File.expand_path("../.results", __dir__)
+    )
+    upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+  end
+end

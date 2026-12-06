@@ -1,0 +1,26 @@
+---
+sidebar_position: 40
+title: Phone apps
+---
+
+# The Cropwright phone apps
+
+The iPhone and Android apps back up your phone's photos and videos to your library and let you browse it on
+the phone. Connect a phone from the library's **Phones** page: "Connect a phone" shows a QR code, the app scans
+it, and the phone's browser asks you to sign in on your own server. The app keeps only a key that belongs to that
+phone; "Forget" on the Phones page ends it.
+
+The phone must reach the web app and the upload port (`PHONE_UPLOAD_PORT`, 4617) and trust the install's
+certificate. What to do, step by step, how to try a test build and how to report a problem is in
+[the phone testing guide](https://github.com/davidamacey/OpenProcessor/blob/main/docs/phone_device_testing.md).
+
+What the apps do:
+
+- **Back up** in the background and on "Back up now"; Wi-Fi only by default; nothing is stored twice.
+- **Free up space** after a number of days you choose, only for photos the library holds exactly; the phone's
+  system asks once more.
+- **Delete sync**, both ways, off by default; each act asks first and the library's trash can be undone.
+- **iPhone**: HDR display, Live Text in the viewer, on-device hints sent to the library
+  (`OP_PHONE_HINTS`) and memory title drafts (`OP_PHONE_TITLE_DRAFTS`, off by default).
+
+Full details: [docs/PHONE.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PHONE.md).

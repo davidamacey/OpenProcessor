@@ -1,0 +1,5 @@
+# https://docs.fastlane.tools/advanced/Appfile/
+# The bundle id is project.yml's CROPWRIGHT_BUNDLE_ID. The team id is the owner's: set it in the environment
+# (FASTLANE_TEAM_ID) or in the CI secret of that name; it is never in the tree.
+app_identifier("io.github.davidamacey.cropwright")
+team_id(ENV.fetch("FASTLANE_TEAM_ID", nil))

@@ -95,6 +95,8 @@ tests/integration/test_labeler_route_parity.py:plate|lpr|LPR # KNOWN_GAPS docume
 # to spell it to say so). All other file-size-split rationale text was
 # reworded off vendor/reference-file names.
 .pre-commit-config.yaml:rev: v6\.0\.0 # the pre-commit-hooks release tag, not a vendor model name
+.github/workflows/phone-ios.yml:@v6 # a GitHub Action release tag (actions/cache, actions/setup-java, gradle/actions), not a vendor model name
+.github/workflows/phone-android.yml:@v6 # a GitHub Action release tag (actions/cache, actions/setup-java, gradle/actions), not a vendor model name
 
 # ---------------------------------------------------------------------------
 # The public `license_plate` reference region profile: domain content is

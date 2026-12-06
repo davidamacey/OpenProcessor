@@ -1,0 +1,19 @@
+---
+sidebar_position: 18
+title: Phone apps (developers)
+---
+
+# The phone apps, for developers
+
+A Rust core (`native/op_phone_core`, `native/op_phone_ffi`) owns state and server calls; SwiftUI
+(`phone/ios/`) and Jetpack Compose (`phone/android/`) shells own screens and system background work. Each app
+has one build and test script (`phone/<app>/scripts/test.sh`, which calls `build_core.sh`); `tools/mac_build.sh`
+runs a script on the Mac build host and cleans up after itself.
+
+CI is `.github/workflows/phone-ios.yml` and `phone-android.yml`, path-filtered, unsigned; the core's cargo tests
+run in the `native` job of `ci.yml`. Releases are `bundle exec fastlane beta` (iOS, TestFlight, certificates by
+`match` read-only) and `bundle exec fastlane internal` (Android, Play internal testing), run by hand on the
+owner's word; each names the secrets it needs and stops when one is missing.
+
+The variables, the build number rule and the references are in
+[docs/PHONE.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PHONE.md#for-developers).
