@@ -27,7 +27,9 @@ use op_phone_core::store::space::HeldAsset as CoreHeld;
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::store::waiting::{WaitingItem as CoreWaiting, WaitingTotals as CoreTotals};
 use op_phone_core::stub::Scenario;
-use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
+use op_phone_core::wire::{
+    DevicePairingPreview, PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting,
+};
 
 use crate::PhoneError;
 use crate::browse_records::HttpHeader;
@@ -193,6 +195,27 @@ impl From<CoreAuthStatus> for AuthStatus {
             setup_required: s.setup_required,
             setup_message: s.setup_message,
             methods: s.methods.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// What a pairing code from the signed-in computer joins, shown before the person confirms.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PairingPreview {
+    /// The account's display name, or its email when it has none.
+    pub account: String,
+    /// The library's display name.
+    pub library: String,
+    /// The library slug.
+    pub project: String,
+}
+
+impl From<DevicePairingPreview> for PairingPreview {
+    fn from(p: DevicePairingPreview) -> Self {
+        Self {
+            account: p.account,
+            library: p.library,
+            project: p.project,
         }
     }
 }

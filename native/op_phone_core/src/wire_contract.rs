@@ -21,9 +21,10 @@ use serde_json::{Map, Value};
 
 use crate::wire::{
     AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, DeviceConnectAnswer,
-    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportBatchResult,
-    PhoneConfig, PhoneConnect, PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoRow,
-    SyncAckRequest, SyncLine, SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
+    DeviceConnectRequest, DevicePairingClaim, DevicePairingCode, DevicePairingPreview,
+    DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportBatchResult, PhoneConfig,
+    PhoneConnect, PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoRow, SyncAckRequest, SyncLine,
+    SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
 use crate::wire_detail::{AnnotationsRequest, LibraryOpResponse, PhotoDetail, TrashRequest};
 use crate::wire_hints::{
@@ -519,6 +520,12 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ),
         ("DeviceConnectAnswer", rust_schema::<DeviceConnectAnswer>()),
         ("DeviceTokenRequest", rust_schema::<DeviceTokenRequest>()),
+        ("DevicePairingCode", rust_schema::<DevicePairingCode>()),
+        (
+            "DevicePairingPreview",
+            rust_schema::<DevicePairingPreview>(),
+        ),
+        ("DevicePairingClaim", rust_schema::<DevicePairingClaim>()),
         ("DeviceReport", rust_schema::<DeviceReport>()),
         ("PhoneDevice", rust_schema::<PhoneDevice>()),
         ("PhoneScreenWords", rust_schema::<PhoneScreenWords>()),

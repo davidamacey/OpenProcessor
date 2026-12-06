@@ -69,6 +69,9 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::Original(_)
         | Route::Member(..)
         | Route::DeviceToken
+        | Route::PairingPreview
+        | Route::PairingClaim
+        | Route::PairingToken
         | Route::AuthStatus
         | Route::ListProjects(_)
         | Route::ForgetDevice

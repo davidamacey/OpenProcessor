@@ -554,6 +554,45 @@ pub struct DeviceTokenRequest {
     pub code_verifier: String,
 }
 
+/// What the app posts to `POST /curation/auth/device/pairing/preview`: the code read from the QR code
+/// the signed-in computer shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DevicePairingCode {
+    /// The code read from the QR code.
+    pub code: String,
+}
+
+/// What the phone shows before it asks to join: whose account and which library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DevicePairingPreview {
+    /// The account's display name, or its email when it has none.
+    pub account: String,
+    /// The library's display name.
+    pub library: String,
+    /// The library slug.
+    pub project: String,
+}
+
+/// What the app posts to `POST /curation/auth/device/pairing/claim`: it names itself and binds its
+/// PKCE challenge (RFC 7636, S256); the computer then approves or turns it away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DevicePairingClaim {
+    /// The code read from the QR code.
+    pub code: String,
+    /// The device's name, shown on the computer.
+    pub device_name: String,
+    /// The platform.
+    pub platform: Platform,
+    /// Base64url of the SHA-256 of the app's code verifier.
+    pub challenge: String,
+}
+
 /// What the app reports with `PUT .../phone/devices/{device_id}` after a run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]

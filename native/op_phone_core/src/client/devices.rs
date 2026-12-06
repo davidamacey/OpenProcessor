@@ -4,7 +4,10 @@
 use serde::Deserialize;
 
 use super::{ApiClient, CancelToken, ClientError, Route};
-use crate::wire::{DeviceReport, DeviceTokenRequest, PhoneConfig, PhoneDevice};
+use crate::wire::{
+    DevicePairingClaim, DevicePairingCode, DevicePairingPreview, DeviceReport, DeviceTokenRequest,
+    PhoneConfig, PhoneDevice,
+};
 
 /// What the app needs of the answer to the code exchange: the key's secret. The rest of chapter
 /// 13's `ApiKeyCreated` (the key's description) is the server's own and is ignored here.
@@ -57,5 +60,51 @@ impl ApiClient {
         cancel: &CancelToken,
     ) -> Result<DeviceKey, ClientError> {
         self.call(Route::DeviceToken, Some(request), cancel).await
+    }
+
+    /// `POST /curation/auth/device/pairing/preview`: whose account and which library the code from the
+    /// signed-in computer joins, shown before the person confirms.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]; an unknown, claimed or expired code is a [`ClientError::Refused`]
+    /// (`device_code_invalid`).
+    pub async fn pairing_preview(
+        &self,
+        request: &DevicePairingCode,
+        cancel: &CancelToken,
+    ) -> Result<DevicePairingPreview, ClientError> {
+        self.call(Route::PairingPreview, Some(request), cancel)
+            .await
+    }
+
+    /// `POST /curation/auth/device/pairing/claim`: ask to join; the computer then shows this phone's
+    /// name. Sent once.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]; a second claim is a [`ClientError::Refused`] (`device_code_invalid`).
+    pub async fn pairing_claim(
+        &self,
+        request: &DevicePairingClaim,
+        cancel: &CancelToken,
+    ) -> Result<(), ClientError> {
+        self.call_empty(Route::PairingClaim, Some(request), cancel)
+            .await
+    }
+
+    /// `POST /curation/auth/device/pairing/token`: one poll for the key (RFC 8628 section 3.5). The
+    /// shell repeats it every few seconds while the answer is `authorization_pending`, waits longer on
+    /// `slow_down`, and stops on `access_denied`, `expired_token` or `device_code_invalid`.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]; each of those answers is a [`ClientError::Refused`] with its code.
+    pub async fn pairing_token(
+        &self,
+        request: &DeviceTokenRequest,
+        cancel: &CancelToken,
+    ) -> Result<DeviceKey, ClientError> {
+        self.call(Route::PairingToken, Some(request), cancel).await
     }
 }

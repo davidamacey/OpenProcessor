@@ -34,11 +34,20 @@ PUBLIC_LINK_POSTS: Final = frozenset({'/curation/s/open', '/curation/s/{link_id}
 """The two public routes of a link's visitor: a cross-site form that opens a link or gives a password for the
 victim is the same attack as a login form (the unsubscribe post is left out on purpose: RFC 8058 has a mail
 client post it)."""
-NATIVE_CODE_EXCHANGES: Final = frozenset({'/curation/auth/device/token'})
+NATIVE_CODE_EXCHANGES: Final = frozenset(
+    {
+        '/curation/auth/device/token',
+        '/curation/auth/device/pairing/preview',
+        '/curation/auth/device/pairing/claim',
+        '/curation/auth/device/pairing/token',
+    }
+)
 """The phone app's code-for-key exchange (RFC 8252 section 8.1, PKCE per RFC 7636): a native client sends no
 Origin and no Sec-Fetch-Site, the verifier proves the caller started the sign-in, and the key comes back in the
 body to that caller, never as a cookie, so a cross-site form gains nothing. Called with this app's cookie it is
-still judged (``has_cookie``)."""
+still judged (``has_cookie``). The pairing's preview, claim and poll are the same kind of call: none sets a cookie,
+the claim and the poll are bound to the one-time pairing code and the PKCE verifier, and the computer that made the
+code must approve the named phone before any key is made."""
 
 
 def csrf_applies(method: str, *, has_cookie: bool, public_auth_post: bool) -> bool:

@@ -130,6 +130,13 @@ pub enum Route<'a> {
     Member(&'a str, &'a str),
     /// `POST /curation/auth/device/token` (outside the library).
     DeviceToken,
+    /// `POST /curation/auth/device/pairing/preview` (outside the library, public): whose account and
+    /// which library a pairing code from the signed-in computer joins.
+    PairingPreview,
+    /// `POST /curation/auth/device/pairing/claim` (outside the library, public): ask to join.
+    PairingClaim,
+    /// `POST /curation/auth/device/pairing/token` (outside the library, public): poll for the key.
+    PairingToken,
     /// `GET /curation/auth/status` (outside the library, public).
     AuthStatus,
     /// `GET /curation/projects?selectable=true&limit=200[&cursor=..]` (outside the library): the
@@ -152,7 +159,7 @@ pub enum Route<'a> {
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 17] = [
+    pub const FIXED: [Route<'static>; 20] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -162,6 +169,9 @@ impl Route<'_> {
         Route::BackupVerify,
         Route::ImportBatch,
         Route::DeviceToken,
+        Route::PairingPreview,
+        Route::PairingClaim,
+        Route::PairingToken,
         Route::AuthStatus,
         Route::ListProjects(None),
         Route::ForgetDevice,
@@ -186,7 +196,10 @@ impl Route<'_> {
             | Self::Annotate
             | Self::Trash
             | Self::Restore
-            | Self::DeviceToken => "POST",
+            | Self::DeviceToken
+            | Self::PairingPreview
+            | Self::PairingClaim
+            | Self::PairingToken => "POST",
             Self::SyncReset | Self::ForgetDevice => "DELETE",
             Self::PutDevice => "PUT",
             Self::Config
@@ -224,7 +237,11 @@ impl Route<'_> {
     /// Whether a repeat of the call changes nothing more than the first did.
     #[must_use]
     pub fn idempotent(&self) -> bool {
-        !matches!(self, Self::DeviceToken)
+        // a claim happens once and an approved poll spends the code: neither is sent twice
+        !matches!(
+            self,
+            Self::DeviceToken | Self::PairingClaim | Self::PairingToken
+        )
     }
 
     /// The path below the server's address, for `library` and `device_id`.
@@ -257,6 +274,9 @@ impl Route<'_> {
                 format!("{base}/phone/shared/{share}/photos/{id}/preview")
             }
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),
+            Self::PairingPreview => "/curation/auth/device/pairing/preview".to_owned(),
+            Self::PairingClaim => "/curation/auth/device/pairing/claim".to_owned(),
+            Self::PairingToken => "/curation/auth/device/pairing/token".to_owned(),
             Self::AuthStatus => "/curation/auth/status".to_owned(),
             Self::ListProjects(_) => "/curation/projects".to_owned(),
         }

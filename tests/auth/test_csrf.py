@@ -102,6 +102,16 @@ def test_the_phone_apps_code_exchange_is_not_judged_by_the_browser_rule() -> Non
     assert not _ok(cookie=True, public_post=False)
 
 
+def test_the_phone_apps_pairing_calls_are_not_judged_by_the_browser_rule() -> None:
+    """The pairing's preview, claim and poll come from the native app too (no Origin, no Sec-Fetch-Site; RFC 8252
+    section 8.1). None sets a cookie: the claim and the poll are bound to the one-time pairing code and the PKCE
+    verifier, and the key comes back in the body, so a cross-site form gains nothing."""
+    for path in ('preview', 'claim', 'token'):
+        assert not is_public_auth_post('public', 'POST', f'/curation/auth/device/pairing/{path}'), (
+            path
+        )
+
+
 def test_the_case_file_equals_the_rule() -> None:
     """The file is generated; this checks its meaning against hand-written facts, not only its bytes."""
     root = Path(__file__).resolve().parents[2]

@@ -150,6 +150,55 @@ async fn the_device_code_exchange_is_single_use_and_is_not_repeated() {
 }
 
 #[tokio::test]
+async fn a_pending_pairing_poll_is_the_refusal_with_its_code_and_is_not_repeated() {
+    let hits = Arc::new(Hits::default());
+    async fn token(State(hits): State<Arc<Hits>>, headers: HeaderMap) -> impl IntoResponse {
+        hits.0.fetch_add(1, Ordering::SeqCst);
+        // A native app sends neither (RFC 8252 section 8.1); the server exempts these routes from its
+        // browser rule because of that, so a client that sent them would hide a real phone's 403.
+        if headers.contains_key("origin") || headers.contains_key("sec-fetch-site") {
+            return (
+                StatusCode::FORBIDDEN,
+                r#"{"detail":{"error":"csrf_origin_mismatch","message":"x"}}"#,
+            );
+        }
+        (
+            StatusCode::BAD_REQUEST,
+            r#"{"detail":{"error":"authorization_pending","message":"Waiting for the computer to approve this phone."}}"#,
+        )
+    }
+    let server = serve(
+        Router::new()
+            .route(
+                "/curation/auth/device/pairing/token",
+                axum::routing::post(token),
+            )
+            .with_state(Arc::clone(&hits)),
+    )
+    .await;
+    let request = DeviceTokenRequest {
+        code: "c".repeat(20),
+        code_verifier: "v".repeat(43),
+    };
+    let error = client_for(&server.url)
+        .pairing_token(&request, &CancelToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        ClientError::Refused {
+            status: 400,
+            code: "authorization_pending".into(),
+            message: "Waiting for the computer to approve this phone.".into(),
+        }
+    );
+    assert_eq!(counted(&hits), 1, "the shell decides when to poll again");
+    assert!(!Route::PairingToken.idempotent());
+    assert!(!Route::PairingClaim.idempotent());
+    assert!(Route::PairingPreview.idempotent());
+}
+
+#[tokio::test]
 async fn a_cancelled_call_returns_at_once_instead_of_waiting_for_the_server() {
     async fn forever() -> StatusCode {
         tokio::time::sleep(Duration::from_secs(60)).await;

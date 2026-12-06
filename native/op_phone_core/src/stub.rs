@@ -240,7 +240,15 @@ impl StubTransport {
                 retry_after: None,
             },
             // Not in the contract's examples (chapter 13 owns `ApiKeyCreated`): the stub's own key.
-            Route::DeviceToken => Self::json(200, &json!({"secret": "op_stub_0000_stub"})),
+            Route::DeviceToken | Route::PairingToken => {
+                Self::json(200, &json!({"secret": "op_stub_0000_stub"}))
+            }
+            Route::PairingPreview => Self::json(200, &self.example("DevicePairingPreview")),
+            Route::PairingClaim => Response {
+                status: 204,
+                body: Vec::new(),
+                retry_after: None,
+            },
             Route::SyncStream => Self::json(200, &json!({})),
             Route::AuthStatus => Self::json(200, &self.auth_status()),
             Route::ListProjects(_) => Self::json(200, &self.projects()),

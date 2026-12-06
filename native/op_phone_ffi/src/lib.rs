@@ -45,7 +45,9 @@ use op_phone_core::hints::Hints as CoreHints;
 use op_phone_core::store::{Reader, Store, photos};
 use op_phone_core::stub::StubTransport;
 use op_phone_core::titles::Titles as CoreTitles;
-use op_phone_core::wire::{APP_KINDS, DeviceTokenRequest, PhoneConfig};
+use op_phone_core::wire::{
+    APP_KINDS, DevicePairingClaim, DevicePairingCode, DeviceTokenRequest, PhoneConfig,
+};
 
 pub use backup::Backup;
 pub use browse::{Browse, decode_thumbhash};
@@ -64,9 +66,9 @@ pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupFailure, BackupStatus, CheckSummary,
     CoreConfig, DeletedAsset, DeletedPage, DeletionVerdict, DescribeSummary, DeviceInfo,
     DevicePlatform, DeviceStatus, FailurePage, FailureStage, FileHashes, HeldAsset, HeldPage,
-    Library, ListSummary, LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue,
-    StubScenario, SyncSummary, UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult,
-    UploadRole, VerifySummary,
+    Library, ListSummary, LocalResource, PairingPreview, PictureKind, ResourceKind, ServerConfig,
+    SettingValue, StubScenario, SyncSummary, UploadAnswer, UploadKey, UploadPlan, UploadRequest,
+    UploadResult, UploadRole, VerifySummary,
 };
 pub use shared::{
     ShareDetails, SharedAlbum, SharedAlbumPage, SharedAlbums, SharedPhoto, SharedPhotoPage,
@@ -386,6 +388,61 @@ impl Directory {
     /// Hold the device key's secret (`None` signs out); the keychain is the shell's.
     pub fn set_credential(&self, secret: Option<String>) {
         self.client.credential().set(secret);
+    }
+
+    /// Whose account and which library the pairing code from the signed-in computer joins
+    /// (read from its QR code); the shell shows it and asks the person to confirm.
+    pub async fn pairing_preview(
+        &self,
+        code: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<PairingPreview, PhoneError> {
+        let found = self
+            .client
+            .pairing_preview(&DevicePairingCode { code }, &cancel.inner)
+            .await?;
+        Ok(found.into())
+    }
+
+    /// Ask to join: the computer then shows `device_name` and approves or turns the phone away.
+    /// `challenge` is the S256 challenge of the verifier the shell keeps for `pairing_token`.
+    pub async fn pairing_claim(
+        &self,
+        code: String,
+        device_name: String,
+        platform: DevicePlatform,
+        challenge: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<(), PhoneError> {
+        let claim = DevicePairingClaim {
+            code,
+            device_name,
+            platform: platform.into(),
+            challenge,
+        };
+        Ok(self.client.pairing_claim(&claim, &cancel.inner).await?)
+    }
+
+    /// One poll for the device key's secret (RFC 8628 section 3.5): the refusal carries
+    /// `authorization_pending` (poll again after the interval), `slow_down` (wait longer),
+    /// `access_denied`, `expired_token` or `device_code_invalid` (stop).
+    pub async fn pairing_token(
+        &self,
+        code: String,
+        code_verifier: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<String, PhoneError> {
+        let key = self
+            .client
+            .pairing_token(
+                &DeviceTokenRequest {
+                    code,
+                    code_verifier,
+                },
+                &cancel.inner,
+            )
+            .await?;
+        Ok(key.secret)
     }
 
     /// Whether the server is set up and which sign-in methods it offers.
