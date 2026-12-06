@@ -7,6 +7,9 @@ import re
 from compose._helpers import REPO_ROOT, _load_yaml, _services
 
 
+_TRITON_START = '/opt/openprocessor/start.sh'
+
+
 def _engine() -> dict:
     return _services()['frame-engine']
 
@@ -28,17 +31,26 @@ def test_triton_and_the_engine_never_share_a_process_id() -> None:
     open CUDA IPC handle: invalid device context"; spike E0, plan 13). The engine runs under an
     init, so it is never PID 1; Triton must be PID 1 too, not another init child. With an init
     on both, each lands on the same number (57 in the op-c6-min gate run) and the engine never
-    registers its region. The command starts with `tritonserver`, so the entrypoint's `exec`
-    makes it PID 1."""
+    registers its region. The command is the start script, which ends in `exec tritonserver`, so
+    tritonserver replaces the shell and is PID 1."""
     triton = _services()['triton-server']
     assert triton.get('init') is not True
     assert _engine()['init'] is True
-    assert triton['command'][0] == 'tritonserver'
+    assert triton['command'][0] == _TRITON_START
+    last_command = [
+        ln.strip()
+        for ln in (REPO_ROOT / 'docker/triton/start.sh').read_text().splitlines()
+        if ln.strip() and not ln.strip().startswith('#')
+    ][-1]
+    assert last_command.startswith('exec tritonserver ')
+    dockerfile = (REPO_ROOT / 'Dockerfile.triton').read_text()
+    assert f'docker/triton/start.sh {_TRITON_START}' in dockerfile
+    assert not re.search(r'^\s*ENTRYPOINT\b', dockerfile, re.MULTILINE)
     for overlay in sorted(REPO_ROOT.glob('docker-compose.*.yml')):
         override = (_load_yaml(overlay).get('services') or {}).get('triton-server') or {}
         assert override.get('init') is not True, overlay.name
         if 'command' in override:
-            assert override['command'][0] == 'tritonserver', overlay.name
+            assert override['command'][0] == _TRITON_START, overlay.name
 
 
 def test_no_triton_model_uses_the_python_backend() -> None:

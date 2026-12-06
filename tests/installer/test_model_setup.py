@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import TYPE_CHECKING
 
 from installer_harness import REPO_ROOT
@@ -623,5 +624,8 @@ def test_the_uint8_ocr_models_generate_a_config_and_load_with_the_server() -> No
     configs = (REPO_ROOT / 'scripts/lib/config.sh').read_text()
     assert configs.count('paddleocr_det_trt_uint8') >= 2  # the case and generate_all_configs
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert '--load-model=paddleocr_det_trt_uint8' in compose
-    assert '--load-model=paddleocr_rec_trt_uint8' in compose
+    default = re.search(r'- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}', compose)
+    assert default, 'docker-compose.yml has no OP_TRITON_PRELOAD default'
+    preload = default.group(1).split(',')
+    assert 'paddleocr_det_trt_uint8' in preload
+    assert 'paddleocr_rec_trt_uint8' in preload
