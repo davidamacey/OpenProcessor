@@ -140,9 +140,11 @@ _STAGE_PARENTS = {
     'builder-ml': 'builder',
     'builder-export': 'builder-ml',
     'builder-eval': 'builder-ml',
+    'builder-engine': 'builder',
     'runtime-base': 'base',
     'ml-base': 'runtime-base',
     'export': 'ml-base',
+    'engine-builder': 'runtime-base',
     'ml': 'ml-base',
     'ffmpeg-fetch': 'builder',
     'restic-fetch': 'builder',
@@ -158,13 +160,15 @@ _STAGE_PARENTS = {
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
 _TARGETS = ['api', 'export', 'ml', 'trainer', 'render']
+# engine-builder is built from the Dockerfile and not published yet (the cloud box's first boot uses it).
 # Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
-_PUBLISHED_TARGETS = [*_TARGETS, 'segmenter']
+_PUBLISHED_TARGETS = [*_TARGETS, 'segmenter', 'engine-builder']
 _RUNTIME_STAGES = [
     'base',
     'runtime-base',
     'ml-base',
     'export',
+    'engine-builder',
     'ml',
     'segmenter',
     'trainer',
@@ -272,6 +276,75 @@ def test_api_target_carries_no_export_toolchain_models_or_venv() -> None:
         sources = [w for w in rest.split() if not w.startswith('--')][:-1]
         assert not [s for s in sources if s.startswith(('export/', 'models/'))], rest
     assert not [1 for k, r in _named_stages()['api'] if '/opt/venv' in r]
+
+
+def test_engine_builder_has_tensorrt_and_no_pytorch_toolchain() -> None:
+    """The target that builds plans from the released ONNX files carries TensorRT and the ONNX tools of
+    ``requirements-export.txt`` and none of the export toolchain: not ``ml-base`` (torch), not
+    ``builder-export`` (ModelOpt, OpenCLIP, perception_models)."""
+    chain = set(_stage_chain('engine-builder'))
+    assert not {'ml-base', 'builder-ml', 'builder-export', 'export'} & chain
+    stage = ' '.join(r for _, r in _named_stages()['engine-builder'])
+    assert '--from=builder-engine' in stage
+    assert '--from=builder-export' not in stage
+    assert 'models/' not in stage.replace('scripts/lib/', '')
+
+
+def test_engine_builder_installs_the_pins_of_requirements_export() -> None:
+    """The engine pins are read from ``requirements-export.txt`` (the one file that names the TensorRT
+    version the Triton image asserts): the grep must name only packages that file pins exactly."""
+    run = ' '.join(r for k, r in _named_stages()['builder-engine'] if k == 'RUN')
+    match = re.search(r"grep -E '\^\(([^)]+)\)==' requirements-export\.txt", run)
+    assert match, 'builder-engine no longer reads its pins from requirements-export.txt'
+    names = match.group(1).split('|')
+    assert 'tensorrt-cu13' in names
+    exported = (REPO_ROOT / 'requirements-export.txt').read_text(encoding='utf-8')
+    for name in names:
+        assert re.search(rf'^{re.escape(name)}==\S+', exported, re.M), f'{name} is not pinned there'
+    assert f'-eq {len(names)}' in run, 'the line-count guard must equal the number of packages'
+    assert not {'torch', 'nvidia-modelopt', 'ultralytics'} & set(names)
+
+
+def _local_import_closure(entry: str) -> tuple[set[str], set[str]]:
+    """(export modules, ``src`` modules) imported, transitively, from ``export/<entry>.py`` at any depth."""
+    seen: set[str] = set()
+    src_modules: set[str] = set()
+    todo = [entry]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        tree = ast.parse((REPO_ROOT / 'export' / f'{name}.py').read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            names = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or '']
+                if isinstance(node, ast.ImportFrom) and not node.level
+                else []
+            )
+            for mod in names:
+                if mod.split('.')[0] == 'src':
+                    src_modules.add(mod)
+                elif (REPO_ROOT / 'export' / f'{mod}.py').is_file():
+                    todo.append(mod)
+    return seen, src_modules
+
+
+@pytest.mark.parametrize('entry', ['yolo_trt_build', 'build_pe_engine'])
+def test_engine_builder_copies_the_src_modules_the_plan_builders_import(entry: str) -> None:
+    _, src_modules = _local_import_closure(entry)
+    copied = {
+        Path(w).stem
+        for r in (r for k, r in _named_stages()['engine-builder'] if k == 'COPY')
+        for w in r.split()
+        if w.startswith('src/utils/') and w.endswith('.py')
+    }
+    needed = {m.rsplit('.', 1)[-1] for m in src_modules}
+    assert needed <= copied, (
+        f'{entry} imports src modules the engine-builder does not copy: {needed - copied}'
+    )
 
 
 def test_export_target_carries_the_toolchain_and_the_seed() -> None:
@@ -788,6 +861,7 @@ def test_every_image_copies_and_installs_the_whole_import_closure_of_the_object_
 _PARTIAL_SRC_ENTRY_ROOTS = {
     'trainer': ['docker/trainer'],
     'segmenter': ['docker/segmenter/main.py', 'docker/segmenter/sam3_backend.py'],
+    'engine-builder': ['export/yolo_trt_build.py', 'export/build_pe_engine.py'],
 }
 
 
