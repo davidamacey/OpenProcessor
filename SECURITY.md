@@ -296,12 +296,15 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   current class or proposal or by any class a claim ever gave it): the readings and their search copy,
   the text of the claims of those photos that hold a typed reading or a drawn box's text (withdrawn
   claims and the claims of an item that no longer exists too), the crop text lines and the photo lines
-  on a box. A claim keeps its id and everything but its text, so a box keeps
+  on a box, and it rebuilds the photos' word-search documents (in a library they hold the text read
+  on a photo's boxes; the count `photo_search` is the photos whose document still does). In a library
+  the scope is every item. A claim keeps its id and everything but its text, so a box keeps
   its place, state and lock, the item's box does not move and the undo history reads as before. It is a
   job of the library workers, one project at a time. It counts every place before and after and writes
   a counts-only row to the `privacy_purges` table, flagged `failed` when it stops early, and it pauses
   the project's region stage while it runs and resumes it after (a pause you set stays). It refuses
-  unless that project's own mode is `off` and an active region profile marks identity text; a purge of
+  unless that project's own mode is `off` and, in a workspace, an active region profile marks identity
+  text (a library is always marked); a purge of
   one project needs no change to the others or to the deployment ceiling. No re-read or vote runs while
   it does. It is a command line action only; the API has no purge route.
 - **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container

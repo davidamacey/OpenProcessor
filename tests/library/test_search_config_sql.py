@@ -56,6 +56,18 @@ def test_the_writer_and_the_rebuild_are_one_statement_with_a_named_configuration
     assert 'IS DISTINCT FROM' in everything
 
 
+def test_the_purge_count_compares_the_stored_document_with_one_made_without_the_named_boxes() -> (
+    None
+):
+    count_sql = str(search_copy.HOLDING_OBJECT_TEXT)
+    assert f"to_tsvector('{SEARCH_CONFIG}'" in count_sql
+    assert 'it.item_key <> ALL(CAST(:items AS bigint[]))' in count_sql
+    assert 'p.project_id = :project' in count_sql
+    assert 's.doc IS DISTINCT FROM d.doc' in count_sql
+    assert ':items' not in str(search_copy._REFRESH)
+    assert ':items' not in search_copy.rebuild_sql('simple')
+
+
 def _revision():
     return importlib.import_module('src.db.migrations.versions.0022_search_unaccent')
 

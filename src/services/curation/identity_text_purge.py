@@ -23,8 +23,10 @@ the erasure guard of the project's row (:mod:`src.services.erasure.runner`, ``er
 * the crop OCR lines go with their word copy;
 * the items that held a reading are refolded through ``apply``: ``box_state`` loses its text columns (S2)
   and ``txt.put_box_text`` drops the search copy (S4);
-* the whole-photo lines on a box go and the photos' search documents are rebuilt (S5), also those that
-  held a reading in the documents' text on objects.
+* the whole-photo lines on a box go and the photos' search documents are rebuilt (S5), also when a
+  document still holds a reading with no item left to refold (a stale one): the count of
+  ``photo_search`` is the photos whose document is not the one their record makes without the text on
+  the scoped boxes (owner decision of 6 December 2026: plate text is part of a library's word search).
 
 The count of every sink is read before and after each chunk and summed in the job's ``erasure_jobs`` row;
 the job's result and the audit row (kind ``identity_text``) hold counts only, and a run that stops early
@@ -156,7 +158,7 @@ async def purge_chunk(
             )
             moves['items_refolded'] = len(affected)
         moves['lines_removed'] = await remove_lines_on_boxes(session, project, items)
-        if affected:
+        if affected or before['photo_search']:
             await refresh_search_copy(session, photos)
     after = await rows.chunk_counts(session, project, photos, items)
     return {
