@@ -14,6 +14,7 @@ from _playback_app import World, build
 from fixtures.job_rows import sql
 
 from src.domain import video_keys
+from src.domain.wire_ids import to_wire
 from src.services.library.video import transcode
 
 
@@ -85,7 +86,7 @@ def _still(world: World, *, clip: bool) -> tuple[int, str]:
             world.project,
             photo,
         )
-    return photo, str(image)
+    return photo, to_wire(image)
 
 
 def test_a_plain_photo_has_no_prepared_copy_and_answers_the_sentence_of_an_unknown_video(
@@ -95,7 +96,7 @@ def test_a_plain_photo_has_no_prepared_copy_and_answers_the_sentence_of_an_unkno
     for tail in ('remux', 'preview', 'hls/index.m3u8'):
         got = world.client.get(f'/videos/{image}/{tail}')
         assert got.status_code == 404, tail
-        unknown = world.client.get(f'/videos/{uuid.uuid4()}/{tail}')
+        unknown = world.client.get(f'/videos/{to_wire(uuid.uuid4())}/{tail}')
         assert got.json()['detail']['error'] == unknown.json()['detail']['error'] == 'not_found'
 
 
