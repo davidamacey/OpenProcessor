@@ -47,6 +47,7 @@ scripts/research/identity_text/read_plates.py:(?i)gemma # R7 reader id of the pu
 tests/research_scripts/test_identity_text.py:(?i)gemma # R7 tests of the VLM reader use the public reader id (Gemma 4 E4B instruct, Apache-2.0); this one test file only
 docs/design/v070_rebuild/09a_research_embeddings_search.md:(?i)embeddinggemma # public Google model names (EmbeddingGemma 2, the #347 candidate, and EmbeddingGemma v1) in the embeddings research plan that absorbed the issue-347 plan; only that spelling, only in this file
 docs/design/v070_rebuild/:storage\.googleapis\.com/openimages/v6/oidv6- # public Open Images V6 download URLs (CC BY 4.0 dataset) in the issue plans' fetch steps, not the private v6 codename
+scripts/datasets/manifests/oi_plates_detector.json:storage\.googleapis\.com/openimages/v6/oidv6- # public Open Images V6 train box and image-ID files (the V7 download page lists them under v6 paths), pinned with their SHA-256; not the private v6 codename
 
 # The retired-env guard and its test spell every retired name on purpose:
 # that IS the mechanism that makes a stale env var fail loudly instead
