@@ -16,12 +16,14 @@ use op_phone_core::client::directory::{
 };
 use op_phone_core::client::tus::UploadOutcome;
 use op_phone_core::engine::SyncReport;
+use op_phone_core::space::DeletionVerdict as CoreVerdict;
 use op_phone_core::store::assets::{
     AssetRow, DeletedAsset as CoreDeleted, LocalAsset, ResourceKind as CoreKind,
     SyncSummary as CoreList, UploadRole as CoreRole,
 };
 use op_phone_core::store::browse::Page;
 use op_phone_core::store::failures::{Failure as CoreFailure, FailureStage as CoreStage};
+use op_phone_core::store::space::HeldAsset as CoreHeld;
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
@@ -354,6 +356,66 @@ impl From<Page<CoreDeleted>> for DeletedPage {
         Self {
             items: page.items.into_iter().map(Into::into).collect(),
             next: page.next,
+        }
+    }
+}
+
+/// An asset of the phone that a list names: freeing up space, or what the server deleted.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HeldAsset {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// The bytes of its resources.
+    pub size_bytes: u64,
+    /// When the asset was created, milliseconds since the epoch.
+    pub created_ms: i64,
+}
+
+impl From<CoreHeld> for HeldAsset {
+    fn from(asset: CoreHeld) -> Self {
+        Self {
+            local_ref: asset.local_ref,
+            size_bytes: asset.size_bytes,
+            created_ms: asset.created_ms,
+        }
+    }
+}
+
+/// A page of assets; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HeldPage {
+    /// The assets, oldest first.
+    pub items: Vec<HeldAsset>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreHeld>> for HeldPage {
+    fn from(page: Page<CoreHeld>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
+        }
+    }
+}
+
+/// What proving a batch of assets found: the ones that may be deleted from the phone.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeletionVerdict {
+    /// The assets whose every resource the server holds byte for byte, in the order asked.
+    pub offered: Vec<HeldAsset>,
+    /// Assets asked about that are not offered.
+    pub refused: u32,
+    /// Resources queued for upload again because the server held other bytes or lost its copy.
+    pub requeued: u32,
+}
+
+impl From<CoreVerdict> for DeletionVerdict {
+    fn from(verdict: CoreVerdict) -> Self {
+        Self {
+            offered: verdict.offered.into_iter().map(Into::into).collect(),
+            refused: verdict.refused,
+            requeued: verdict.requeued,
         }
     }
 }

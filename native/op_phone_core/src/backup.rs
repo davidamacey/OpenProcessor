@@ -46,6 +46,15 @@ pub enum BackupError {
     /// The upload asked about is not in the plan.
     #[error("no such upload is due")]
     NotDue,
+    /// The server trashed or restored another number of photos than the phone named, so nothing
+    /// was recorded; the server's trash holds what it changed.
+    #[error("the server changed {changed} of the {asked} photos named")]
+    ServerCount {
+        /// The photos named.
+        asked: usize,
+        /// The photos the server changed.
+        changed: u32,
+    },
 }
 
 impl From<Cancelled> for BackupError {
@@ -173,8 +182,8 @@ pub struct DescribeSummary {
 /// The backup run of one device.
 #[derive(Debug, Clone)]
 pub struct Backup {
-    store: Arc<Mutex<Store>>,
-    client: ApiClient,
+    pub(crate) store: Arc<Mutex<Store>>,
+    pub(crate) client: ApiClient,
 }
 
 impl Backup {
@@ -184,7 +193,7 @@ impl Backup {
         Self { store, client }
     }
 
-    fn store(&self) -> MutexGuard<'_, Store> {
+    pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
         self.store
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

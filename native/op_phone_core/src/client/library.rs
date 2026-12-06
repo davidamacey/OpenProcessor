@@ -13,7 +13,13 @@ use crate::changes::Changes;
 use crate::store::{Reader, Store, StoreError, photos};
 use crate::wire::{
     AnnotationSet, AnnotationsRequest, LibraryOpResponse, LibrarySelection, PhotoDetail, PhotoRow,
+    TrashRequest,
 };
+
+/// The most photos one trash or restore call names. The server writes up to 200 photos inside the
+/// request (`INLINE_MAX_PHOTOS`) and starts a job for more, whose answer is not final; a call this
+/// size is always final.
+pub const TRASH_CHUNK: usize = 200;
 
 /// Why a photo call failed.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +84,59 @@ impl ApiClient {
             dry_run: false,
         };
         self.call(Route::Annotate, Some(&request), cancel).await
+    }
+
+    /// Move photos to the library's trash (restorable), [`TRASH_CHUNK`] at a time. Answers how many
+    /// photos the server changed: a photo already in the trash is not counted.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`]; [`ClientError::Protocol`] when the server answered a job, which means the
+    /// count is not final.
+    pub async fn trash(
+        &self,
+        image_ids: &[String],
+        cancel: &CancelToken,
+    ) -> Result<u32, ClientError> {
+        self.act_on(Route::Trash, image_ids, cancel).await
+    }
+
+    /// Move photos out of the library's trash, [`TRASH_CHUNK`] at a time; the undo of [`Self::trash`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trash`].
+    pub async fn restore(
+        &self,
+        image_ids: &[String],
+        cancel: &CancelToken,
+    ) -> Result<u32, ClientError> {
+        self.act_on(Route::Restore, image_ids, cancel).await
+    }
+
+    async fn act_on(
+        &self,
+        route: Route<'_>,
+        image_ids: &[String],
+        cancel: &CancelToken,
+    ) -> Result<u32, ClientError> {
+        let mut changed = 0_u32;
+        for chunk in image_ids.chunks(TRASH_CHUNK) {
+            let request = TrashRequest {
+                selection: LibrarySelection {
+                    image_ids: Some(chunk.to_vec()),
+                },
+                dry_run: false,
+            };
+            let answer: LibraryOpResponse = self.call(route, Some(&request), cancel).await?;
+            if answer.job_id.is_some() {
+                return Err(ClientError::Protocol(
+                    "the server started a job for a call within its inline limit".into(),
+                ));
+            }
+            changed = changed.saturating_add(answer.n_photos);
+        }
+        Ok(changed)
     }
 }
 

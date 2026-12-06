@@ -114,6 +114,10 @@ pub enum Route<'a> {
     PhotoDetail(&'a str),
     /// `POST {L}/photos/annotations`: the favourite act.
     Annotate,
+    /// `POST {L}/photos/trash`: move photos to the library's trash.
+    Trash,
+    /// `POST {L}/photos/restore`: move photos out of the trash.
+    Restore,
     /// `GET {L}/phone/photos/{image_id}/original`: the stored original file.
     Original(&'a str),
     /// `GET {L}/phone/photos/{image_id}/members/{role}`: `motion` or `edited`.
@@ -142,7 +146,7 @@ pub enum Route<'a> {
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 15] = [
+    pub const FIXED: [Route<'static>; 17] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -158,6 +162,8 @@ impl Route<'_> {
         Route::Hints,
         Route::TitleDrafts,
         Route::Annotate,
+        Route::Trash,
+        Route::Restore,
     ];
 
     /// The HTTP method.
@@ -172,6 +178,8 @@ impl Route<'_> {
             | Self::Hints
             | Self::TitleDrafts
             | Self::Annotate
+            | Self::Trash
+            | Self::Restore
             | Self::DeviceToken => "POST",
             Self::SyncReset | Self::ForgetDevice => "DELETE",
             Self::PutDevice => "PUT",
@@ -228,6 +236,8 @@ impl Route<'_> {
             Self::TitleDrafts => format!("{base}/phone/title_drafts"),
             Self::PhotoDetail(id) => format!("{base}/photos/{id}"),
             Self::Annotate => format!("{base}/photos/annotations"),
+            Self::Trash => format!("{base}/photos/trash"),
+            Self::Restore => format!("{base}/photos/restore"),
             Self::Original(id) => format!("{base}/phone/photos/{id}/original"),
             Self::Member(id, role) => format!("{base}/phone/photos/{id}/members/{role}"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),

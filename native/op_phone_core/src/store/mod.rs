@@ -16,6 +16,7 @@ pub mod hints;
 pub mod migrate;
 pub mod photos;
 pub mod schema;
+pub mod space;
 pub mod uploads;
 
 /// Why a store call failed.

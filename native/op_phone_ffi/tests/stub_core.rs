@@ -508,3 +508,98 @@ async fn the_export_failures_are_listed_and_counted_over_the_stub() {
     );
     assert_eq!(failure.retry_at, retry_at);
 }
+
+#[tokio::test]
+async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash_and_restore() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    let mut resources = Vec::new();
+    for (n, local_ref) in ["L1", "L2"].into_iter().enumerate() {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        std::fs::write(&file, vec![u8::try_from(n).unwrap() + 3; 4096]).unwrap();
+        resources.push(LocalResource {
+            local_ref: local_ref.into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: 1000 * i64::try_from(n).unwrap(),
+        });
+    }
+    backup.list(resources).unwrap();
+    for local_ref in ["L1", "L2"] {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        backup
+            .hash(
+                local_ref.into(),
+                ResourceKind::Photo,
+                file.to_string_lossy().into_owned(),
+            )
+            .await
+            .unwrap();
+    }
+    backup.check(CancelToken::new()).await.unwrap();
+    for local_ref in ["L1", "L2"] {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        backup
+            .tus_upload(
+                local_ref.into(),
+                ResourceKind::Photo,
+                file.to_string_lossy().into_owned(),
+                0,
+                CancelToken::new(),
+            )
+            .await
+            .unwrap();
+    }
+    assert!(
+        backup
+            .free_up_candidates(5000, None, 500)
+            .unwrap()
+            .items
+            .is_empty(),
+        "uploaded is not yet proved"
+    );
+    backup.verify(CancelToken::new()).await.unwrap();
+
+    let page = backup.free_up_candidates(5000, None, 500).unwrap();
+    let names: Vec<&str> = page.items.iter().map(|a| a.local_ref.as_str()).collect();
+    assert_eq!(names, ["L1", "L2"], "oldest first");
+    assert_eq!(page.items[0].size_bytes, 4096);
+    assert!(
+        backup
+            .free_up_candidates(500, None, 500)
+            .unwrap()
+            .items
+            .len()
+            == 1
+    );
+
+    let verdict = backup
+        .verify_for_deletion(vec!["L1".into(), "L2".into()], CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(verdict.offered.len(), 2);
+    assert_eq!((verdict.refused, verdict.requeued), (0, 0));
+
+    backup.phone_deleted(vec!["L1".into()], 7).unwrap();
+    let ids = backup
+        .trash_deleted(vec!["L1".into(), "L2".into()], CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        ids.len(),
+        1,
+        "L2 is still on the phone and is never trashed"
+    );
+    assert!(backup.deleted_on_phone(None, 10).unwrap().items.is_empty());
+    assert_eq!(
+        backup
+            .restore_on_server(ids, CancelToken::new())
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(backup.deleted_on_server(None, 10).unwrap().items.is_empty());
+    assert_eq!(backup.back_up_again(vec!["L2".into()]).unwrap(), 0);
+}
