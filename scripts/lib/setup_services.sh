@@ -112,7 +112,7 @@ wait_for_services() {
 
         for model in "${required_models[@]}"; do
             # Triton returns HTTP 200 with empty body when model is ready
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null | grep -q "200"; then
+            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
                 loaded=$((loaded + 1))
             fi
         done
@@ -133,7 +133,7 @@ wait_for_services() {
         log_warn "Some models may not be loaded yet - continuing anyway"
         log_info "Loaded models:"
         for model in "${required_models[@]}"; do
-            if curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null | grep -q "200"; then
+            if [[ "$(curl -s -o /dev/null -w "%{http_code}" "localhost:${TRITON_HTTP_PORT}/v2/models/${model}/ready" 2> /dev/null || true)" == "200" ]]; then
                 log_success "  $model"
             else
                 log_warn "  $model (not ready)"
@@ -145,7 +145,8 @@ wait_for_services() {
     log_info "Waiting for API service..."
     local api_ready=false
     for i in {1..30}; do
-        if curl -s localhost:${API_PORT}/health 2> /dev/null | grep -qE "ready|healthy"; then
+        health_body="$(curl -s "localhost:${API_PORT}/health" 2> /dev/null || true)"
+        if grep -qE "ready|healthy" <<< "$health_body"; then
             api_ready=true
             break
         fi
@@ -184,7 +185,8 @@ run_smoke_test() {
 
     # Test 1: Health endpoint
     log_info "Testing /health endpoint..."
-    if curl -s localhost:${API_PORT}/health | grep -qE "ready|healthy"; then
+    health_body="$(curl -s "localhost:${API_PORT}/health" || true)"
+    if grep -qE "ready|healthy" <<< "$health_body"; then
         log_success "[1/7] Health check - PASS"
         passed=$((passed + 1))
     else

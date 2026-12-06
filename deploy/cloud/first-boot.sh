@@ -45,10 +45,18 @@ load_conf() {
     OP_INSTALLER_URL="${OP_INSTALLER_URL:-https://raw.githubusercontent.com/${GH_REPO}/${OP_VERSION}/setup-openprocessor.sh}"
 }
 
-have_gpu() { nvidia-smi -L 2> /dev/null | grep -q '^GPU '; }
+have_gpu() {
+    local out
+    out="$(nvidia-smi -L 2> /dev/null)" || true
+    grep -q '^GPU ' <<< "$out"
+}
 
 docker_ready() { docker compose version > /dev/null 2>&1; }
-nvidia_runtime_ready() { docker info 2> /dev/null | grep -qi nvidia; }
+nvidia_runtime_ready() {
+    local out
+    out="$(docker info 2> /dev/null)" || true
+    grep -qi nvidia <<< "$out"
+}
 
 # Docker Engine from Docker's own apt repository (the "Install using the apt repository" steps).
 install_docker() {
