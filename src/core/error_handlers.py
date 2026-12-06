@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.logging import get_logger, get_request_id
+from src.core.request_path import logged_path
 
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
         'triton_unavailable',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         error_type=type(exc).__name__,
         error=str(exc),
     )
@@ -81,7 +82,7 @@ async def engine_unavailable_response(
     logger.warning(
         'engine_unavailable',
         request_id=req_id,
-        path=request.url.path,
+        path=logged_path(request),
         error=str(exc),
         stage_timeout=exc.stage_timeout,
     )
@@ -116,7 +117,7 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
         'triton_deadline_exceeded',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         error=str(exc),
     )
     return JSONResponse(
@@ -137,7 +138,7 @@ async def upstream_unavailable_response(request: Request, exc: UpstreamError) ->
         'upstream_unavailable',
         request_id=req_id,
         method=request.method,
-        path=request.url.path,
+        path=logged_path(request),
         service=exc.service,
         reason=exc.reason,
     )
@@ -174,7 +175,7 @@ async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> 
     ``OP_VIZ_PROJECTION_ENABLED``). The body is the ``detail`` they send plus a stable
     ``error`` code and the ``request_id`` the other core handlers carry."""
     req_id = get_request_id()
-    logger.info('faces_disabled_refused', method=request.method, path=request.url.path)
+    logger.info('faces_disabled_refused', method=request.method, path=logged_path(request))
     return JSONResponse(
         status_code=400,
         content={'detail': str(exc), 'error': 'faces_disabled', 'request_id': req_id},

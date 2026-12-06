@@ -30,6 +30,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
 from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
+from src.core.request_path import logged_path
 from src.core.share_paths import is_share_path
 from src.core.upload_limits import (
     UploadTooLargeError,
@@ -207,7 +208,7 @@ def create_app() -> FastAPI:
                 'slow_request',
                 request_id=req_id,
                 method=request.method,
-                path=request.url.path,
+                path=logged_path(request),
                 duration_ms=round(duration_ms, 2),
             )
 
@@ -230,7 +231,7 @@ def create_app() -> FastAPI:
             'unhandled_exception',
             request_id=req_id,
             method=request.method,
-            path=request.url.path,
+            path=logged_path(request),
             error_type=type(exc).__name__,
             error=str(exc),
             exc_info=True,
