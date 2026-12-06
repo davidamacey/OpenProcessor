@@ -60,6 +60,8 @@ _footprint_show() {
 
 # _footprint_set NAME [installer options]: re-run this install's own installer with --footprint, the one code
 # path that writes the footprint's values, checks the host against its floors and restarts the services.
+# Refused while a train, probe or bake-off job holds cards (the restart would kill it); the check is the one
+# `vlm use` makes, inside the API container, and a stack that is not running holds no claim.
 _footprint_set() {
     local name="${1:-}"
     [[ "$name" =~ ^(auto|tiny|small|standard)$ ]] || {
@@ -67,6 +69,10 @@ _footprint_set() {
         return 2
     }
     shift
+    if _vlm_in_api lock-check; then
+        log_error "a training, probe or bake-off run holds the GPUs (see GET /pause); change the footprint after it finishes"
+        return 1
+    fi
     _run_setup --footprint "$name" "$@"
 }
 
