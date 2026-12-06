@@ -14,6 +14,7 @@ from curation.cross_project_leak._constants import (
 )
 from curation.cross_project_leak._library_actors import PHONE, UNLOCKED
 from curation.cross_project_leak._library_running_rows import rule_body
+from curation.cross_project_leak._library_vehicle_rows import DRAWN_BOX
 
 
 if TYPE_CHECKING:
@@ -507,6 +508,18 @@ def _timeline_document(image_id: str) -> dict[str, Any]:
 
 
 LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
+    # plate text: the world's second photo holds a car with one read plate (b1); the edits name the car
+    # (`vehicle_item`), the drawn plate lies inside it (LIBRARY_PATHS gives these routes that photo)
+    ('PUT', '/library/photos/{image_id}/identity_text/{box_id}'): lambda p: {
+        'params': {'vehicle_item': p['vehicle_item']},
+        'json': {'text': 'TYPED77'},
+    },
+    ('DELETE', '/library/photos/{image_id}/identity_text/{box_id}'): lambda p: {
+        'params': {'vehicle_item': p['vehicle_item']}
+    },
+    ('POST', '/library/photos/{image_id}/identity_text'): lambda _p: {
+        'json': {'bbox_norm': DRAWN_BOX, 'text': 'DRAWN42'}
+    },
     # chapter 12, prints: a contact sheet of two world photos from a selection of three (the third is a
     # candidate for the sheet's slot); the edit renames the document at the revision it holds
     ('POST', '/library/prints'): lambda p: {
@@ -789,6 +802,12 @@ a memory shares its exclusive group with the build, which the sweep also calls, 
 refresh goes first and the sweep cancels its queued job (as the cancel of a queued job does) so the build
 queues too. A new print document queues its layout job the same way: the relayout of the world's document
 (which runs after its edit and its export) would find the layout group held."""
+LIBRARY_PLATES_OFF_LAST: frozenset[tuple[str, str]] = frozenset(
+    {('POST', '/library/identity_text/purge')}
+)
+"""Routes that answer only a library whose plate reading is off (409 ``identity_text_still_on`` otherwise), while
+every other plate route answers only one that is on: they run after all the others, and the sweep turns the
+library's plate reading off just before (``turn_plate_text_off``)."""
 LIBRARY_ACTORS: dict[tuple[str, str], str] = {
     ('PUT', '/library/phone/devices/{device_id}'): PHONE,
     ('DELETE', '/library/phone/devices/{device_id}'): PHONE,
@@ -814,6 +833,12 @@ LIBRARY_PERSON_ROUTES: frozenset[tuple[str, str]] = frozenset({
 """The sharing routes that write an audit row: they are called as the library owner, a person of the database,
 because the audit row is read back through a policy that only a bound person (not the system) passes."""
 LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
+    ('GET', '/library/photos/{image_id}/identity_text'): {'image_id': 'member_image_id'},
+    ('PUT', '/library/photos/{image_id}/identity_text/{box_id}'): {'image_id': 'member_image_id'},
+    ('DELETE', '/library/photos/{image_id}/identity_text/{box_id}'): {
+        'image_id': 'member_image_id'
+    },
+    ('POST', '/library/photos/{image_id}/identity_text'): {'image_id': 'member_image_id'},
     ('POST', '/library/photos/{image_id}/lookup'): {'image_id': 'member_image_id'},
     ('GET', '/library/photos/{image_id}/lookup/{job_id}'): {'image_id': 'member_image_id'},
     ('POST', '/library/photos/{image_id}/faces'): {'image_id': 'member_image_id'},
