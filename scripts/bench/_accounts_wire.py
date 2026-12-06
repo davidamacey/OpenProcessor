@@ -66,6 +66,9 @@ PUBLIC_OPS: Final = frozenset(
         ('POST', f'{API}/s/open'),
         ('POST', f'{API}/s/{{link_id}}/password'),
         ('POST', f'{AUTH}/device/token'),
+        ('GET', f'{API}/about'),
+        ('GET', f'{API}/about/license'),
+        ('GET', f'{API}/about/notices'),
     }
 )
 LINK_PREFIX: Final = f'{API}/s/'
