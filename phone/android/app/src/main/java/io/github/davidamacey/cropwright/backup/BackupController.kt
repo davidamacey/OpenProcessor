@@ -184,6 +184,9 @@ class BackupController(
     }
 
     private suspend fun upload() {
+      // WorkManager runs the upload in this process: a row the core still holds as in flight belongs to a run that
+      // was killed, so none is live. The core queues them again without counting a failure.
+      withContext(io) { core.resetStaleUploads(emptyList()) }
       while (uploadsAllowed()) {
         currentCoroutineContext().ensureActive()
         val due = withContext(io) { core.dueUploads(clock(), UPLOAD_BATCH.toUInt()) }

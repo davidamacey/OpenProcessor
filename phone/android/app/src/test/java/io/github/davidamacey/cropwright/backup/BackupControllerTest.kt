@@ -13,6 +13,7 @@ import io.github.davidamacey.cropwright.core.ListSummary
 import io.github.davidamacey.cropwright.core.LocalResource
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ResourceKind
+import io.github.davidamacey.cropwright.core.UploadKey
 import io.github.davidamacey.cropwright.core.UploadPlan
 import io.github.davidamacey.cropwright.core.UploadResult
 import io.github.davidamacey.cropwright.core.UploadRole
@@ -54,6 +55,7 @@ class PlannerCore {
   val toRead = mutableListOf<LocalResource>()
   private val due = mutableListOf<UploadPlan>()
   private val backedOff = mutableSetOf<String>()
+  private val inFlight = mutableSetOf<String>()
   val read = mutableMapOf<String, ByteArray>()
   val sent = mutableMapOf<String, ByteArray>()
   val exportFailures = mutableListOf<Pair<String, String>>()
@@ -63,6 +65,10 @@ class PlannerCore {
   val reports = mutableListOf<DeviceInfo>()
   var checks = 0
   var uploadFails: PhoneException? = null
+  val resets = mutableListOf<List<UploadKey>>()
+
+  /** The next upload starts (the core marks it in flight) and never ends: the process is killed there. */
+  var killedMidUpload = false
 
   init {
     every { core.list(any()) } answers
@@ -94,23 +100,40 @@ class PlannerCore {
         checks++
         CheckSummary(0UL, 0UL, 0UL)
       }
-    every { core.dueUploads(any(), any()) } answers { due.take(secondArg<UInt>().toInt()) }
+    every { core.dueUploads(any(), any()) } answers
+      { due.filter { it.localRef !in inFlight }.take(secondArg<UInt>().toInt()) }
+    // A row the core holds as in flight is not due again until something puts it back in the queue.
+    every { core.resetStaleUploads(any()) } answers
+      {
+        val live = firstArg<List<UploadKey>>().map { it.localRef }.toSet()
+        resets += firstArg<List<UploadKey>>()
+        val stale = inFlight.filter { it !in live }
+        inFlight.removeAll(stale.toSet())
+        stale.size.toULong()
+      }
     every { core.uploadFailed(any(), any(), any(), any()) } answers
       {
         uploadFailures += firstArg<String>()
         due.removeAll { it.localRef == firstArg<String>() }
         1_700_000_100L
       }
-    coEvery { core.tusUpload(any(), any(), any(), any(), any()) } answers
+    coEvery { core.tusUpload(any(), any(), any(), any(), any()) } coAnswers
       {
         val ref = firstArg<String>()
+        inFlight += ref
+        if (killedMidUpload) {
+          killedMidUpload = false
+          kotlinx.coroutines.awaitCancellation()
+        }
         // A refused upload is recorded by the core itself, which backs the resource off: it is no longer due.
         uploadFails?.let {
           due.removeAll { plan -> plan.localRef == ref }
+          inFlight -= ref
           throw it
         }
         sent[ref] = File(thirdArg<String>()).readBytes()
         due.removeAll { it.localRef == ref }
+        inFlight -= ref
         UploadResult("id-$ref", "ingested")
       }
     every { core.reconcilePresent(any(), any()) } answers
@@ -441,6 +464,25 @@ class BackupControllerTest {
       assertEquals(1, report.failed)
       assertEquals("The library is full.", report.lastError)
       assertFalse(report.offline)
+    }
+
+  @Test
+  fun anUploadLeftInFlightByAKilledRunIsQueuedAgainAndSentByTheNextRun() =
+    runTest {
+      addPhotos(1)
+      planner.killedMidUpload = true
+      val killed = launch { runCatching { controller(this@runTest).run() } }
+      advanceUntilIdle()
+      killed.cancel()
+      advanceUntilIdle()
+      assertEquals(emptyMap<String, ByteArray>(), planner.sent)
+
+      val report = controller(this).run()
+
+      assertEquals(1, report.uploaded)
+      assertEquals("bytes of 1", String(planner.sent.getValue(ref(1))))
+      // Nothing can be in flight from an earlier process: the live list is empty.
+      assertTrue(planner.resets.all { it.isEmpty() })
     }
 
   @Test
