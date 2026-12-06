@@ -338,6 +338,49 @@ Proposed bars for `vchordrq` to become the default:
 4. The fork has shipped at least one more release without an index format break, and Immich ships
    it in a release.
 
+### 10.6 The 1M row, measured 6 December 2026
+
+**Setup.** Commit `be3aefb5d` (w34b product image `op-local/openprocessor-postgres:w34b-dcc720208`, PostgreSQL 18 +
+pgsty/vchord 1.5.0, pgvector 0.8.7), a throwaway server on loopback (`shared_buffers` 8 GB,
+`maintenance_work_mem` 8 GB, 8 parallel maintenance workers). 957,196 real 1024-d PE vectors from public
+COCO train2017 (838,910 crops and 118,286 frames), the last 300 rows held out as image queries; single client,
+warm. One run in an exclusive CPU window (03:15-03:30, host load under 15); a run on the shared host just before
+gave the same picture (recall within 0.006, p95 within 2 ms). Raw output:
+`artifacts_local/bench/vchord_1m_w34b/` (and `shared_host_0258/`).
+
+| Arm | Filter share | Probes % | Recall@10 | p50 ms | p95 ms |
+|---|---|---|---|---|---|
+| HNSW | 0 | | 0.986 | 4.0 | 5.9 |
+| HNSW | 0.0026 | | 1.000 | 17.1 | 20.6 |
+| HNSW | 0.03 | | 0.982 | 6.5 | 11.8 |
+| vchordrq | 0 | 3 / 6.25 / 12.5 / 25 | 0.992 / 0.996 / 0.998 / 0.998 | 3.2 / 5.2 / 8.6 / 18.8 | 5.3 / 6.5 / 10.1 / 23.2 |
+| vchordrq | 0.0026 | 3 / 6.25 / 12.5 / 25 | 1.000 at each | 16.7 to 17.1 | 18.8 / 19.0 / 21.3 / 20.8 |
+| vchordrq | 0.03 | 3 / 6.25 / 12.5 / 25 | 0.975 / 0.992 / 0.996 / 0.998 | 3.8 / 6.2 / 10.7 / 18.5 | 5.0 / 7.9 / 13.3 / 21.9 |
+
+Build: HNSW 263 s and 2.613 GB; vchordrq 24 s and 0.202 GB (bars "3x faster" and "half the size" met).
+
+**Findings.**
+
+- No single probe share meets both per-filter bars (recall within 0.005 of HNSW, p95 no worse): 3 % misses recall
+  at the 3 % filter (0.975 against 0.977), 6.25 % misses p95 unfiltered by 0.6 ms (6.5 against 5.9).
+- The shipped default, 12.5 %, has the best recall but is the slowest choice for image queries (p95 10.1 ms
+  unfiltered, 1.7x HNSW). 6.25 % keeps recall@10 at 0.992 or better at every filter with p95 under 8 ms.
+- These are image-to-image queries only. Section 3 measured text queries at 0.978 recall even at 25 % of the
+  lists, which is why the default stays at 12.5 % until a text-query row is measured; the likely outcome is
+  a probe share per query kind (image lower, text higher).
+- The 0.26 % filter keeps about 2,500 rows, which the product reads exactly (`EXACT_MAX_ROWS`), not through the
+  index.
+
+**Reproduce.** On an idle host, from the repo root: start the product image as a throwaway server with
+`docker run -d --rm --name opbench-vchord -p 127.0.0.1:56432:5432 -e POSTGRES_USER=op_super
+-e POSTGRES_PASSWORD=PW -e POSTGRES_DB=bench --shm-size=8g IMAGE -c shared_preload_libraries=vchord
+-c shared_buffers=8GB -c maintenance_work_mem=8GB -c max_parallel_maintenance_workers=8
+-c max_worker_processes=16`, then run `.venv/bin/python scripts/bench/vectordb/vchord_product.py
+--dsn postgresql://op_super:PW@127.0.0.1:56432/bench --vectors pe=VECTORS.f32.npy
+--out-dir artifacts_local/bench/vchord_1m_TAG`, and `docker rm -f opbench-vchord` afterwards (the
+anonymous data volume goes with it). `VECTORS.f32.npy` is one N x 1024 float32 array: the COCO PE vectors that
+`scripts/bench/vectordb/export_embeddings.py` writes.
+
 ## 11. Recommendation
 
 Do not switch the default yet; make `vchordrq` (fork 1.5.0 or later, on our own image built from the
