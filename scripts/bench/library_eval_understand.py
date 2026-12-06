@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime as dt
 import json
 import secrets
 import statistics
@@ -147,6 +148,9 @@ ASK_TIMEOUT_SECONDS = 120.0
 HTTP_NOT_FOUND = 404
 NOT_BUILT_QUESTIONS = 'not built: L-Q2 (POST /library/search/ask answers 404)'
 ASK_POLL_SECONDS = 0.5
+SETTINGS_SETTLE_SECONDS = 2.0
+"""Another process shows a change of the library settings within about a second (``settings.read_values``: the
+revision counter is read at most once a second), so a question asked at once after the change may meet the old value."""
 LOOKUP_TIMING_RUNS = 20
 LOOKUP_P95_MAX_SECONDS = 10.0
 PRIVACY_QUESTIONS = 30
@@ -405,6 +409,7 @@ def set_questions(api: Any, value: str) -> None:
     current = api.get(SETTINGS)
     if current['questions'] != value:
         api.patch(SETTINGS, {'questions': value, 'expected_revision': current['revision']})
+        time.sleep(SETTINGS_SETTLE_SECONDS)
 
 
 def await_answer(api: Api, path: str, timeout: float = ASK_TIMEOUT_SECONDS) -> dict[str, Any]:
@@ -614,6 +619,16 @@ def ungrounded(answer: Mapping[str, Any], question: str, favourite_words: Sequen
     return bad
 
 
+def question_truth_at_the_stack_day(ctx: Ctx, expected: Path) -> dict[str, dict[str, Any]]:
+    """RQ2's expected parses with each date span read at the day the stack serves, as the sentences are (``pin_day``):
+    a "last month" in a question names another span on another day."""
+    texts = {q['id']: q['text'] for q in ctx.sets.questions}
+    rows = [{**r, 'text': texts[r['id']]} for r in data.read_jsonl(expected) if r['id'] in texts]
+    day = dt.date.fromisoformat(ctx.day['stack_day'])
+    rebased, _ = day_pin.rebase_rows(rows, ctx.vocab, day)
+    return {r['id']: r for r in rebased}
+
+
 def row_questions(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     if ctx.questions_expected is None or not ctx.questions_expected.is_file():
         return [
@@ -623,7 +638,7 @@ def row_questions(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
                 "truth missing: RQ2's questions_expected_heldout.jsonl (--questions-expected)",
             )
         ]
-    truth = {r['id']: r for r in data.read_jsonl(ctx.questions_expected)}
+    truth = question_truth_at_the_stack_day(ctx, ctx.questions_expected)
     favourite = ['favourite', 'starred', 'loved']
     right = refused = failed = bad = 0
     seconds: list[float] = []

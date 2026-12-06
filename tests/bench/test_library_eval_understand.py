@@ -1251,6 +1251,30 @@ def test_pinning_the_day_leaves_questions_without_expected_chips_alone() -> None
     assert ctx.day['stack_day'] == '2026-12-03'
 
 
+def test_the_question_truth_reads_its_date_spans_at_the_day_the_stack_serves(
+    tmp_path: Path,
+) -> None:
+    sets = real_sets()
+    truth = tmp_path / 'questions_expected.jsonl'
+    truth.write_text(
+        json.dumps(
+            {
+                'id': 'QH006',
+                'chips': [
+                    {'kind': 'keyword', 'value': 'pizza'},
+                    {'kind': 'date', 'value': '2026-06-01..2026-06-30'},
+                ],
+            }
+        )
+        + '\n'
+    )
+    ctx = lu.Ctx(FakeApi({}), 'p', None, sets, {}, questions_expected=truth)  # type: ignore[arg-type]
+    ctx.day = {'stack_day': '2026-12-06'}
+    chips = lu.question_truth_at_the_stack_day(ctx, truth)['QH006']['chips']
+    assert {'kind': 'date', 'value': '2026-11-01..2026-11-30'} in chips
+    assert {'kind': 'keyword', 'value': 'pizza'} in chips
+
+
 # ------------------------------------------------------------------ what the library cannot serve
 
 
