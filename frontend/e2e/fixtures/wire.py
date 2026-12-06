@@ -542,6 +542,54 @@ def identity_text_words(**over: Any) -> dict[str, Any]:
                 ),
                 'none': word('None', 'No text could be read.'),
             },
+            'states': {
+                'pending': word(
+                    'The plates in this photo are not read yet',
+                    'They are read in the background. Check back in a little while.',
+                ),
+                'none_found': word(
+                    'No plate found in this photo',
+                    'If a plate is there, draw a box round it to add it.',
+                ),
+            },
+            'unavailable': {
+                'model_not_built': word(
+                    'The plate detector is not installed on this server',
+                    'Ask whoever runs this server to install it.',
+                ),
+                'ceiling_off': word(
+                    'Plate reading is turned off for the whole server',
+                    'Only whoever runs the server can turn it back on.',
+                ),
+            },
+            'controls': {
+                'switch': word(
+                    'Plate text',
+                    'The plates of vehicles in your photos are read and kept as text.',
+                ),
+                'corrected': word('Corrected by you', 'A later reading never replaces it.'),
+                'use_reading': word('Use this reading', "Take this reader's text for the plate."),
+                'not_a_plate': word(
+                    'Not a plate',
+                    'The reading is removed, and no later pass reads this box again.',
+                ),
+                'add_plate': word(
+                    'Add a plate',
+                    'Draw a box round a plate that was not found, then type what it says.',
+                ),
+                'to_check': word(
+                    'To check', 'Photos where the two readers read a plate differently.'
+                ),
+                'turn_off': word(
+                    'Turn off and remove',
+                    'Plates are no longer read, and the plate text already stored for your '
+                    'photos is removed. Your photos stay.',
+                ),
+                'remove_all': word(
+                    'Remove all plate text',
+                    'Removes every plate reading stored for your photos. Your photos stay.',
+                ),
+            },
             'off_sentence': 'Text on objects is not stored',
             'no_photos_sentence': 'No photo has this text.',
             **over,

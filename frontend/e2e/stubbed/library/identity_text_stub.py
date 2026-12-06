@@ -15,13 +15,17 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from calendar_stub import things_status
+from encoder_stub import serve_encoder
 from fixtures.wire import identity_text_words, library_model
+from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX, tile
 from viewer_stub import Viewer, serve_viewer
 
 
 OFF_SENTENCE = 'Plate reading is off for this library.'
 UNAVAILABLE = 'The plate detector is not installed on this server.'
+UNAVAILABLE_SENTENCE = 'The plate detector is not installed on this server'
 WORD_AGREE = 'Both readers agree'
 WORD_DISAGREE = 'The readers disagree: check it'
 WORD_SINGLE = 'Read by PP-OCR alone'
@@ -90,6 +94,9 @@ class Plates:
     corrections: list[tuple[str, str, str]] = field(default_factory=list)
     rejections: list[tuple[str, str]] = field(default_factory=list)
     policy_writes: list[dict[str, Any]] = field(default_factory=list)
+    draws: list[tuple[str, list[float], str]] = field(default_factory=list)
+    purges: list[str] = field(default_factory=list)
+    estimate_photos: int = 1204
     vehicle_queries: list[dict[str, list[str]]] = field(default_factory=list)
 
     def refresh(self, image_id: str) -> None:
@@ -171,6 +178,45 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
     stub.on('PUT', r'/library/photos/([^/]+)/identity_text/([^/?]+)', correct)
     stub.on('DELETE', r'/library/photos/([^/]+)/identity_text/([^/?]+)', reject)
 
+    def draw(request: Any, m: Any) -> Any:
+        image_id = m.group(1)
+        body = request.post_data_json
+        if body['text'].startswith('NOCAR'):
+            return _refusal(
+                422, 'box_outside_vehicle', 'The plate does not lie inside a vehicle of the photo.'
+            )
+        p.draws.append((image_id, body['bbox_norm'], body['text']))
+        rows = p.readings.setdefault(image_id, [])
+        rows.append(
+            reading(
+                f'd{len(rows) + 1}',
+                body['text'],
+                agreement='single',
+                source='person',
+                box=body['bbox_norm'],
+            )
+        )
+        p.refresh(image_id)
+        return answer(image_id)
+
+    stub.on('POST', r'/library/photos/([^/]+)/identity_text$', draw)
+
+    def estimate(_r: Any, _m: Any) -> Any:
+        return library_model(
+            'IdentityTextEstimate',
+            photos=p.estimate_photos,
+            sentence=f'{p.estimate_photos:,} photos hold a vehicle large enough to read a plate.',
+        )
+
+    def purge(request: Any, _m: Any) -> Any:
+        if p.mode != 'off':
+            return _refusal(409, 'identity_text_still_on', 'Turn plate text off first.')
+        p.purges.append(request.headers.get('idempotency-key', ''))
+        return library_model('IdentityTextPurge', job_id='job-1')
+
+    stub.on('GET', r'/library/identity_text/estimate$', estimate)
+    stub.on('POST', r'/library/identity_text/purge$', purge)
+
     def policy_read(_r: Any, _m: Any) -> Any:
         return p.policy()
 
@@ -213,6 +259,10 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
         )
 
     stub.on('GET', r'/library/settings$', settings)
+    # What the settings page reads beside the plate switch.
+    serve_holiday_places(stub)
+    serve_encoder(stub)
+    stub.on('GET', r'/library/meanings/status$', lambda *_: things_status())
 
     def listing(request: Any, _m: Any) -> Any:
         q = _query(request)

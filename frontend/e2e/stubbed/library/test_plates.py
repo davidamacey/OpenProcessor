@@ -13,6 +13,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from identity_text_stub import (
     OFF_SENTENCE,
     UNAVAILABLE,
+    UNAVAILABLE_SENTENCE,
     WORD_AGREE,
     WORD_DISAGREE,
     Plates,
@@ -27,6 +28,16 @@ from viewer_stub import Viewer
 DESKTOP = {'width': 1440, 'height': 900}
 NARROW = {'width': 430, 'height': 900}
 DISAGREE = {'line_reader': 'AB-123-CD', 'ocr': 'A8-123-CD'}
+
+
+def _until(page, done, what):
+    """Waits (bounded) for the stub to have recorded what `done()` looks for: a checked box or a chip
+    shows before the request that carries it has been answered."""
+    for _ in range(100):
+        if done():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f'the stub never recorded {what}')
 
 
 def _photo(stub, **over):
@@ -103,7 +114,7 @@ def test_not_a_plate_asks_first_and_then_removes_the_reading(stub, page, app_url
     _open_photo(page, app_url, image_id)
     page.get_by_test_id('plate-not-a-plate').first.click()
     assert p.rejections == []
-    page.get_by_role('dialog').get_by_role('button', name='Not a plate').click()
+    page.get_by_role('dialog', name='Not a plate').get_by_role('button', name='Not a plate').click()
     expect(page.get_by_test_id('plate-reading')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
     assert p.rejections == [(image_id, 'b1')]
 
@@ -159,6 +170,7 @@ def test_the_plate_switch_is_on_by_default_and_turning_it_off_asks_first(stub, p
     assert p.policy_writes[-1]['mode'] == 'off'
     switch.click()
     expect(switch).to_be_checked(timeout=ACTION_TIMEOUT_MS)
+    _until(page, lambda: len(p.policy_writes) == 2, 'the second policy write')
     assert p.policy_writes[-1]['mode'] == 'raw'
 
 
@@ -168,7 +180,7 @@ def test_the_switch_is_disabled_with_a_reason_when_the_detector_is_not_installed
     _photo(stub, mode='off', available=False, reason='model_not_built')
     _settings(page, app_url)
     expect(page.get_by_test_id('setting-plate-text')).to_be_disabled()
-    expect(page.get_by_text('model not built', exact=False)).to_be_visible()
+    expect(page.get_by_text(UNAVAILABLE_SENTENCE, exact=False)).to_be_visible()
 
 
 def test_a_refused_turn_on_shows_the_servers_sentence(stub, page, app_url):
@@ -178,6 +190,79 @@ def test_a_refused_turn_on_shows_the_servers_sentence(stub, page, app_url):
     p.available = False
     page.get_by_test_id('setting-plate-text').click()
     expect(page.get_by_test_id('plate-setting-error')).to_have_text(UNAVAILABLE)
+
+
+def test_a_plate_the_detector_missed_is_drawn_and_typed_without_naming_a_vehicle(
+    stub, page, app_url
+):
+    p, _ = _photo(stub)
+    other = photo_id(p.viewer.lib.months[0].key, 4)
+    p.readings[other] = []
+    p.refresh(other)
+    _open_photo(page, app_url, other)
+    page.get_by_test_id('plate-add').click()
+    expect(page.get_by_test_id('draw-face')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('draw-confirm').click()
+    page.get_by_test_id('draw-plate-text').fill('NOCAR 1')
+    page.get_by_test_id('draw-plate-save').click()
+    expect(page.get_by_test_id('draw-plate-error')).to_contain_text('does not lie inside a vehicle')
+    page.get_by_test_id('draw-plate-text').fill('ZZ 99')
+    page.get_by_test_id('draw-plate-save').click()
+    expect(page.get_by_test_id('plate-text')).to_have_text(['ZZ 99'], timeout=ACTION_TIMEOUT_MS)
+    assert [(i, t) for i, _, t in p.draws] == [(other, 'ZZ 99')]
+    assert p.draws[0][1] == [0.4, 0.4, 0.6, 0.6]
+    stub.assert_fail_closed()
+
+
+# --- Settings: the estimate and removing all plate text ------------------------------------
+
+
+def test_the_turn_on_estimate_is_the_servers_sentence_while_reading_is_off(stub, page, app_url):
+    _photo(stub, mode='off')
+    _settings(page, app_url)
+    expect(page.get_by_test_id('plate-estimate')).to_have_text(
+        '1,204 photos hold a vehicle large enough to read a plate.', timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_remove_all_plate_text_asks_first_and_starts_the_removal_while_reading_is_off(
+    stub, page, app_url
+):
+    p, _ = _photo(stub, mode='off')
+    _settings(page, app_url)
+    page.get_by_test_id('plate-remove-open').click()
+    assert p.purges == []
+    page.get_by_role('dialog').get_by_role('button', name='Remove all plate text').click()
+    expect(page.get_by_role('dialog')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    assert len(p.purges) == 1 and len(p.purges[0]) >= 8
+
+
+def test_there_is_no_remove_button_while_reading_is_on(stub, page, app_url):
+    _photo(stub)
+    _settings(page, app_url)
+    expect(page.get_by_test_id('plate-remove-open')).to_have_count(0)
+
+
+# --- Plates to check -------------------------------------------------------------------------
+
+
+def test_vehicles_lists_the_plates_to_check_as_a_chip_and_a_list_asked_of_the_server(
+    stub, page, app_url
+):
+    p, _ = _photo(stub)
+    _vehicles(page, app_url)
+    page.get_by_test_id('vehicles-to-check').click()
+    chip = page.get_by_test_id('filter-chip')
+    expect(chip).to_have_text(re.compile(r'Plate text: To check'), timeout=ACTION_TIMEOUT_MS)
+    _until(
+        page,
+        lambda: any(
+            r.get('identity_text_to_check') == ['true'] for r in p.viewer.lib.photo_requests
+        ),
+        'a photo list asked for the plates to check',
+    )
+    chip.get_by_test_id('filter-chip-remove').click()
+    expect(chip).to_have_count(0)
 
 
 # --- Search ------------------------------------------------------------------------------
@@ -247,11 +332,12 @@ def test_the_sort_by_last_seen_and_the_plate_search_ask_the_server(stub, page, a
 
 
 def test_more_vehicles_come_by_the_served_cursor(stub, page, app_url):
-    serve_plates(stub, Plates(page_size=2))
+    p = serve_plates(stub, Plates(page_size=2))
     _vehicles(page, app_url)
-    expect(page.get_by_test_id('vehicle-card')).to_have_count(2)
-    page.get_by_test_id('vehicles-more').scroll_into_view_if_needed()
+    # The footer asks for the next page by itself once it is in view, so the second page may be
+    # in already; what counts is that it was asked by the served cursor.
     expect(page.get_by_test_id('vehicle-card')).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    assert [q.get('cursor') for q in p.vehicle_queries][:2] == [None, ['2']]
 
 
 def test_off_says_so_in_the_servers_sentence(stub, page, app_url):
