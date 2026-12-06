@@ -12,13 +12,13 @@
 #              `openprocessor models install` and `export` run in it.
 #   segmenter  the promptable segmentation service (SAM 3): the ML layer plus SAM 3 and its extras
 #
-#   base ------------------------------> runtime-base --+--> api (+ ffmpeg-fetch and restic-fetch binaries, + op-print)
+#   base ------------------------------> runtime-base --+--> api (+ ffmpeg-base and restic-fetch binaries, + op-print)
 #   builder (runtime set, freeze)                        \--> ml-base (+ /delta/ml, one layer)
 #     \-> builder-ml (requirements-ml.txt) -> /delta/ml
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
 #            \-> builder-segmenter -> /delta/segmenter          \--> segmenter (+ builder-segmenter delta)
-#     \-> ffmpeg-fetch, restic-fetch (pinned release binaries, never an image)
+#     \-> restic-fetch (pinned release binary, never an image); ffmpeg-base (the pinned FROM-scratch ffmpeg image)
 #   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
 #
 # Each extra set installs under its parent's pip freeze (`-c`: a constraint fixes a version and
@@ -37,6 +37,11 @@
 #   - ./pytorch_models:/app/pytorch_models
 #   - ./VERSION:/app/VERSION:ro
 # =============================================================================
+
+# The ffmpeg image the ffmpeg-base stage reads (see that stage). It is built locally from a pinned
+# source by scripts/release/build_ffmpeg_base.sh (`make ffmpeg-base`; build_and_publish.sh runs it
+# when the image is missing); --build-arg FFMPEG_BASE_IMAGE=<ref> names another.
+ARG FFMPEG_BASE_IMAGE=op-local/ffmpeg-base:8.1.3-2-nofdk
 
 # -----------------------------------------------------------------------------
 # base: the Debian runtime shared by every target
@@ -414,25 +419,20 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
-# ffmpeg-fetch: the pinned jellyfin-ffmpeg build and its licence text (never reaches an image)
+# ffmpeg-base: the pinned jellyfin-ffmpeg build and its licence text (never reaches an image by itself)
 # -----------------------------------------------------------------------------
 # jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build (static, NVENC and NVDEC through the
-# driver's own libraries): https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2
-# Its source and build recipe: https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 (builder/).
-# ADD --checksum fails the build when a byte differs
-# (https://docs.docker.com/reference/dockerfile/#add---checksum). The tarball holds only
-# `ffmpeg` and `ffprobe` and no licence file, so the GPL-3.0 text comes from the same tag.
-# Only `ffmpeg` is kept: nothing calls ffprobe (stream facts come from ExifTool).
-FROM builder AS ffmpeg-fetch
-
-ADD --checksum=sha256:1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6 \
-    https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz \
-    /tmp/ffmpeg.tar.xz
-ADD --checksum=sha256:8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 \
-    https://raw.githubusercontent.com/jellyfin/jellyfin-ffmpeg/v8.1.3-2/COPYING.GPLv3 \
-    /out/COPYING.GPLv3
-RUN python -I -c "import tarfile; tarfile.open('/tmp/ffmpeg.tar.xz').extract('ffmpeg', '/out', filter='data')" \
-    && test -x /out/ffmpeg
+# driver's own libraries), rebuilt from its own builder (https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2,
+# builder/) by scripts/release/build_ffmpeg_base.sh, which checks the pinned commit and removes
+# builder/scripts.d/50-fdk-aac-stripped.sh: the release build links no libfdk-aac,
+# whose licence "is incompatible with the GPL" (https://ffmpeg.org/general.html). The native `aac`
+# encoder replaces it. The result is a FROM-scratch image holding `/ffmpeg` and `/COPYING.GPLv3`
+# (labels `io.openprocessor.ffmpeg.*` name the builder commit). Only `ffmpeg` is kept: nothing calls
+# ffprobe (stream facts come from ExifTool). The reference is the build argument FFMPEG_BASE_IMAGE
+# (declared before the first FROM, the only place a FROM may read it:
+# https://docs.docker.com/reference/dockerfile/#understand-how-arg-and-from-interact).
+# `tests/docker/test_render_image_licence.py` fails when a built image links fdk-aac.
+FROM ${FFMPEG_BASE_IMAGE} AS ffmpeg-base
 
 # -----------------------------------------------------------------------------
 # restic-fetch: the pinned restic release binary (never reaches an image by itself)
@@ -695,7 +695,7 @@ RUN test -n "${BEAT_THIS_CHECKPOINT_SHA256}" \
 # -----------------------------------------------------------------------------
 # Renders a memory's slideshow to an MP4 (an FFmpeg filtergraph over files the engine cut) and analyses
 # the beats of a music track (Beat This!, on the CPU). It builds on ml-base for torch, so it shares those
-# layers with the ml and export images, and takes the one jellyfin-ffmpeg of the ffmpeg-fetch stage (the
+# layers with the ml and export images, and takes the one jellyfin-ffmpeg of the ffmpeg-base stage (the
 # api image carries it too), a separate program run as a child process and never linked (GPL-3.0
 # section 6: the licence text is shipped at /usr/share/doc/media/ and the source is the tag named in
 # the labels). The build is GPL and never
@@ -704,8 +704,8 @@ RUN test -n "${BEAT_THIS_CHECKPOINT_SHA256}" \
 FROM ml-base AS render
 
 COPY --from=builder-render --chown=appuser:appuser /delta/render/ /home/appuser/.local/
-COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
-COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
+COPY --from=ffmpeg-base /ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-base /COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --from=weights --chown=appuser:appuser /out/final0.ckpt /opt/beat_this/final0.ckpt
 COPY --chown=appuser:appuser src/ ./src/
 # src/domain/accepted_formats.py reads this table at import.
@@ -774,8 +774,8 @@ COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/b
 # ffmpeg (GPL-3.0) is a separate program in this image, run as a child process by the media workers and
 # never linked: the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
 # /usr/share/doc/media/ and the source is the tag named in the labels.
-COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
-COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
+COPY --from=ffmpeg-base /ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-base /COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
 # The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user
 # runs them and cannot replace them (tests/compose/test_image_policy.py).

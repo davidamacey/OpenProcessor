@@ -320,6 +320,15 @@ build_image() {
     # org.opencontainers.image.version/created beside the revision).
     [[ "$dockerfile" == Dockerfile ]] && build_args+=(--build-arg "OP_BUILD_VERSION=${VERSION}" --build-arg "OP_BUILD_DATE=${BUILD_DATE}")
     build_args+=(--build-arg "OS_PACKAGES_REFRESH=${OS_REFRESH}")
+    # The root Dockerfile's ffmpeg image (built without libfdk-aac): FFMPEG_BASE_IMAGE names a published one;
+    # otherwise the local image of build_ffmpeg_base.sh, which builds it first when it is missing.
+    if [[ "$dockerfile" == Dockerfile ]]; then
+        if [[ -n "${FFMPEG_BASE_IMAGE:-}" ]]; then
+            build_args+=(--build-arg "FFMPEG_BASE_IMAGE=${FFMPEG_BASE_IMAGE}")
+        else
+            bash "$SCRIPT_DIR/build_ffmpeg_base.sh" >&2 || return 1
+        fi
+    fi
 
     local -a target_args=()
     [[ -n "$target" ]] && target_args=(--target "$target")

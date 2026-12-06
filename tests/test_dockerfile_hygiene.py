@@ -63,6 +63,9 @@ def _stages(rel: str) -> list[list[tuple[str, str]]]:
     return stages
 
 
+_LOCAL_FFMPEG_BASE = 'op-local/ffmpeg-base:'
+
+
 @pytest.mark.parametrize('rel', _dockerfiles())
 def test_every_base_image_is_pinned_by_digest(rel: str) -> None:
     stage_names = set()
@@ -80,6 +83,10 @@ def test_every_base_image_is_pinned_by_digest(rel: str) -> None:
                 r'^ARG (\w+)=(\S+)$', (REPO_ROOT / rel).read_text(), re.M
             ):
                 expanded = expanded.replace('${' + name + '}', default)
+            # The one exception is the ffmpeg image this repository builds itself from a source
+            # pinned by commit (scripts/release/build_ffmpeg_base.sh): it has no registry digest.
+            if expanded.startswith(_LOCAL_FFMPEG_BASE):
+                continue
             assert _PINNED_RE.search(expanded), f'{rel}: FROM {ref} is not pinned by digest'
         if len(words) == 3 and words[1].upper() == 'AS':
             stage_names.add(words[2])
@@ -146,7 +153,7 @@ _STAGE_PARENTS = {
     'export': 'ml-base',
     'engine-builder': 'runtime-base',
     'ml': 'ml-base',
-    'ffmpeg-fetch': 'builder',
+    'ffmpeg-base': '${FFMPEG_BASE_IMAGE}',
     'restic-fetch': 'builder',
     'builder-segmenter': 'builder-ml',
     'segmenter': 'ml-base',
@@ -215,7 +222,7 @@ def test_render_target_copies_the_one_ffmpeg_of_the_api_target_and_the_checked_c
         for k, r in _named_stages()['render']
         if k == 'COPY' and '--from=' in r
     }
-    assert ('--from=ffmpeg-fetch', '/out/ffmpeg', '/opt/ffmpeg/ffmpeg') in copies
+    assert ('--from=ffmpeg-base', '/ffmpeg', '/opt/ffmpeg/ffmpeg') in copies
     assert ('--from=weights', '/out/final0.ckpt', '/opt/beat_this/final0.ckpt') in copies
 
 
@@ -930,20 +937,22 @@ def test_every_image_carries_the_src_files_its_entry_points_import(target: str) 
 
 def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache_folder() -> None:
     """GPL-3.0 ffmpeg is a separate program in the api image (a child process, never linked): the
-    binary comes from the checksum-pinned fetch stage, ffprobe is not shipped, the licence text is,
-    the labels name both licences, and no `media` target is left to build."""
+    binary comes from the pinned fdk-aac-free ffmpeg-base image (a build argument, declared before the
+    first FROM), ffprobe is not shipped, the licence text is, the labels name both licences, and no
+    `media` target is left to build."""
     stages = _named_stages()
     assert 'media' not in stages
-    assert stages['ffmpeg-fetch'][0][1].split()[:3] == ['builder', 'AS', 'ffmpeg-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 3
-    copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-fetch' in r]
-    assert any(r.endswith('/out/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
+    first_from = text.index('\nFROM ')
+    assert re.search(r'^ARG FFMPEG_BASE_IMAGE=\S+$', text[:first_from], re.M)
+    assert stages['ffmpeg-base'] == [('FROM', '${FFMPEG_BASE_IMAGE} AS ffmpeg-base')]
+    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 1, (
+        'only restic is still fetched by hash; ffmpeg comes from the ffmpeg-base image'
+    )
+    copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-base' in r]
+    assert any(r.endswith('/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
     assert 'ffprobe' not in ' '.join(r for _, r in stages['api'])
-    assert not [
-        1 for k, r in stages['ffmpeg-fetch'] if k == 'RUN' and 'ffprobe' in r.split('&&')[-1]
-    ]
     api_text = text.split('AS api', 1)[1]
     assert 'org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later"' in api_text
     assert 'jellyfin-ffmpeg 8.1.3-2' in api_text

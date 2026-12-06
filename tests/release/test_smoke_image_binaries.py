@@ -67,6 +67,16 @@ def test_triton_libs_runs_ldd_on_the_three_binaries_and_passes_when_all_resolve(
     assert 'ldd' in call
 
 
+def test_triton_libs_resolves_the_backend_against_the_server_library_folder(
+    tmp_path: Path,
+) -> None:
+    """The TensorRT backend names libtritonserver.so, which the server process has loaded before
+    it opens the backend; a standalone `ldd` of the backend only finds it when the library folder is
+    on the search path, or it reports a "not found" the running server never has."""
+    _, (call,) = _run(tmp_path, 'triton-libs', LDD_OK)
+    assert 'LD_LIBRARY_PATH=/opt/tritonserver/lib' in call
+
+
 def test_triton_libs_fails_and_names_the_missing_library(tmp_path: Path) -> None:
     proc, _ = _run(tmp_path, 'triton-libs', LDD_MISSING)
     assert proc.returncode == 1
