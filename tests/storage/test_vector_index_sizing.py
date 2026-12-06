@@ -102,3 +102,18 @@ def test_a_space_needs_its_index_built_when_it_has_none_or_a_broken_one_or_the_w
     rows: int, built: int, exists: bool, valid: bool, work: bool
 ) -> None:
     assert vi.needs_index_work(built, rows, exists=exists, valid=valid) is work
+
+
+def test_the_relist_window_doubles_with_each_failure_in_a_row_up_to_its_cap() -> None:
+    base = vi.RELIST_BACKOFF_BASE_S
+    assert [vi.relist_backoff_s(n) for n in (0, 1, 2, 3)] == [0.0, base, 2 * base, 4 * base]
+    assert vi.relist_backoff_s(50) == vi.RELIST_BACKOFF_CAP_S
+
+
+def test_a_space_is_in_back_off_from_its_newest_failure_until_the_window_ends() -> None:
+    base = vi.RELIST_BACKOFF_BASE_S
+    assert not vi.in_relist_backoff([], 100.0)
+    assert vi.in_relist_backoff([(True, 100.0)], 100.0 + base - 1)
+    assert not vi.in_relist_backoff([(True, 100.0)], 100.0 + base)
+    assert vi.in_relist_backoff([(True, 100.0), (True, 0.0)], 100.0 + base)
+    assert not vi.in_relist_backoff([(False, 100.0), (True, 90.0)], 101.0)

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -104,6 +105,46 @@ async def latest_runs_by_space(
         .order_by(EmbeddingReindexRun.space_id, EmbeddingReindexRun.id.desc())
     )
     return {space: LatestRun(run, mode, status) for space, run, mode, status in rows}
+
+
+def relist_outcomes_statement(space_ids: Sequence[uuid.UUID], per_space: int) -> Select[Any]:
+    """The read of :func:`relist_outcomes` (its own function so a plan test explains the statement the service sends)."""
+    newest = (
+        select(
+            EmbeddingReindexRun.space_id.label('space_id'),
+            Job.status.label('status'),
+            Job.finished_at.label('finished_at'),
+            func.row_number()
+            .over(partition_by=EmbeddingReindexRun.space_id, order_by=EmbeddingReindexRun.id.desc())
+            .label('n'),
+        )
+        .join(Job, Job.id == EmbeddingReindexRun.job_id)
+        .where(
+            EmbeddingReindexRun.space_id.in_(space_ids),
+            EmbeddingReindexRun.mode == 'relist',
+            Job.finished_at.is_not(None),
+        )
+        .subquery()
+    )
+    return (
+        select(newest.c.space_id, newest.c.status, newest.c.finished_at)
+        .where(newest.c.n <= per_space)
+        .order_by(newest.c.space_id, newest.c.n)
+    )
+
+
+async def relist_outcomes(
+    session: AsyncSession, space_ids: Sequence[uuid.UUID], *, per_space: int
+) -> dict[uuid.UUID, list[tuple[bool, float]]]:
+    """The newest ``per_space`` finished ``relist`` runs of each space, newest first, as (job failed, finished-at
+    epoch seconds); a space with none is left out. One read for all the spaces."""
+    if not space_ids:
+        return {}
+    rows = await session.execute(relist_outcomes_statement(space_ids, per_space))
+    found: dict[uuid.UUID, list[tuple[bool, float]]] = {}
+    for space, status, finished in rows:
+        found.setdefault(space, []).append((status == 'failed', finished.timestamp()))
+    return found
 
 
 @dataclass(frozen=True)

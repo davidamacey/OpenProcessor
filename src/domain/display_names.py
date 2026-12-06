@@ -87,7 +87,8 @@ RUN_MODE_LABELS: dict[str, str] = {
     'build': 'Full build',
     'backfill': 'Fill in the gaps',
     'clear': 'Clearing',
-    'relist': 'Resizing the index',
+    # one word for a first build and a resize: the run does not record which of the two it was
+    'relist': 'Updating the search index',
 }
 RUN_STATUS_LABELS: dict[str, str] = {
     'queued': 'Queued',

@@ -35,6 +35,11 @@ sample within :data:`SAMPLE_BUDGET_BYTES` without going under :data:`MIN_SAMPLIN
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 SMALL_TABLE_ROWS = 128_000
@@ -52,6 +57,13 @@ MIN_SAMPLING_FACTOR = 64
 #: for its shared buffers and sessions).
 SAMPLE_BUDGET_BYTES = 1 << 30
 FLOAT_BYTES = 4
+
+#: The window after one failed index run; it doubles with each further failure in a row (the beat runs every ten
+#: minutes, so the first retry is the next tick) up to the cap.
+RELIST_BACKOFF_BASE_S = 600.0
+RELIST_BACKOFF_CAP_S = 6 * 3600.0
+#: Runs read per space: enough failures to reach the cap (600 s * 2 ** 6 > 6 h).
+RELIST_OUTCOMES_READ = 8
 
 #: Immich's ``ceil(lists / 8)``.
 DEFAULT_PROBES_PERCENT = 12.5
@@ -87,6 +99,28 @@ def needs_index_work(built_lists: int, rows: int, *, exists: bool, valid: bool) 
     if exists:
         return rows > 0
     return rows > INDEX_MIN_ROWS
+
+
+def relist_backoff_s(failures: int) -> float:
+    """How long a space is left alone after ``failures`` index runs failed in a row: the base window doubled for each
+    further failure, never more than :data:`RELIST_BACKOFF_CAP_S` (the usual capped exponential back-off)."""
+    if failures <= 0:
+        return 0.0
+    return min(RELIST_BACKOFF_CAP_S, RELIST_BACKOFF_BASE_S * (1 << min(failures - 1, 16)))
+
+
+def in_relist_backoff(outcomes: Sequence[tuple[bool, float]], now: float) -> bool:
+    """Whether a space's index run is held back. ``outcomes`` are its newest index runs, newest first, as
+    (failed, finished-at epoch seconds); the failures counted are the unbroken ones from the newest, and the
+    window runs from the newest failure's end."""
+    failures = 0
+    for failed, _ in outcomes:
+        if not failed:
+            break
+        failures += 1
+    if failures == 0:
+        return False
+    return now < outcomes[0][1] + relist_backoff_s(failures)
 
 
 def sampling_factor(lists: int, dim: int) -> int:
