@@ -73,6 +73,8 @@ android {
 // The JVM tests that open the real core against its stub server load the Linux build of the library
 // (`scripts/build_core.sh --host`) through JNA.
 tasks.withType<Test>().configureEach {
+  // The screenshot suite renders every screen state at six sizes in one JVM; the default heap runs out.
+  maxHeapSize = "3g"
   systemProperty(
     "jna.library.path",
     rootProject.layout.projectDirectory

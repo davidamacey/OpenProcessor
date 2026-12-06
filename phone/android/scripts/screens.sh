@@ -8,7 +8,7 @@
 # default font scale and at 200 percent (chapter 17 INTERFACE section 13, rules 2 and 5).
 # Output: $OP_RESULTS_DIR/screens/<state>_<size>.png and a count in $OP_RESULTS_DIR/screens-summary.txt.
 #   --only <prefix>   keep only the files whose state name starts with the prefix (for example `Settings`, `Timeline`,
-#                     `Albums`, `Viewer` or `Info`)
+#                     `Albums`, `Viewer`, `Info`, `Space`, `Deleting` or `BackupStatus`)
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
