@@ -21,6 +21,7 @@
     spaceHomeHref,
   } from '$lib/projects/spaceSwitch';
   import type { ProjectKind } from '$lib/types';
+  import { capabilitiesStore } from '$stores/capabilities.svelte';
   import { projectPickerRequest } from '$stores/projectPickerRequest.svelte';
   import { projectsStore } from '$stores/projects.svelte';
 
@@ -49,8 +50,16 @@
       title: 'Workspace: label images, review them and train a model',
     },
   ] as const;
+  // A deployment without the workspace tiers leaves the Workspace option dead: it stays, shown
+  // off, and its tooltip is the served sentence that says how to turn it on.
+  const workspacesOff = $derived(capabilitiesStore.whyOff('workspaces'));
   const options = $derived(
-    OPTIONS.map((o) => (compact ? { ...o, label: undefined } : o)),
+    OPTIONS.map((o) => {
+      const shown = compact ? { ...o, label: undefined } : o;
+      return o.value === 'workspace' && workspacesOff
+        ? { ...shown, disabled: true, title: workspacesOff }
+        : shown;
+    }),
   );
 
   let deciding = false;

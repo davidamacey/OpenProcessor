@@ -9,6 +9,7 @@
   import { untrack } from 'svelte';
   import AboutBuild from '$components/about/AboutBuild.svelte';
   import AboutLegal from '$components/about/AboutLegal.svelte';
+  import CapabilitiesList from '$components/settings/CapabilitiesList.svelte';
   import Button from '$components/ui/Button.svelte';
   import Card from '$components/ui/Card.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -118,6 +119,7 @@
       Last checked {formatTime(healthStore.lastChecked)}
     </span>
   </div>
+  {#if reachable}<CapabilitiesList />{/if}
   <div class="mt-6" data-testid="system-version">
     <h2 class="mb-2 text-body font-medium text-fg-1">Version</h2>
     <Card>

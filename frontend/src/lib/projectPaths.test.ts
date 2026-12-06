@@ -163,6 +163,17 @@ describe('the primary navigation', () => {
   });
 });
 
+describe('the nav of a deployment that leaves a feature off', () => {
+  it('has no entry for a section in `off`, and the other entries stay', () => {
+    const sections = navGroupsFor('workspace', new Set(['train'])).flatMap((g) =>
+      g.sections.map((s) => s.section),
+    );
+    expect(sections).not.toContain('train');
+    expect(sections).toContain('bakeoff');
+    expect(sections).toContain('export');
+  });
+});
+
 describe('the nav of a library', () => {
   it('puts the Library group first, and only on a project the server marks a library', () => {
     expect(navGroupsFor('library')[0]!.id).toBe('library');
