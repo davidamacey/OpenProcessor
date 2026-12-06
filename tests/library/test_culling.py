@@ -24,6 +24,7 @@ from src.db.repos import library_stacks as stacks_repo
 from src.db.repos.library_annotations import PhotoMarks
 from src.db.session import async_session_factory, project_tx
 from src.domain.culling import BLUR_LABEL, COPY_LABEL, UTILITY_LABEL
+from src.domain.quality_signals import DEFAULT_BLUR_MAX
 from src.schemas.curation.culling_profile import CullingProfileBody
 from src.schemas.curation.library_curate import (
     CullingApplyRequest,
@@ -276,7 +277,8 @@ async def test_the_list_names_each_photo_its_suggestion_and_its_reasons(
     photo a blur pass listed is not listed again by the stack pass, and keeps both reasons."""
     ids, keys = world['ids'], world['keys']
     seed_run(world, [GROUP_B])
-    set_signals(world, {6: 2.0, 3: 5.0, 4: 90.0, 5: 50.0, 7: 80.0}, {5: 0.6})
+    sharp = DEFAULT_BLUR_MAX * 2  # clear of the default limit, whatever scale it is measured at
+    set_signals(world, {6: 2.0, 3: 5.0, 4: sharp * 3, 5: sharp, 7: sharp * 2}, {5: 0.6})
     await _auto_tops(world, {3: 4})
     page = await _list(world)
     assert _suggested(page) == [
@@ -287,7 +289,7 @@ async def test_the_list_names_each_photo_its_suggestion_and_its_reasons(
     ]
     by_id = {s.image_id: s for s in page.photos}
     blurry = by_id[ids[keys[6]]].reasons[0]
-    assert (blurry.label, blurry.value, blurry.threshold) == (BLUR_LABEL, 2.0, 30.0)
+    assert (blurry.label, blurry.value, blurry.threshold) == (BLUR_LABEL, 2.0, DEFAULT_BLUR_MAX)
     assert not any(ch.isdigit() for ch in blurry.text)
     assert [r.label for r in by_id[ids[keys[3]]].reasons] == [BLUR_LABEL, COPY_LABEL]
     assert by_id[ids[keys[5]]].reasons[-1].value == 0.6
