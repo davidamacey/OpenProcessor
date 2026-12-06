@@ -208,4 +208,120 @@
     <string name="backup_failure_changed">It changed while it was being read. It will try again.</string>
     <string name="backup_failure_unreadable">It could not be read. It will try again.</string>
     <string name="backup_failure_other">It did not upload. It will try again.</string>
+
+    <!-- Free up space -->
+    <string name="space_link">Free up space</string>
+    <string name="space_link_deleting">Deleting</string>
+    <string name="space_title">Free up space</string>
+    <string name="space_checking">Asking your server which photos it holds</string>
+    <plurals name="space_checked">
+        <item quantity="one">Checked %1$d photo with your server</item>
+        <item quantity="other">Checked %1$d photos with your server</item>
+    </plurals>
+    <string name="space_nothing_title">Nothing to free up yet</string>
+    <plurals name="space_nothing_help">
+        <item quantity="one">Photos older than %1$d day that your server holds are offered here.</item>
+        <item quantity="other">Photos older than %1$d days that your server holds are offered here.</item>
+    </plurals>
+    <plurals name="space_not_proven">
+        <item quantity="one">The server could not prove %1$d photo, so it stays on this phone.</item>
+        <item quantity="other">The server could not prove %1$d photos, so they stay on this phone.</item>
+    </plurals>
+    <string name="space_again">Check again</string>
+    <string name="space_try_again">Try again</string>
+    <string name="space_offer_header">Can be removed from this phone</string>
+    <string name="space_count_label">Photos</string>
+    <string name="space_bytes_label">Space</string>
+    <plurals name="space_offer_footer">
+        <item quantity="one">Your server holds each of these byte for byte; it was checked just now. Older than %1$d day.</item>
+        <item quantity="other">Your server holds each of these byte for byte; it was checked just now. Older than %1$d days.</item>
+    </plurals>
+    <string name="space_keep">Keep on this phone</string>
+    <string name="space_keep_none">No folders</string>
+    <plurals name="space_keep_chosen">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="space_kept_by_folders">
+        <item quantity="one">%1$d photo is kept by your folders.</item>
+        <item quantity="other">%1$d photos are kept by your folders.</item>
+    </plurals>
+    <string name="space_keep_title">Folders to keep on this phone</string>
+    <string name="space_keep_help">Photos in these folders stay on this phone, however old they are.</string>
+    <string name="space_free_button">Free up %1$s</string>
+    <plurals name="space_confirm_title">
+        <item quantity="one">Delete %1$d photo from this phone</item>
+        <item quantity="other">Delete %1$d photos from this phone</item>
+    </plurals>
+    <plurals name="space_confirm_action">
+        <item quantity="one">Delete %1$d photo</item>
+        <item quantity="other">Delete %1$d photos</item>
+    </plurals>
+    <string name="space_confirm_message">%1$s is freed. The photos stay on your server. Android asks you once more and keeps them in the trash for 30 days.</string>
+    <string name="space_deleting">Deleting from this phone</string>
+    <string name="space_done_title">Space freed</string>
+    <string name="space_stopped_title">Stopped</string>
+    <string name="space_done_body">Photos deleted: %1$d, %2$s.</string>
+    <string name="space_done_trash">They stay on your server. Android keeps them in the trash for 30 days.</string>
+    <string name="space_declined">You said no to the Android question, so the rest stays on this phone.</string>
+    <string name="space_failed_title">Could not check</string>
+    <string name="space_access_title">Allow access to all photos</string>
+    <string name="space_access_body">Freeing up space and deleting here need access to every photo, so that a photo the app cannot see is never taken for a deleted one. Allow it on the Backup tab.</string>
+
+    <!-- Delete sync -->
+    <string name="deleting_title">Deleting</string>
+    <string name="deleting_loading">Reading what was deleted</string>
+    <string name="deleting_failed_title">Could not read the lists</string>
+    <string name="deleting_footer">Both are off until you switch them on. Each act asks first; the library\'s trash can be undone.</string>
+    <string name="deleting_undo">Undo</string>
+    <plurals name="deleting_moved">
+        <item quantity="one">Moved %1$d photo to the library\'s trash.</item>
+        <item quantity="other">Moved %1$d photos to the library\'s trash.</item>
+    </plurals>
+    <plurals name="deleting_restored">
+        <item quantity="one">Restored %1$d photo in the library.</item>
+        <item quantity="other">Restored %1$d photos in the library.</item>
+    </plurals>
+    <plurals name="deleting_deleted_here">
+        <item quantity="one">Deleted %1$d photo from this phone.</item>
+        <item quantity="other">Deleted %1$d photos from this phone.</item>
+    </plurals>
+    <plurals name="deleting_deleted_declined">
+        <item quantity="one">Deleted %1$d photo. You said no to the Android question for the rest.</item>
+        <item quantity="other">Deleted %1$d photos. You said no to the Android question for the rest.</item>
+    </plurals>
+    <string name="deleting_empty_on">Nothing to review. Photos deleted on one side show here until you decide.</string>
+    <string name="deleting_empty_off">Switch one on to be asked about photos deleted on one side.</string>
+    <string name="deleting_here_header">Deleted on this phone</string>
+    <plurals name="deleting_here_footer">
+        <item quantity="one">%1$d photo you deleted here is still in the library.</item>
+        <item quantity="other">%1$d photos you deleted here are still in the library.</item>
+    </plurals>
+    <plurals name="deleting_trash_button">
+        <item quantity="one">Move %1$d photo to the library\'s trash</item>
+        <item quantity="other">Move %1$d photos to the library\'s trash</item>
+    </plurals>
+    <string name="deleting_keep_library">Keep them in the library</string>
+    <plurals name="deleting_trash_confirm_title">
+        <item quantity="one">Move this %1$d photo to the server\'s trash too?</item>
+        <item quantity="other">Move these %1$d photos to the server\'s trash too?</item>
+    </plurals>
+    <string name="deleting_trash_confirm_message">The trash can be undone. Nothing is erased from the library.</string>
+    <string name="deleting_there_header">Deleted in the library</string>
+    <plurals name="deleting_there_footer">
+        <item quantity="one">Deleted or trashed in the library and still on this phone: %1$d, %2$s.</item>
+        <item quantity="other">Deleted or trashed in the library and still on this phone: %1$d, %2$s.</item>
+    </plurals>
+    <plurals name="deleting_delete_button">
+        <item quantity="one">Delete %1$d photo from this phone</item>
+        <item quantity="other">Delete %1$d photos from this phone</item>
+    </plurals>
+    <string name="deleting_keep_phone">Keep on this phone and back up again</string>
+    <string name="deleting_delete_confirm_message">%1$s is freed. Android asks you once more and keeps them in the trash for 30 days.</string>
+
+    <!-- Status card -->
+    <string name="status_fact">%1$s: %2$s</string>
+    <string name="status_server_says">The server says</string>
+    <string name="status_freed">Freed so far</string>
+    <string name="status_last_error">Last error: %1$s</string>
 </resources>

@@ -5,6 +5,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.davidamacey.cropwright.space.SpaceServices
+import io.github.davidamacey.cropwright.status.StatusServices
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.ui.root.AppModel
 
@@ -28,5 +30,7 @@ fun StopBackupWhenSignedOut() {
   LaunchedEffect(Unit) {
     BackupSchedule.cancel(context)
     BackupServices.folders(context).forget()
+    SpaceServices.store(context).forget()
+    StatusServices.store(context).forget()
   }
 }

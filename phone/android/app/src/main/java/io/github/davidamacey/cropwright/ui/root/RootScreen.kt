@@ -18,6 +18,7 @@ import io.github.davidamacey.cropwright.backup.StopBackupWhenSignedOut
 import io.github.davidamacey.cropwright.browse.AlbumsScreen
 import io.github.davidamacey.cropwright.browse.BrowseHost
 import io.github.davidamacey.cropwright.browse.TimelineScreen
+import io.github.davidamacey.cropwright.status.KeepDeviceReported
 import io.github.davidamacey.cropwright.ui.connect.ConnectContent
 import io.github.davidamacey.cropwright.ui.connect.LibraryChoiceContent
 import io.github.davidamacey.cropwright.ui.connect.QrScannerScreen
@@ -57,6 +58,7 @@ fun RootScreen(model: AppModel) {
 
     Phase.Ready -> {
       KeepBackupScheduled(model)
+      KeepDeviceReported(model)
       model.core?.let { core ->
         BrowseHost(core) { browse ->
           MainTabs(

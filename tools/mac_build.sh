@@ -21,7 +21,8 @@
 #   2. copies the working tree of phone/, native/ and contracts/ (git-tracked and new,
 #      not-ignored files, so uncommitted edits are built; no .git, target/, node_modules or .venv) into it;
 #   3. installs an isolated Rust toolchain in the scratch folder (its own RUSTUP_HOME and CARGO_HOME) with the
-#      version native/rust-toolchain.toml pins and the targets aarch64-apple-ios and aarch64-apple-ios-sim;
+#      version native/rust-toolchain.toml pins and the targets aarch64-apple-ios, aarch64-apple-ios-sim,
+#      aarch64-linux-android and x86_64-linux-android (phone/android/scripts/build_core.sh needs the last two);
 #   4. runs the command with OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR and
 #      TMPDIR all inside the scratch folder, under a timeout;
 #   5. copies the results back, then CLEANS UP (also on error, interrupt or timeout): stops what still runs from
@@ -136,7 +137,7 @@ case "$sub" in
     channel=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' "$scratch/src/native/rust-toolchain.toml")
     [[ -n $channel ]] || { echo "no channel in native/rust-toolchain.toml" >&2; exit 1; }
     rustup toolchain install "$channel" --profile minimal -c rustfmt -c clippy \
-      -t aarch64-apple-ios -t aarch64-apple-ios-sim
+      -t aarch64-apple-ios -t aarch64-apple-ios-sim -t aarch64-linux-android -t x86_64-linux-android
     rustup default "$channel" >/dev/null
     export OP_BUILD_ROOT=$scratch/run OP_DERIVED_DATA=$scratch/run/derived OP_RESULTS_DIR=$scratch/run/results
     export OP_SIM_PREFIX=opsim-$name CARGO_TARGET_DIR=$scratch/run/target TMPDIR=$scratch/run/tmp

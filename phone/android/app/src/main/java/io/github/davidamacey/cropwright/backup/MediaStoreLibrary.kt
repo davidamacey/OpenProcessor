@@ -100,7 +100,7 @@ class MediaStoreLibrary(
   }
 }
 
-private fun collection(
+internal fun collection(
   volume: String,
   kind: MediaKind,
 ): Uri =

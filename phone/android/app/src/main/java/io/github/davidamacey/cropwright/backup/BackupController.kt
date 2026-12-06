@@ -3,11 +3,11 @@ package io.github.davidamacey.cropwright.backup
 import io.github.davidamacey.cropwright.core.AssetDescription
 import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.CancelToken
-import io.github.davidamacey.cropwright.core.DeviceInfo
-import io.github.davidamacey.cropwright.core.DevicePlatform
+import io.github.davidamacey.cropwright.core.DeviceStatus
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.ResourceKind
 import io.github.davidamacey.cropwright.core.UploadPlan
+import io.github.davidamacey.cropwright.status.DeviceReport
 import io.github.davidamacey.cropwright.support.DeviceFacts
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import java.time.Instant
@@ -75,6 +75,8 @@ class BackupController(
   private val io: CoroutineDispatcher,
   private val device: DeviceFacts,
   private val settings: suspend () -> DeviceSettingsValues,
+  /** Told what the server says of this phone after each report (the status card keeps it). */
+  private val onReported: suspend (DeviceStatus) -> Unit = {},
 ) {
   suspend fun run(onProgress: (RunProgress) -> Unit = {}): RunReport =
     coroutineScope {
@@ -247,19 +249,11 @@ class BackupController(
         // The server's own sentence for a photo it refused is the last error shown.
         summary.refusals.firstOrNull()?.let { fail(it) }
       }
-      core.reportDevice(deviceInfo(), token)
+      onReported(core.reportDevice(deviceInfo(), token))
     }
 
     private suspend fun deviceInfo() =
-      DeviceInfo(
-        name = device.name,
-        platform = DevicePlatform.ANDROID,
-        osVersion = device.osVersion,
-        appVersion = device.appVersion,
-        lastBackupAt = Instant.ofEpochSecond(clock()).toString(),
-        lastError = report.lastError?.take(MAX_ERROR),
-        settings = settings().reported(),
-      )
+      DeviceReport.info(device, settings(), Instant.ofEpochSecond(clock()).toString(), report.lastError)
 
     private suspend fun failure(error: PhoneException) {
       if (error is PhoneException.Cancelled) {
@@ -315,7 +309,6 @@ class BackupController(
     const val READ_BATCH = 200
     const val UPLOAD_BATCH = 50
     const val DESCRIBE_BATCH = 500
-    const val MAX_ERROR = 500
     const val MILLIS = 1000L
   }
 }
