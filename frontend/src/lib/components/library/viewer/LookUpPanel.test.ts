@@ -35,12 +35,40 @@ const settle = async (ms = 0) => {
   await vi.advanceTimersByTimeAsync(ms);
   flushSync();
 };
-const mount = (onclose = vi.fn()) => {
-  mountUi(LookUpPanel, { imageId: 'p1', onclose });
+const mount = (onclose = vi.fn(), beside = false) => {
+  mountUi(LookUpPanel, { imageId: 'p1', onclose, beside });
   return onclose;
 };
 
 describe('LookUpPanel', () => {
+  it('beside the photo it is a plain pane, not a dialog over the toolbar, and Escape closes it', async () => {
+    api.getLookUp.mockResolvedValueOnce(answer());
+    const onclose = mount(vi.fn(), true);
+    await settle();
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    const pane = document.querySelector('aside[aria-label="What is this?"]');
+    expect(pane).not.toBeNull();
+    expect(pane!.querySelector('[data-testid=lookup-answer]')).not.toBeNull();
+    const esc = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    pane!.dispatchEvent(esc);
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(esc.defaultPrevented).toBe(true);
+  });
+
+  it('as a drawer it is the labelled dialog', async () => {
+    api.getLookUp.mockResolvedValueOnce(answer());
+    mount();
+    await settle();
+    expect(
+      document.querySelector('[role=dialog][aria-label="What is this?"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('aside[aria-label="What is this?"]')).toBeNull();
+  });
+
   it('shows a busy state while the look-up runs, then the served answer, model and caveat', async () => {
     api.getLookUp
       .mockResolvedValueOnce(answer({ state: 'running', answer: null }))

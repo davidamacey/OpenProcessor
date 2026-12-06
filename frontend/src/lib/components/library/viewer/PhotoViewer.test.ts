@@ -244,6 +244,20 @@ describe('the look-up button', () => {
     expect(button()!.getAttribute('aria-label')).toBe('What is this?');
   });
 
+  it('opens beside the photo, so the zoom control stays in reach', async () => {
+    settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
+    mount(detail());
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+    (button() as HTMLElement).click();
+    flushSync();
+    const viewer = document.querySelector('[data-testid=photo-viewer]')!;
+    expect(viewer.querySelector('aside[aria-label="What is this?"]')).not.toBeNull();
+    expect(
+      document.querySelector('[role=dialog][aria-label="What is this?"]'),
+    ).toBeNull();
+    expect(viewer.querySelector('[aria-label="Zoom in"]')).not.toBeNull();
+  });
+
   it('is offered on a 360 photo too: it asks about the whole picture', async () => {
     settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
     mount(detail({ panorama: 'equirectangular' }));
