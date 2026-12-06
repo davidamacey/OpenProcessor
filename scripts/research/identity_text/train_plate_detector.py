@@ -33,7 +33,6 @@ WEIGHTS_SHA256 = (
 )
 FORBIDDEN_GPU = 1
 RUN_NAME = 'identity_text_detector'
-TRAINER_DIRS = (Path('/app'), Path(__file__).resolve().parents[3] / 'docker' / 'trainer')
 
 # The `nano` profile of src/services/training/profiles.py with epochs 100 and patience 20 (registered).
 RECIPE: dict[str, Any] = {
@@ -90,11 +89,24 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def trainer_dirs(script: Path) -> tuple[Path, ...]:
+    """Where the trainer modules may be: the image's /app, and the checkout when the script runs from it.
+
+    The image mounts this file alone (``/work/train_plate_detector.py``), so the checkout path exists only
+    when the script sits at its place in the repo.
+    """
+    parents = script.resolve().parents
+    if len(parents) > 3:
+        return (Path('/app'), parents[3] / 'docker' / 'trainer')
+    return (Path('/app'),)
+
+
 def _trainer_dir() -> Path:
-    for d in TRAINER_DIRS:
+    dirs = trainer_dirs(Path(__file__))
+    for d in dirs:
         if (d / 'trainer.py').is_file():
             return d
-    raise FileNotFoundError(f'no trainer modules in {TRAINER_DIRS}')
+    raise FileNotFoundError(f'no trainer modules in {dirs}')
 
 
 def build_parser() -> argparse.ArgumentParser:

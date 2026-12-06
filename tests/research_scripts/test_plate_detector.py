@@ -337,3 +337,11 @@ def test_ladder_items_scale_the_photo_so_the_box_has_the_level_height(tmp_path):
     assert small.crop.shape[:2] == (16, 50)
     assert small.truth == 'ABC123'
     assert height_ladder.ladder_items(tmp_path, 100) == []  # a 64 px plate is never upscaled
+
+
+def test_the_trainer_lookup_works_for_a_script_mounted_outside_the_repo():
+    from scripts.research.identity_text import train_plate_detector as t
+
+    assert t.trainer_dirs(Path('/work/train_plate_detector.py')) == (Path('/app'),)
+    repo_script = Path('/r/scripts/research/identity_text/train_plate_detector.py')
+    assert t.trainer_dirs(repo_script) == (Path('/app'), Path('/r/docker/trainer'))
