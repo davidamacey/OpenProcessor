@@ -142,6 +142,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'reference/licenses',
         'reference/performance',
+        'developer-guide/code-quality',
         'developer-guide/screenshots',
         'developer-guide/storage-record',
         'developer-guide/library-gallery-dev',
