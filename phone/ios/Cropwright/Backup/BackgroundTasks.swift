@@ -149,6 +149,10 @@ final class BackupCenter {
   static let shared = BackupCenter()
 
   private(set) var controller: BackupController?
+  /// Free up space and the delete-sync review, over the same core and library as the backup.
+  private(set) var space: SpaceController?
+  private(set) var sync: DeleteSyncController?
+  @ObservationIgnored private var heartbeat: Heartbeat?
   @ObservationIgnored private var session: UploadSession?
   @ObservationIgnored private var attached: ObjectIdentifier?
   @ObservationIgnored private var eventsFinished: (() -> Void)?
@@ -158,20 +162,14 @@ final class BackupCenter {
   /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
   /// for its uploads), opened after registering, closed at sign-out.
   func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
-    guard let core, let library else {
-      session?.cancelAll()
-      session = nil
-      controller = nil
-      attached = nil
-      return
-    }
+    guard let core, let library else { return detach() }
     guard attached != ObjectIdentifier(core) else { return }
     session?.cancelAll()
     session = nil
     let backup = core.backup()
     let data = environment.paths.data(for: library)
     let describeQueue = DescribeQueue(folder: data)
-    let reader: any LibraryReader & LibraryHistory & ResourceWriter
+    let reader: any LibraryReader & LibraryHistory & ResourceWriter & LibraryDeleter
     if let stub = environment.stub {
       reader = StubLibrary(stub: stub, arguments: ProcessInfo.processInfo.arguments)
     } else {
@@ -197,16 +195,66 @@ final class BackupCenter {
       uploader = session
       network = path
     }
-    controller = BackupController(
+    let backupController = BackupController(
       parts: BackupParts(
         backup: backup, scanner: LibraryScanner(reader: reader), history: ChangeHistory(history: reader, folder: data),
         exporter: exporter, network: network, settings: settings, uploader: uploader, describeQueue: describeQueue,
         scopeStore: ScopeStore(folder: data),
         device: DeviceFacts(
           name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion)))
+    controller = backupController
+    attachSpace(core: core, library: library, environment: environment, settings: settings, reader: reader)
+    startHeartbeat(backupController)
     attached = ObjectIdentifier(core)
     watchForeground()
     if environment.stub == nil { BackgroundScheduler.schedule() }
+  }
+
+  /// The core is gone (sign-out): everything built over it goes with it.
+  private func detach() {
+    session?.cancelAll()
+    session = nil
+    heartbeat?.stop()
+    heartbeat = nil
+    controller = nil
+    space = nil
+    sync = nil
+    attached = nil
+  }
+
+  /// The device report goes out at least hourly while the app is open (`Heartbeat`).
+  private func startHeartbeat(_ controller: BackupController) {
+    heartbeat?.stop()
+    heartbeat = Heartbeat(controller: controller)
+    if UIApplication.shared.applicationState == .active { heartbeat?.start() }
+  }
+
+  /// Free up space and the delete-sync review over the core of the backup. In stub mode `-stub-space
+  /// loading|refusing|declined` holds the check, makes the server refuse, or has the person say no to the
+  /// system's question, so each state of those screens can be looked at.
+  private func attachSpace(
+    core: Core, library: String, environment: AppEnvironment, settings: DeviceSettings,
+    reader: any LibraryReader & LibraryDeleter
+  ) {
+    let arguments = ProcessInfo.processInfo.arguments
+    let mode = environment.stub == nil ? nil : StubLaunch.value(of: "-stub-space", in: arguments)
+    var backup = core.backup()
+    if mode == "refusing",
+      let refusing = try? Core.openStub(
+        dataDir: environment.paths.data(for: library).path, cacheDir: environment.paths.cache(for: library).path,
+        deviceId: "stub-space", scenario: .refusing)
+    {
+      backup = refusing.backup()
+    }
+    let deleter: any LibraryDeleter = mode == "declined" ? DecliningDeleter() : reader
+    let hold: Double = mode == "loading" ? 60 : (environment.stub?.delay ?? 0)
+    let pause: @Sendable () async -> Void = {
+      if hold > 0 { try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000)) }
+    }
+    let parts = SpaceParts(
+      backup: backup, scanner: LibraryScanner(reader: reader), deleter: deleter, settings: settings, pause: pause)
+    space = SpaceController(parts: parts)
+    sync = DeleteSyncController(parts: parts)
   }
 
   /// The system relaunched or woke the app for the upload session's events; `completion` is called on
@@ -230,8 +278,13 @@ final class BackupCenter {
     ) { _ in
       MainActor.assumeIsolated {
         guard let controller = BackupCenter.shared.controller else { return }
+        BackupCenter.shared.heartbeat?.start()
         Task { await controller.run(.appOpen) }
       }
+    }
+    let resign = UIApplication.willResignActiveNotification
+    NotificationCenter.default.addObserver(forName: resign, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated { BackupCenter.shared.heartbeat?.stop() }
     }
   }
 }
