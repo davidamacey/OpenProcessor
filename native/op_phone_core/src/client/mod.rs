@@ -31,6 +31,7 @@ pub mod hints;
 pub mod http;
 pub mod library;
 pub mod media;
+pub mod pin;
 pub mod titles;
 pub mod tus;
 

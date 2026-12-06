@@ -15,6 +15,7 @@ mod download;
 mod engine;
 mod hints;
 mod library;
+mod pin;
 mod space;
 mod stub;
 mod tus;
