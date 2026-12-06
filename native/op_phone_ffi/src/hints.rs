@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use op_phone_core::hints::{FlushSummary, Hints as CoreHints};
+use op_phone_core::store::browse::Page;
+use op_phone_core::store::hint_assets::UploadedAsset as CoreUploaded;
 use op_phone_core::titles::{Titles as CoreTitles, check_draft};
 use op_phone_core::wire_hints::{
     HintItem, HintKind as CoreKind, HintPayload as CorePayload, LabelHint, LabelsHintPayload,
@@ -165,6 +167,40 @@ impl From<FlushSummary> for HintFlush {
             refused: s.refused,
             refusal: s.refusal,
             remaining: s.remaining,
+        }
+    }
+}
+
+/// A backed-up photo that is still on the phone and that no reading has covered yet.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadedAsset {
+    /// The asset's reference on the phone (PhotoKit's local identifier, Android's media id).
+    pub local_ref: String,
+    /// The photo's id on the server: the readings are sent for it.
+    pub image_id: String,
+}
+
+/// A page of [`UploadedAsset`]s; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadedPage {
+    /// The photos, oldest first.
+    pub items: Vec<UploadedAsset>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreUploaded>> for UploadedPage {
+    fn from(page: Page<CoreUploaded>) -> Self {
+        Self {
+            items: page
+                .items
+                .into_iter()
+                .map(|a| UploadedAsset {
+                    local_ref: a.local_ref,
+                    image_id: a.image_id,
+                })
+                .collect(),
+            next: page.next,
         }
     }
 }

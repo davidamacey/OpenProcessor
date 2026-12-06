@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 8;
+pub const CURRENT_VERSION: u32 = 9;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8, V9];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -254,4 +254,16 @@ CREATE INDEX shared_members_by_taken
     ON shared_album_members (share_id, album_id, taken_sort, image_id);
 -- which cached files a withdrawal leaves unreferenced
 CREATE INDEX shared_members_by_photo ON shared_album_members (image_id);
+";
+
+// The on-device reader reads each backed-up photo once (chapter 17, `store/hint_assets.rs`):
+// `hinted_ms` is the time its readings were recorded. The partial index holds only the rows the
+// reader's list returns, in its order, so the list costs the rows of a page and shrinks as photos
+// are read.
+const V9: &str = "
+ALTER TABLE local_assets ADD COLUMN hinted_ms INTEGER;
+-- uploaded_assets
+CREATE INDEX local_assets_unhinted ON local_assets (created_ms, local_ref)
+    WHERE resource_kind = 'photo' AND hinted_ms IS NULL AND local_deleted_ms IS NULL
+      AND image_id IS NOT NULL AND state IN ('present', 'uploaded', 'verified');
 ";

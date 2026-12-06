@@ -57,7 +57,8 @@ pub use browse_records::{
 pub use error::PhoneError;
 pub use hints::{
     HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
-    TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles,
+    TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles, UploadedAsset,
+    UploadedPage,
 };
 pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupFailure, BackupStatus, CheckSummary,

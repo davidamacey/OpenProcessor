@@ -11,6 +11,7 @@
 
 pub mod ack;
 pub mod backup;
+pub mod backup_hints;
 pub mod cache;
 pub mod cancel;
 pub mod changes;
