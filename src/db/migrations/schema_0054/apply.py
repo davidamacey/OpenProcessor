@@ -22,23 +22,17 @@ vchordrq index when the fill ends.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from alembic import op
-from sqlalchemy import create_engine, pool, text
+from sqlalchemy import text
 
-from src.config.database import CONNECT_TIMEOUT_S
-from src.db.engine import database_url
 from src.db.migrations.schema_0054 import changes
+from src.db.migrations.vector_owner import vector_owner_connection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from sqlalchemy.engine import Connection
-
-    from src.config.database import DatabaseSettings
 
 
 def _spaces() -> list[Any]:
@@ -57,34 +51,6 @@ def _require_valid(conn: Connection, table: str, prefix: str) -> None:
         raise RuntimeError(msg)
 
 
-@contextmanager
-def _vector_connection() -> Iterator[Connection]:
-    """An autocommit connection as ``op_vector`` with the runner's own settings (``scripts/db/migrate.py``
-    passes them in ``config.attributes['settings']``); the tables' owner is the only role that may index
-    them."""
-    settings: DatabaseSettings | None = op.get_context().config.attributes.get('settings')  # type: ignore[union-attr]
-    if settings is None:
-        msg = (
-            'revision 0054 swaps vector indexes as op_vector: run it through scripts/db/migrate.py, '
-            'which passes its settings in config.attributes["settings"]'
-        )
-        raise RuntimeError(msg)
-    url = database_url(settings, 'vector', direct=True, application_name='op-migrate-0054')
-    engine = create_engine(
-        url,
-        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
-        hide_parameters=True,
-        poolclass=pool.NullPool,
-    )
-    try:
-        with engine.connect() as raw:
-            conn = raw.execution_options(isolation_level='AUTOCOMMIT')
-            conn.execute(text(f"SET lock_timeout = '{changes.LOCK_TIMEOUT}'"))
-            yield conn
-    finally:
-        engine.dispose()
-
-
 def _swap(rows: list[Any], *, up: bool) -> None:
     """The index swap of every table that holds the old kind of index (read as the owner: the catalogue
     is public), as ``op_vector`` and outside a transaction; nothing to swap opens no connection."""
@@ -93,7 +59,10 @@ def _swap(rows: list[Any], *, up: bool) -> None:
     todo = [row for row in rows if _exists(owner, row.vector_table, old)]
     if not todo:
         return
-    with op.get_context().autocommit_block(), _vector_connection() as conn:
+    with (
+        op.get_context().autocommit_block(),
+        vector_owner_connection('0054', changes.LOCK_TIMEOUT) as conn,
+    ):
         for row in todo:
             table = row.vector_table
             if up:

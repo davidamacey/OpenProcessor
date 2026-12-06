@@ -30,12 +30,14 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_follows_the_query_indexes_and_is_the_head() -> None:
+def test_the_revision_follows_the_query_indexes_and_the_vector_key_cover_follows_it() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0056_playable_attempts'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0055_query_indexes'
-    assert code_head() == '0056_playable_attempts'
+    following = importlib.import_module('src.db.migrations.versions.0057_vector_key_cover')
+    assert following.down_revision == module.revision
+    assert code_head() == '0057_vector_key_cover'
 
 
 def test_the_upgrade_adds_a_counted_default_and_a_nullable_digest() -> None:

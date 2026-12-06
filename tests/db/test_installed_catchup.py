@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0056_playable_attempts'
+HEAD = '0057_vector_key_cover'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -108,8 +108,8 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
-        # 0056 follows 0055: its own downgrade (0054 and 0055 are idempotent: their upgrades run again over what
-        # they made and change nothing)
+        # 0056 follows 0055: its own downgrade (0054, 0055 and 0057 are idempotent: their upgrades run again over
+        # what they made and change nothing)
         op.execute('ALTER TABLE video_playables DROP COLUMN facts_digest, DROP COLUMN attempts')
         autovacuum_tuning.downgrade_all()  # 0053 follows 0052
         # 0052 follows 0051: its own downgrade (the check, then the column)

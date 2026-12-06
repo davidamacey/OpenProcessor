@@ -198,8 +198,10 @@ async def count_filtered(
     sequential scan of the vector table, whose rows hold the vector inline (about 2.7 kB: a project of
     76,000 items reads its 200 MB to answer one number, every two minutes in the cluster refresh and
     on every photo search). A scalar subquery stays a filter: one probe of the key index per
-    candidate, an index-only scan that reads the heap only for the pages the visibility map does not
-    cover (PostgreSQL 18 docs: "Subquery Expressions", "Index-Only Scans and Covering Indexes")."""
+    candidate. The table is read under row security whose policy tests ``project_id``, so the probe is
+    index-only only because the key carries that column (``PRIMARY KEY (subject_key) INCLUDE
+    (project_id)``, revision 0057); it then reads the heap only for the pages the visibility map does
+    not cover (PostgreSQL 18 docs: "Subquery Expressions", "Index-Only Scans and Covering Indexes")."""
     source, subject = _from(target)
     vec = checked_table(table)
     row = await session.execute(

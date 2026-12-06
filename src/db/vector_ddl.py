@@ -99,10 +99,12 @@ def create_statements(
     return (
         (
             f'CREATE TABLE {table} ('  # nosec B608  names are validated above, dim is an int
-            'subject_key bigint PRIMARY KEY, '
+            'subject_key bigint NOT NULL, '
             'project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE, '
             'input_rev integer NOT NULL DEFAULT 0, '
-            f'embedding halfvec({int(dim)}) NOT NULL)'
+            f'embedding halfvec({int(dim)}) NOT NULL, '
+            # the policy's column carried in the key: a key probe under row security is index-only (0057)
+            'PRIMARY KEY (subject_key) INCLUDE (project_id))'
         ),
         f'ALTER TABLE {table} ALTER COLUMN embedding SET STORAGE PLAIN',
         f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY',

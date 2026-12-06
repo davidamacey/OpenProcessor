@@ -23,7 +23,9 @@ def test_the_row_holds_the_key_the_project_the_input_revision_and_one_half_preci
     None
 ):
     create = _statements(768)[0]
-    assert 'subject_key bigint PRIMARY KEY' in create
+    assert 'subject_key bigint NOT NULL' in create
+    # the key carries the project the row security policy tests, so a key probe is index-only (0057)
+    assert create.endswith('PRIMARY KEY (subject_key) INCLUDE (project_id))')
     assert 'project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE' in create
     assert 'input_rev integer NOT NULL DEFAULT 0' in create
     assert 'embedding halfvec(768) NOT NULL' in create
