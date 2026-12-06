@@ -20094,6 +20094,67 @@
         "title": "LinkView",
         "type": "object"
       },
+      "LocalCaHelp": {
+        "additionalProperties": false,
+        "description": "What a phone needs when this install signs its certificate with its own authority: the address of\nthe public certificate and the steps to trust it, in the server's words.",
+        "examples": [
+          {
+            "android_steps": [
+              "Download the certificate from the link.",
+              "Open Settings > Security > Encryption and credentials > Install a certificate > CA certificate (the menu names differ by maker) and choose the file.",
+              "Use the debug build of the app: a release build trusts only public authorities."
+            ],
+            "ca_url": "https://photos.example.org/trust/ca.pem",
+            "intro": "This server has its own certificate authority, which a phone does not know yet, so the app cannot connect until you trust it once. Scan this code with the phone camera or open the link in the phone browser.",
+            "ios_steps": [
+              "Open the certificate link in Safari. Safari warns about the connection because the certificate is not trusted yet: tap Show Details, then visit this website.",
+              "Tap Allow to download the profile, then tap Close.",
+              "Open Settings, tap Profile Downloaded, then tap Install and enter the passcode.",
+              "Open Settings > General > About > Certificate Trust Settings and turn on Enable full trust for this certificate.",
+              "Open the Cropwright app and scan the connect code."
+            ],
+            "title": "Trust this server on the phone first"
+          }
+        ],
+        "properties": {
+          "android_steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Android Steps",
+            "type": "array"
+          },
+          "ca_url": {
+            "description": "Where the web app serves the public certificate (never a key).",
+            "title": "Ca Url",
+            "type": "string"
+          },
+          "intro": {
+            "title": "Intro",
+            "type": "string"
+          },
+          "ios_steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ios Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ca_url",
+          "title",
+          "intro",
+          "ios_steps",
+          "android_steps"
+        ],
+        "title": "LocalCaHelp",
+        "type": "object"
+      },
       "LocationRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/media/location``; the location policy decides what is kept.",
@@ -27084,10 +27145,11 @@
       },
       "PhoneConnect": {
         "additionalProperties": false,
-        "description": "``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it.",
+        "description": "``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it. The code\ncarries ``server_url`` and ``library`` only; ``local_ca`` is for the page.",
         "examples": [
           {
             "library": "holiday",
+            "local_ca": null,
             "server_url": "https://photos.example.org"
           }
         ],
@@ -27097,6 +27159,17 @@
             "title": "Library",
             "type": "string"
           },
+          "local_ca": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalCaHelp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the install's certificate is signed by its own authority, which a phone must trust once (`OP_TLS_LOCAL_CA`); null otherwise."
+          },
           "server_url": {
             "title": "Server Url",
             "type": "string"
@@ -27104,7 +27177,8 @@
         },
         "required": [
           "server_url",
-          "library"
+          "library",
+          "local_ca"
         ],
         "title": "PhoneConnect",
         "type": "object"

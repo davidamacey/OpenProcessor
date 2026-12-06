@@ -834,8 +834,34 @@ def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(
     served: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.org:8443/ignored/path')
+    monkeypatch.delenv('OP_TLS_LOCAL_CA', raising=False)
     body = served.get('/library/phone/connect', headers={'Host': 'proxy.internal'}).json()
-    assert body == {'server_url': 'https://photos.example.org:8443', 'library': 'holiday'}
+    assert body == {
+        'server_url': 'https://photos.example.org:8443',
+        'library': 'holiday',
+        'local_ca': None,
+    }
+
+
+def test_a_local_ca_install_serves_the_certificate_address_and_the_steps_of_each_phone(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://192.0.2.20:5185')
+    monkeypatch.setenv('OP_TLS_LOCAL_CA', 'true')
+    body = served.get('/library/phone/connect', headers={'Host': 'proxy.internal'}).json()
+    assert body['server_url'] == 'https://192.0.2.20:5185'
+    assert body['local_ca'] == {
+        'ca_url': 'https://192.0.2.20:5185/trust/ca.pem',
+        'title': words.LOCAL_CA_TITLE,
+        'intro': words.LOCAL_CA_INTRO,
+        'ios_steps': list(words.LOCAL_CA_IOS_STEPS),
+        'android_steps': list(words.LOCAL_CA_ANDROID_STEPS),
+    }
+
+
+def test_the_local_ca_steps_name_the_menus_apple_documents() -> None:
+    assert any('Certificate Trust Settings' in step for step in words.LOCAL_CA_IOS_STEPS)
+    assert any('Enable full trust' in step for step in words.LOCAL_CA_IOS_STEPS)
 
 
 def test_every_import_source_the_wire_accepts_has_a_served_label() -> None:

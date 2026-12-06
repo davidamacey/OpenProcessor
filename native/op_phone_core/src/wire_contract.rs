@@ -43,6 +43,11 @@ const LINES_NOT_READ: &[(&str, &str)] = &[];
 /// field of the contract that is not listed still fails, so a server change is caught.
 const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
     (
+        "PhoneConnect",
+        "local_ca",
+        "the web page shows how to trust the install's authority; the app reads only the code's address and library",
+    ),
+    (
         "PhotoDetail",
         "excluded_by",
         "the web viewer shows it; the info sheet does not",

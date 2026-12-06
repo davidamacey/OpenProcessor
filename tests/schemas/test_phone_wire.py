@@ -45,6 +45,7 @@ EXPECTED = {
     # the sentences of the Phones page the page itself decides none of (served words)
     'PhoneScreenWords',
     'PhoneConnect',
+    'LocalCaHelp',
     'DeviceConnectRequest',
     'DeviceConnectAnswer',
     'DeviceTokenRequest',

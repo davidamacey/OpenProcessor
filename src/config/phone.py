@@ -46,6 +46,9 @@ UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
 UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 HINTS_VAR: Final = 'OP_PHONE_HINTS'
 TITLE_DRAFTS_VAR: Final = 'OP_PHONE_TITLE_DRAFTS'
+LOCAL_CA_VAR: Final = 'OP_TLS_LOCAL_CA'
+LOCAL_CA_PATH: Final = '/trust/ca.pem'
+"""Where the web app's nginx serves the public certificate of the install's own authority."""
 DEFAULT_UPLOAD_EXPIRE_HOURS: Final = 72
 MAX_UPLOAD_EXPIRE_HOURS: Final = 24 * 365
 DEFAULT_UPLOAD_ROOT: Final = '/data/store/phone-uploads'
@@ -137,13 +140,16 @@ class PhoneSettings:
     """Whether the server keeps the readings a phone made of its photos (``OP_PHONE_HINTS``)."""
     title_drafts: bool
     """Whether the server takes title drafts from phones (``OP_PHONE_TITLE_DRAFTS``)."""
+    local_ca: bool
+    """Whether the certificate is signed by the install's own authority (``OP_TLS_LOCAL_CA``, written by the
+    installer): a phone must then trust that authority once."""
 
     @classmethod
     def from_env(cls) -> Self:
         """``OP_PHONE_SYNC_PAGE``, ``OP_PHONE_TOMBSTONE_DAYS``, ``OP_PHONE_UPLOAD_MAX_BYTES`` (default the
         served ingest upload limit), ``OP_PHONE_UPLOAD_EXPIRE_H``, ``OP_PHONE_UPLOAD_ROOT``,
         ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL``, ``PHONE_UPLOAD_PORT``,
-        ``OP_PHONE_HINTS`` and ``OP_PHONE_TITLE_DRAFTS``."""
+        ``OP_PHONE_HINTS``, ``OP_PHONE_TITLE_DRAFTS`` and ``OP_TLS_LOCAL_CA``."""
         public = _public_origin()
         server = (
             f'http://{LOOPBACK}:{cropwright_port()}'
@@ -160,6 +166,7 @@ class PhoneSettings:
             upload_base_url=_upload_origin(public) + UPLOAD_PATH,
             hints=hints_enabled(),
             title_drafts=title_drafts_enabled(),
+            local_ca=env_bool(LOCAL_CA_VAR, False),
         )
 
 
