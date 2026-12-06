@@ -111,8 +111,14 @@ the phone uses are `.../library/phone/*` in `contracts/openapi/curation.json`; a
 | iOS | `phone/ios/scripts/test.sh` (lint, unit tests, stub-mode UI tests) | a Mac with Xcode 26, XcodeGen, SwiftLint |
 | Android | `phone/android/scripts/test.sh [--device]` | any host with a JDK 21, the Android SDK and NDK 28; `--device` needs an emulator (KVM) |
 
+`phone/ios/scripts/test.sh --device-udid <udid> --team <id>` runs the UI tests on a cabled phone instead of a simulator,
+and `phone/ios/scripts/install_device.sh --device-udid <udid> --team <id>` installs the normal app on it. Signing
+runs as a job in the Mac user's login session (`in_login_session` in `phone/ios/scripts/lib.sh`), so the login keychain
+must have been unlocked once at the Mac. Steps and the phone-side prerequisites are in
+[phone_device_testing.md](phone_device_testing.md#install-from-a-build-mac-without-opening-xcode).
+
 `tools/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself
-(see its header); one run per name, and the Mac's own Photos library and signing are never touched. The scripts
+(see its header); one run per name, and the Mac's own Photos library is never touched (its signing key is used only for a device build, and only when the keychain was unlocked there). The scripts
 call `build_core.sh`, which builds the Rust core for the targets; nothing else holds a build recipe.
 
 ### CI

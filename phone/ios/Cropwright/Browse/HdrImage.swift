@@ -146,13 +146,22 @@ struct HdrStub: Sendable {
     guard StubLaunch(arguments: arguments) != nil,
       let path = StubLaunch.value(of: "-stub-hdr-sample", in: arguments)
     else { return nil }
-    self.path = path
+    self.path = Self.readable(path)
     switch StubLaunch.value(of: "-stub-hdr-kind", in: arguments) {
     case "pq": kind = .pq
     case "hlg": kind = .hlg
     case "none": kind = .sdr
     default: kind = .gainMap
     }
+  }
+
+  /// A UI test passes the path of a sample in its own bundle. On a phone the app cannot read another app's
+  /// bundle, so the same file name is looked up in the app's own bundle, which holds the samples in Debug builds.
+  private static func readable(_ path: String) -> String {
+    guard !FileManager.default.isReadableFile(atPath: path) else { return path }
+    let name = URL(fileURLWithPath: path)
+    return Bundle.main.path(forResource: name.deletingPathExtension().lastPathComponent, ofType: name.pathExtension)
+      ?? path
   }
 
   func photo(_ held: Photo) -> Photo {

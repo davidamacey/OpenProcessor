@@ -98,6 +98,35 @@ review for internal testers) ([Apple: TestFlight overview](https://developer.app
 It saves the weekly reinstall and installs on a phone you do not plug in. It is not set up in this
 repository yet: you make the App Store Connect record yourself.
 
+### Install from a build Mac without opening Xcode
+
+`tools/mac_build.sh` builds on a Mac over ssh and cleans up after itself (its header says how). With the phone on a cable,
+unlocked, Developer Mode on:
+
+```bash
+tools/mac_build.sh <name> phone/ios/scripts/install_device.sh --device-udid <udid> --team <team id>
+```
+
+`<udid>` is the phone's in `xcrun devicectl list devices`; `<team id>` is your Apple development team. It builds the
+normal app (a release core and the Release configuration), installs it and prints the installed bundle. It starts
+nothing, signs nothing in and backs nothing up. `--debug` is faster to build and slower to run. Remove the app with
+`xcrun devicectl device uninstall app --device <udid> io.github.davidamacey.cropwright`.
+
+Signing runs as a job in the Mac user's login session, so the login keychain must have been unlocked once at the Mac
+itself (Terminal there: `security unlock-keychain ~/Library/Keychains/login.keychain-db`, and
+`security set-keychain-settings ~/Library/Keychains/login.keychain-db` for no auto-lock). An ssh session alone cannot read
+the signing key and Xcode stops with `errSecInternalComponent`. No password is typed, stored or read by the scripts.
+
+The UI tests run on the same phone in stub mode (bundled public samples, nothing of the phone's library is read):
+
+```bash
+tools/mac_build.sh <name> phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests
+```
+
+The phone must stay unlocked and awake for the whole run (a few minutes); Xcode waits when it locks. The app and the
+test runner stay on the phone afterwards; remove them with `devicectl device uninstall app` (the runner's bundle id
+ends in `.uitests.xctrunner`). Device-only rows skip on a simulator by design.
+
 ## Pair the phone with the library
 
 1. In the web app open the library, then Phones, then "Connect a phone". It shows a QR code with the
@@ -134,6 +163,31 @@ Not in this build, so there is nothing to test yet: freeing up space on the phon
 between phone and library (the Settings switches are saved but do nothing), shared albums, the phone's own
 text hints and draft memory titles on screen, HDR display on iPhone, and an upload that continues while
 the iPhone app is closed. The Settings switches for freeing space and for deleting stay off; leave them off.
+
+## Runbook: the next session on the phone
+
+Open items for a session with the owner's iPhone on a cable (an iPhone 14 Pro on iOS 27.2 at the last run):
+
+1. Plug in, unlock, and under Settings > Display & Brightness > Auto-Lock choose Never for the session (put it back
+   after). Developer Mode stays on. The Mac's login keychain must have been unlocked once (see above).
+2. Device UI rows, from the repository root:
+   `tools/mac_build.sh c-device phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests`.
+   Last result: the standard-range test passes; the three HDR badge tests fail (the original loads, the badge does not
+   show for the 16x16 `gainmap_hevc_16x16.heic`); the Live Text test was fixed after its last run and has not run since.
+   First find out whether the sample or the app is at fault (decode the real gain-map samples of the HDR set with
+   `UIImageReader` on the phone and read `isHighDynamicRange`), then fix the cause, never the assertion.
+3. The Foundation Models availability probe and the PhotoKit upload-extension spike (RN17 step 2) live as a throwaway
+   project in the working tree's `.claude/tmp/rn17/` (not tracked): `spike_run.sh testProbe` reads the availability and
+   decodes the samples; then start the throwaway tusd (`-enable-experimental-protocol`) and its logging proxy on the
+   LAN address, run `testSetup` (creates the album "OP public test" from four public samples and enables the
+   extension), watch the proxy log for the system's `OPTIONS` and `POST` headers, any `104` and the job limit, run
+   `testStatus` now and then, and finish with `testTeardown`. Settings > Developer > Photos > "Resource Upload Test
+   Mode" is the owner's switch; without it the system may take long to run the extension.
+4. A UI test run leaves its Debug build of the app on the phone. When the owner is to use the app, reinstall the normal
+   Release build with `install_device.sh` (above) as the last step.
+5. End of the session: uninstall the spike app and the test runners, confirm the album is gone, delete the spike's
+   copy on the Mac, stop tusd and the proxy, and write the findings into `docs/research/phone_stack_note.md`
+   section 15.
 
 ## Report a problem
 

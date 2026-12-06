@@ -4,3 +4,5 @@ scripts/bench/_phone_hdr_set.py.
 
 gainmap_hevc_16x16.heic  synthetic, Apache-2.0 OR MIT   an HDR image: ISO 21496-1 gain map in HEIF
 jpeg_image.jpg           CC-BY-4.0                      a standard range control
+
+text_sample.png          made for this project, no third-party content   three lines of large text on a plain page (Live Text check)
