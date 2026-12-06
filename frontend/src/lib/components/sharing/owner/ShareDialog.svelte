@@ -34,6 +34,7 @@
   import { ReadState } from '$lib/sharing/readState.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import DetailsPicker from './DetailsPicker.svelte';
+  import PlateTextSwitch from './PlateTextSwitch.svelte';
   import GrantList from './GrantList.svelte';
   import LinkCreated from './LinkCreated.svelte';
   import LinkForm from './LinkForm.svelte';
@@ -190,6 +191,12 @@
                 </span>
               </span>
             </label>
+            <PlateTextSwitch
+              checked={s.settings.include_plate_text}
+              disabled={busy}
+              testid="share-plate-text"
+              onchange={(on) => void save({ ...s.settings, include_plate_text: on })}
+            />
             <label class="flex items-start gap-3 text-body text-fg-1 touch:min-h-11">
               <input
                 type="checkbox"
