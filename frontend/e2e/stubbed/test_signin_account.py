@@ -120,12 +120,14 @@ def _landing(page, app_url) -> None:
 
 
 def _open_tab(page, label: str) -> None:
-    """The account tabs are links; on a phone they become one select (the kit's Tabs)."""
-    select = page.get_by_label('Account sections')
-    if select.count() and select.first.evaluate('el => el.tagName') == 'SELECT':
-        select.first.select_option(label=label)
+    """The account sections are links of the settings nav; on a phone the nav is a list behind the
+    "Settings" back control."""
+    to_list = page.get_by_test_id('settings-to-list')
+    if to_list.count():
+        to_list.click()
+        page.get_by_test_id('settings-list').get_by_role('link', name=label, exact=True).click()
     else:
-        page.get_by_role('link', name=label).click()
+        page.get_by_test_id('sidebar-nav').get_by_role('link', name=label, exact=True).click()
 
 
 def _no_sideways_scroll(page) -> None:
