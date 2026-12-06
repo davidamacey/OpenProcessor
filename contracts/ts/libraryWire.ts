@@ -1787,6 +1787,7 @@ export interface IdentityTextPolicy {
   modes_offered: string[];
   raw_retention_days: number | null;
   revision: number;
+  purge_job_id: string | null;
 }
 
 export interface IdentityTextPolicyUpdate {

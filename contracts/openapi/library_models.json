@@ -15911,6 +15911,7 @@
               "off",
               "raw"
             ],
+            "purge_job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
             "raw_retention_days": null,
             "revision": 1
           }
@@ -15955,6 +15956,19 @@
             "title": "Modes Offered",
             "type": "array"
           },
+          "purge_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set only by the `PUT` that turns a library to `off`: the `identity_text_purge` job it started, which removes the readings stored before (`GET .../jobs/{job_id}` reports its counts). Null otherwise, also when the job could not start at once (another text job was running): the periodic check starts it.",
+            "title": "Purge Job Id"
+          },
           "raw_retention_days": {
             "anyOf": [
               {
@@ -15979,7 +15993,8 @@
           "effective_mode",
           "modes_offered",
           "raw_retention_days",
-          "revision"
+          "revision",
+          "purge_job_id"
         ],
         "title": "IdentityTextPolicy",
         "type": "object"

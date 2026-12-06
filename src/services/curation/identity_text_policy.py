@@ -3,8 +3,11 @@
 A project with no row reads as ``raw`` (text on an object is read by default); the first ``PUT``
 (``expected_revision`` 0) creates the row and later ones carry the revision they read. The mode a project asks for may not be above the
 deployment ceiling (``OP_IDENTITY_TEXT_MAX_MODE``); the mode it gets is the lower of the two
-(:func:`src.config.identity_text.effective_mode`). Going from ``raw`` to ``off`` keeps what is stored
-until a purge (``./openprocessor identity-text purge``): this module deletes nothing.
+(:func:`src.config.identity_text.effective_mode`). A mode change deletes nothing here: a library that turns to
+``off`` through :func:`change_policy` has the purge job (``identity_text_purge``) queued in the same request; a
+library that turns ``off`` any other way (the deployment ceiling) is found by the periodic check
+(:mod:`src.services.periodic.identity_text_purge`); a workspace is purged by ``./openprocessor identity-text
+purge``.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.identity_text import MODES, effective_mode, identity_text_ceiling
+from src.core.exceptions import RequestRejectedError
 from src.db.repos.config import DEFAULT_ACTOR
 from src.db.repos.identity_text_policies import (
     PolicyRevisionConflictError,
@@ -25,12 +29,18 @@ from src.schemas.curation.library_identity_text import (
     IdentityTextPolicy,
     IdentityTextPolicyUpdate,
 )
+from src.services.curation.identity_text_mode import project_is_library
+from src.services.jobs.service import start_job
 
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+PURGE_KIND = 'identity_text_purge'
+REQUESTER = 'api'
 
 
 class PolicyRefusedError(ValueError):
@@ -82,10 +92,24 @@ async def clone_policy(session: AsyncSession, source_id: uuid.UUID, target_id: u
     return True
 
 
+async def _start_purge(session: AsyncSession, project_id: uuid.UUID) -> str | None:
+    """Queue the library's purge; the job id, or ``None`` when another text job holds the project's
+    exclusive group (``job_busy``): the periodic check starts the purge once that job ends."""
+    try:
+        started = await start_job(session, PURGE_KIND, project_id, requested_by=REQUESTER)
+    except RequestRejectedError as exc:
+        if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
+            return None
+        raise
+    return str(started.job.id)
+
+
 async def change_policy(
     session: AsyncSession, project_id: uuid.UUID, body: IdentityTextPolicyUpdate
 ) -> IdentityTextPolicy:
-    """Write the policy and answer it as it now reads.
+    """Write the policy and answer it as it now reads. A library whose effective mode turns to
+    ``off`` here (it was not ``off`` before) gets its purge job queued after the write commits; the
+    answer names it in ``purge_job_id``. The job is not run inline.
 
     Raises:
         PolicyRefusedError: the mode is above the ceiling (422), or the revision is stale (409).
@@ -99,6 +123,7 @@ async def change_policy(
         )
     try:
         async with project_tx(session, project_id):
+            before = await read_policy(session, project_id)
             row = await put_policy(
                 session,
                 project_id,
@@ -107,10 +132,15 @@ async def change_policy(
                 expected_revision=body.expected_revision,
                 by=DEFAULT_ACTOR,
             )
+            library = await project_is_library(session, project_id)
     except PolicyRevisionConflictError as exc:
         raise PolicyRefusedError(
             409,
             'revision_conflict',
             f'The policy changed since you read it (revision {exc.current_revision}).',
         ) from exc
-    return _wire(row)
+    policy = _wire(row)
+    was_off = effective_mode(None if before is None else before.mode) == 'off'
+    if library and policy.effective_mode == 'off' and not was_off:
+        return policy.model_copy(update={'purge_job_id': await _start_purge(session, project_id)})
+    return policy

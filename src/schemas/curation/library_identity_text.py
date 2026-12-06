@@ -63,6 +63,7 @@ class IdentityTextPolicy(LibraryResponse):
             'modes_offered': ['off', 'raw'],
             'raw_retention_days': None,
             'revision': 1,
+            'purge_job_id': JOB_ID,
         },
     )
 
@@ -83,6 +84,13 @@ class IdentityTextPolicy(LibraryResponse):
     )
     revision: int = Field(
         description='Send it back as `expected_revision`; 0 while the project has no policy row.'
+    )
+    purge_job_id: str | None = Field(
+        default=None,
+        description='Set only by the `PUT` that turns a library to `off`: the `identity_text_purge` job '
+        'it started, which removes the readings stored before (`GET .../jobs/{job_id}` reports its '
+        'counts). Null otherwise, also when the job could not start at once (another text job was '
+        'running): the periodic check starts it.',
     )
 
     @model_validator(mode='after')
