@@ -195,6 +195,28 @@ def case_similarities(
     ], None
 
 
+def ssim_verdict(similarities: Sequence[float], why: str | None) -> dict[str, Any]:
+    """The bar ``vision_ssim_below_95`` over the placed pictures' SSIM, or "not measured" with the reason."""
+    if why is None and similarities:
+        return verdict(
+            'vision_ssim_below_95', sum(s < SSIM_MIN for s in similarities), len(similarities)
+        )
+    return not_measured('vision_ssim_below_95', why or 'no photo slot')
+
+
+def row_crops(kit: Kit) -> list[dict[str, Any]]:
+    """The crop check alone, no render and no judge: each placed picture of the recorded PDFs against its served cut."""
+    similarities: list[float] = []
+    why: str | None = None
+    for case in vision_cases(kit):
+        found, unpaired = case_similarities(
+            kit, case, kit.api.get(f'/library/prints/{case.print_id}')
+        )
+        similarities += found
+        why = why or unpaired
+    return [ssim_verdict(similarities, why)]
+
+
 def vision_cases(kit: Kit) -> list[Case]:
     found = [c for c in kit.cases.all() if c.row in VISION_ROWS and c.media == 'pdf']
     if not found:
@@ -278,16 +300,7 @@ def vision_score(kit: Kit) -> list[dict[str, Any]]:
         verdict('vision_defect_pages', defect, len(pages)),
         verdict('vision_pages_good', good, len(pages)),
     ]
-    if mechanical['measured']:
-        rows.append(
-            verdict(
-                'vision_ssim_below_95',
-                sum(s < SSIM_MIN for s in mechanical['ssim']),
-                len(mechanical['ssim']),
-            )
-        )
-    else:
-        rows.append(not_measured('vision_ssim_below_95', str(mechanical['reason'])))
+    rows.append(ssim_verdict(mechanical['ssim'], mechanical['reason']))
     return rows
 
 

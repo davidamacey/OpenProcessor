@@ -21,6 +21,8 @@ them. The kit runs once per image encoder: one project on PE, one on MobileCLIP 
     # 3. the vision check: render every page, then the judge fills judgements.json, then score
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --row vision --prepare
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --row vision --score
+    # the crop check alone (each placed picture of the shipped PDFs against the cut the layout asked for, SSIM 0.95):
+    python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --row crops
 
 The product's own routes are called by the names of ``chapters/12_lanes/INTERFACE.md`` section 11 and read with the
 models of section 12 (``PrintDocument`` pages, slots and texts); a field a route does not serve stops the row with
@@ -204,6 +206,7 @@ ROW_FUNCTIONS = {
     'faces': rows_layout.row_faces,
     'resolution': rows_layout.row_resolution,
     'eligibility': rows_eligibility.row_eligibility,
+    'crops': vision.row_crops,
     'vision': vision.row_vision,
 }
 
