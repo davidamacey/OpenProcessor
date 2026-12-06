@@ -1,4 +1,5 @@
 import Foundation
+import struct OPPhoneCore.PairingPreview
 
 @testable import Cropwright
 
@@ -20,6 +21,25 @@ final class FakeDirectory: ServerDirectory {
   var libraries: Result<[Library], Error> = .success([FakeDirectory.library])
   var forget: Result<Void, Error> = .success(())
   private(set) var forgotten: [String] = []
+  var preview: Result<PairingPreview, Error> = .success(FakeDirectory.pairingPreview)
+  var claim: Result<Void, Error> = .success(())
+  /// What each poll answers, in order; the last one repeats.
+  var tokens: [Result<String, Error>] = [.success("op_paired_key")]
+  private(set) var claims: [Claim] = []
+  private(set) var polls: [Poll] = []
+
+  struct Claim {
+    let code: String
+    let deviceName: String
+    let challenge: String
+  }
+
+  struct Poll {
+    let code: String
+    let verifier: String
+  }
+
+  static let pairingPreview = PairingPreview(account: "Anna", library: "Family photos", project: "family")
 
   static let library = Library(
     slug: "family", displayName: "Family photos", kind: "library", writable: true, selectable: true)
@@ -31,6 +51,20 @@ final class FakeDirectory: ServerDirectory {
   func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws {
     forgotten.append(deviceID)
     try forget.get()
+  }
+}
+
+extension FakeDirectory {
+  func pairingPreview(server: URL, code: String) async throws -> PairingPreview { try preview.get() }
+
+  func pairingClaim(server: URL, code: String, deviceName: String, challenge: String) async throws {
+    claims.append(Claim(code: code, deviceName: deviceName, challenge: challenge))
+    try claim.get()
+  }
+
+  func pairingToken(server: URL, code: String, verifier: String) async throws -> String {
+    polls.append(Poll(code: code, verifier: verifier))
+    return try tokens[min(polls.count - 1, tokens.count - 1)].get()
   }
 }
 
@@ -59,7 +93,7 @@ final class ModelRig {
   private let suite: String
   private let folder: URL
 
-  init() {
+  init(pairingPoll: PairingPoll = PairingPoll(interval: 0.01, window: 5)) {
     (defaults, suite) = makeDefaults()
     folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
     let environment = AppEnvironment(
@@ -67,7 +101,8 @@ final class ModelRig {
       trust: ServerTrust(defaults: defaults), directory: directory, signIn: FakeSignIn(),
       paths: AppPaths(
         support: folder.appendingPathComponent("support"), caches: folder.appendingPathComponent("caches")),
-      deviceName: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0")
+      deviceName: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0",
+      pairingPoll: pairingPoll)
     model = AppModel(environment: environment)
   }
 

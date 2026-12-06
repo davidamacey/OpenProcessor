@@ -47,6 +47,20 @@ final class StubServerDirectory: ServerDirectory {
   func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws {
     try await step(.register)
   }
+
+  func pairingPreview(server: URL, code: String) async throws -> PairingPreview {
+    try await step(.status)
+    return PairingPreview(account: "Anna", library: "Family photos", project: StubLaunch.seededLibrary)
+  }
+
+  func pairingClaim(server: URL, code: String, deviceName: String, challenge: String) async throws {
+    try await step(.status)
+  }
+
+  func pairingToken(server: URL, code: String, verifier: String) async throws -> String {
+    try await step(.status)
+    return StubLaunch.seededSecret
+  }
 }
 
 /// Stub sign-in: the system browser is not opened; the code comes back at once.

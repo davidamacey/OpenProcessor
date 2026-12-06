@@ -1,23 +1,34 @@
 import Foundation
 import OPPhoneCore
 
-/// The three server calls that come before a library is chosen or after the device is forgotten, so the
+/// The server calls that come before a library is chosen or after the device is forgotten, so the
 /// core (which is bound to one library) does not make them: the sign-in methods, the person's
-/// libraries, and the forgetting of this device.
+/// libraries, the forgetting of this device, and the three steps of joining by approval on the signed-in
+/// computer (RFC 8628 shape: preview, claim, then poll for the key).
 protocol ServerDirectory {
   func authStatus(server: URL) async throws -> AuthStatus
   func libraries(server: URL, secret: String) async throws -> [Library]
   func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws
+  /// Whose account and which library the scanned pairing code joins.
+  func pairingPreview(server: URL, code: String) async throws -> PairingPreview
+  /// Ask to join under `deviceName`; `challenge` is the S256 challenge of the verifier kept for `pairingToken`.
+  func pairingClaim(server: URL, code: String, deviceName: String, challenge: String) async throws
+  /// One poll for the device key's secret. The refusal's code says what to do: `authorization_pending`
+  /// (ask again after the interval), `slow_down` (wait longer), or an end (`access_denied`, `expired_token`,
+  /// `device_code_invalid`).
+  func pairingToken(server: URL, code: String, verifier: String) async throws -> String
 }
 
 /// The live implementation over `URLSession`. Failures become the core's `PhoneError`, so the screens
 /// have one kind of failure to show.
 struct HTTPServerDirectory: ServerDirectory {
   let session: URLSession
+  let trust: ServerTrust
 
   /// A session whose server-trust challenges `trust` answers: by the pinned key when the connect code carried
   /// one, by the system otherwise.
   init(trust: ServerTrust) {
+    self.trust = trust
     session = URLSession(
       configuration: .default, delegate: PinnedSessionDelegate(trust: trust), delegateQueue: nil)
   }
@@ -47,6 +58,25 @@ struct HTTPServerDirectory: ServerDirectory {
       server, path: "/curation/projects/\(library)/library/phone/devices/\(deviceID)", secret: secret)
     forget.httpMethod = "DELETE"
     _ = try await send(forget)
+  }
+
+  /// The pairing calls are the core's (`Directory`), so the wire names and the refusal codes are the Rust
+  /// client's in one place; the connect code's pinned key, when it carried one, is its trust too.
+  private func directory(_ server: URL) throws -> Directory {
+    try Directory.open(serverUrl: server.absoluteString, credential: nil, serverPin: trust.pin?.base64)
+  }
+
+  func pairingPreview(server: URL, code: String) async throws -> PairingPreview {
+    try await directory(server).pairingPreview(code: code, cancel: CancelToken())
+  }
+
+  func pairingClaim(server: URL, code: String, deviceName: String, challenge: String) async throws {
+    try await directory(server).pairingClaim(
+      code: code, deviceName: deviceName, platform: .ios, challenge: challenge, cancel: CancelToken())
+  }
+
+  func pairingToken(server: URL, code: String, verifier: String) async throws -> String {
+    try await directory(server).pairingToken(code: code, codeVerifier: verifier, cancel: CancelToken())
   }
 
   static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

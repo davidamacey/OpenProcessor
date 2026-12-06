@@ -4,6 +4,8 @@ import Observation
 
 /// The connect flow and what it leaves behind: the server, the device key, the chosen library and the
 /// open core. Screens read its state; every server answer reaches it through the core or the directory.
+/// There are two ways in: sign in at the server's own page in the system browser, or (when the scanned code
+/// carries a pairing) approve this iPhone on the signed-in computer.
 @MainActor
 @Observable
 final class AppModel {
@@ -17,6 +19,10 @@ final class AppModel {
     case failed(String)
     case offered(AuthStatus)
     case signingIn
+    /// The scanned code names an account and a library; the person says whether to join.
+    case confirm(PairingPreview)
+    /// This iPhone asked to join and the computer has not answered yet.
+    case awaitingApproval(PairingPreview)
   }
 
   enum LibrariesState: Equatable {
@@ -38,7 +44,8 @@ final class AppModel {
 
   private(set) var phase: Phase = .connect
   var address = ""
-  private(set) var connect: ConnectState = .empty
+  /// Read by the screens; the connect flows (here and in `AppModel+Pairing`) are the only writers.
+  var connect: ConnectState = .empty
   private(set) var libraries: LibrariesState = .loading
   private(set) var registration: RegistrationState = .working
   private(set) var libraryName: String?
@@ -49,11 +56,14 @@ final class AppModel {
 
   let settings: DeviceSettings
   let environment: AppEnvironment
-  private var server: URL?
+  var server: URL?
   /// The address a scanned code named: only it keeps the pin the code carried; a typed address is the system's trust.
-  private var scannedServer: URL?
-  private var libraryHint: String?
+  var scannedServer: URL?
+  var libraryHint: String?
   private var librarySlug: String?
+  /// The scanned pairing code, kept from the preview until the pairing ends one way or another.
+  var pairingCode: String?
+  var pairingTask: Task<Void, Never>?
   private let cancel = CancelToken()
 
   init(environment: AppEnvironment) {
@@ -151,7 +161,7 @@ final class AppModel {
     libraryHint = payload.library
     scannedServer = payload.server
     environment.trust.use(payload.pin)
-    await checkServer()
+    await openScanned(pairing: payload.pairing, server: payload.server)
   }
 
   func signIn() async {
@@ -168,13 +178,7 @@ final class AppModel {
       let connector = try openCore(library: nil, secret: nil)
       let secret = try await connector.exchangeCode(
         code: result.code, codeVerifier: proof.verifier, cancel: cancel)
-      try environment.secrets.write(secret, account: SecretAccount.deviceKey)
-      environment.defaults.set(server.absoluteString, forKey: Stored.server)
-      environment.trust.keep()
-      try? FileManager.default.removeItem(at: environment.paths.data(for: nil))
-      phase = .chooseLibrary
-      libraries = .loading
-      await loadLibraries()
+      try await adopt(secret: secret, server: server)
     } catch SignInFailure.cancelled {
       await checkServer()
     } catch SignInFailure.mismatch {
@@ -182,6 +186,17 @@ final class AppModel {
     } catch {
       connect = .failed(Self.sentence(for: error))
     }
+  }
+
+  /// The device key is in hand, by either way in: keep it with the server, then choose a library.
+  func adopt(secret: String, server: URL) async throws {
+    try environment.secrets.write(secret, account: SecretAccount.deviceKey)
+    environment.defaults.set(server.absoluteString, forKey: Stored.server)
+    environment.trust.keep()
+    try? FileManager.default.removeItem(at: environment.paths.data(for: nil))
+    phase = .chooseLibrary
+    libraries = .loading
+    await loadLibraries()
   }
 
   // MARK: Library
