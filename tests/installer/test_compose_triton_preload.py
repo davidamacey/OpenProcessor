@@ -16,6 +16,8 @@ import pytest
 import yaml
 from compose._helpers import REPO_ROOT, ComposeLoader, default_triton_preload
 
+from src.config.faces import FRAME_ENGINE_FACE_MODELS
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,7 +59,9 @@ def test_faces_off_drops_exactly_the_face_models_from_the_default_list(
     done = _bash('compose_triton_preload "$1"', str(inst))
     assert done.returncode == 0, done.stderr
     default = default_triton_preload()
-    assert set(default) >= FACE_MODELS
+    assert set(default) & FACE_MODELS == FRAME_ENGINE_FACE_MODELS, (
+        'the default list preloads the frame engine face builds only'
+    )
     assert done.stdout.strip().split(',') == [m for m in default if m not in FACE_MODELS]
 
 

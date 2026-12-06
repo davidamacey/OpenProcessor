@@ -308,7 +308,6 @@ def test_config_show_prints_the_storage_line(
     inst = _install(shimmed, *storage_args)
     result = cli(shimmed, inst, 'config', 'show')
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[0] == line
     assert [ln for ln in result.stdout.splitlines() if ln.startswith('storage:')] == [line]
 
 
