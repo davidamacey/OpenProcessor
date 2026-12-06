@@ -640,9 +640,10 @@ def test_a_second_run_changes_nothing(w) -> None:
     _put_points(w, POINT_VERSION, LOUVRE)
     key = _located(w, 1, 48.8610, 2.3380)
     _batch(w, [key], 'store', POINT_VERSION)
-    first = w.sql('SELECT point_gers_id, locality, geonames_id FROM photo_places')
+    read = 'SELECT point_gers_id, locality, geonames_id FROM photo_places WHERE photo_key = %s'
+    first = w.sql(read, key)
     _batch(w, [key], 'store', POINT_VERSION)
-    assert w.sql('SELECT point_gers_id, locality, geonames_id FROM photo_places') == first
+    assert w.sql(read, key) == first
     assert first[0][0] == gid(7)
 
 
