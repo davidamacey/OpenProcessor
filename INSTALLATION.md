@@ -206,6 +206,7 @@ Every flag also has an environment variable (the flag wins).
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | Triton instance profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the Triton card) |
+| `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
 | `--vlm-model-id ID` | `OP_VLM_CATALOG_ID` | choose a VLM catalog entry explicitly |
@@ -529,6 +530,34 @@ with a release, through `backup now` and `backup restore`.
 reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. A user of the GPU-arbiter overlay
 must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker`.
 
+### Footprint: tiny, small or standard
+
+The footprint is the host-wide size of the install: how many containers run, how much memory the database,
+the queue and the API may take, and which models Triton keeps loaded. It is `OP_FOOTPRINT` in `.env`.
+
+| Footprint | For | Needs at least | Layout |
+|---|---|---|---|
+| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the Triton card | home layout: two merged workers, models loaded on demand, staged ingest |
+| `small` | a homelab or a small cloud box | 14 GiB of RAM, 7 GiB free VRAM | home layout |
+| `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | one container per queue (the layout before footprints) |
+
+`--footprint auto`, the default on a fresh install, picks the largest one the host holds: the RAM Docker gets
+(`MemTotal`, which under WSL2 is the WSL VM's limit, not the laptop's) and the free VRAM of the Triton card. A host
+below even `tiny` is refused with exit code 4 and the sentence names the short resource; `--force` installs anyway.
+An explicit `--footprint` below its floors is refused the same way. On WSL2 the refusal prints the `.wslconfig`
+line that gives the VM the memory. The install prints a `FOOT` line with the choice, and the `OFF` line names what
+the footprint leaves out. A card with too little memory for PE-Core still needs `--encoder mobileclip`, your
+acceptance of Apple's license, as on any install. A re-run or an upgrade keeps the installed footprint; an install
+made before footprints existed stays `standard`. A home footprint cannot be combined with the Docker-socket GPU
+arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
+
+The footprint's values (worker counts, PostgreSQL and Valkey memory, Triton preload list) are written into
+`.env`; one you edited yourself is kept. `./openprocessor footprint` shows the footprint, its layout and the
+values in force, and `./openprocessor footprint set tiny|small|standard|auto` re-runs the installer with it,
+rewrites the values and restarts the services. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
+writes the same values into a new `.env`. The numbers are proposals until the measurement wave replaces them
+([Deployment and GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)).
+
 ### API worker count
 
 `API_WORKERS` in `.env` is the one knob. Compose passes it to the `api-py` service (the Python API behind the Rust front on the API port) as `WEB_CONCURRENCY`, which uvicorn
@@ -635,7 +664,9 @@ directory created. Run `./openprocessor help` for the list.
 | `export <model>` / `download <model>` | export to TensorRT / download weights. Targets include `all`, `essential`, `status`; `export` also takes `yolo`, `scrfd`, `arcface`, `clip-image`, `clip-text`, `ocr`; `download` also takes `ocr` |
 | `curation [up\|down\|logs\|status]` | start, stop, follow or list the curation workers (`status` is the default) |
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
-| `config show` | print `.env` with every token, key, secret and password redacted |
+| `config show` | print the `footprint:`, `storage:` and `upload:` lines, then `.env` with every token, key, secret and password redacted |
+| `footprint [show]` | the footprint of this install, its layout, the tiers that are off and the values in force |
+| `footprint set auto\|tiny\|small\|standard` | change the footprint: runs this install's installer with `--footprint` (it checks the host, rewrites the values and restarts the services) |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
 | `quarantine on\|off\|status` | switch the quarantine overlay (`docker-compose.quarantine.yml`, [Quarantine](docs/CURATION.md#quarantine)): writes `OP_QUARANTINE_OVERLAY` in `.env`, runs `up -d` so only the services whose configuration changed are recreated, and prints whether `api` mounts the sources folder writable or read-only |
