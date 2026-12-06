@@ -1,8 +1,9 @@
 // DeepStream's batch meta, read into the core's FrameObs, one per frame of the batch.
 //
 // Reads: each frame's slot (pad_index, the mux pad sink_<slot>), time (buf_pts, the original PTS,
-// turned into stream time by the slot's clock), size (the surface: the slot's converter already
-// turned it upright and the mux does not scale), whether the detectors ran (bInferDone), its
+// turned into seconds from the presentation start by the slot's clock), size (the surface: the
+// slot's converter already turned it upright and the mux does not scale), whether the detectors
+// ran (bInferDone), its
 // objects (target id, the parent of a face of path P, the detector's gie-unique-id, class, box,
 // confidence) and the tracker's terminated list (NVDS_TRACKER_TERMINATED_LIST_META, batch user
 // meta, streamID = pad_index). A surface in host memory counts its bytes as host frame bytes; on a

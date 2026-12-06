@@ -195,9 +195,9 @@ void SlotBin::seek() {
   const auto flags = static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT |
                                                GST_SEEK_FLAG_SNAP_BEFORE);
   gate_ = Gate::kSeekSent;
+  // start_s counts from the presentation start; the seek is in stream time.
   if (gst_element_seek(uri_, 1.0, GST_FORMAT_TIME, flags, GST_SEEK_TYPE_SET,
-                       static_cast<gint64>(start_s_ * GST_SECOND), GST_SEEK_TYPE_NONE,
-                       0) == FALSE) {
+                       clock_->seek_position_ns(start_s_), GST_SEEK_TYPE_NONE, 0) == FALSE) {
     // A source that cannot seek is analysed from its start: frames before start_s are kept
     // anyway (windows upsert).
     gate_ = Gate::kOpen;
@@ -237,10 +237,19 @@ void SlotBin::on_deep_element_added(GstBin* /*bin*/, GstBin* /*sub*/, GstElement
     return;
   }
   const gchar* klass = gst_element_factory_get_metadata(factory, GST_ELEMENT_METADATA_KLASS);
-  if (klass == nullptr || std::strstr(klass, "Video") == nullptr) {
+  if (klass == nullptr) {
     return;
   }
   auto* s = static_cast<SlotBin*>(self);
+  if (std::strstr(klass, "Demuxer") != nullptr) {
+    // Every stream of the file, the sound too (the slot never decodes it), sets the start times
+    // count from.
+    watch_stream_starts(element, s->clock_);
+    return;
+  }
+  if (std::strstr(klass, "Video") == nullptr) {
+    return;
+  }
   if (std::strstr(klass, "Parser") != nullptr) {
     // decodebin adds the parser before linking it, so the probe sees its first CAPS event.
     GstPad* sink = gst_element_get_static_pad(element, "sink");
