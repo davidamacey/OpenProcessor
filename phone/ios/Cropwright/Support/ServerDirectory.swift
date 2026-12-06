@@ -13,7 +13,14 @@ protocol ServerDirectory {
 /// The live implementation over `URLSession`. Failures become the core's `PhoneError`, so the screens
 /// have one kind of failure to show.
 struct HTTPServerDirectory: ServerDirectory {
-  var session: URLSession = .shared
+  let session: URLSession
+
+  /// A session whose server-trust challenges `trust` answers: by the pinned key when the connect code carried
+  /// one, by the system otherwise.
+  init(trust: ServerTrust) {
+    session = URLSession(
+      configuration: .default, delegate: PinnedSessionDelegate(trust: trust), delegateQueue: nil)
+  }
 
   func authStatus(server: URL) async throws -> AuthStatus {
     let data = try await send(request(server, path: "/curation/auth/status", secret: nil))

@@ -32,6 +32,7 @@ struct AppEnvironment {
   var stub: StubLaunch?
   var defaults: UserDefaults
   var secrets: SecretStore
+  var trust: ServerTrust
   var directory: ServerDirectory
   var signIn: WebSignIn
   var paths: AppPaths
@@ -46,6 +47,7 @@ struct AppEnvironment {
     let stub = StubLaunch(arguments: arguments)
     let paths = AppPaths.standard()
     let secrets = KeychainStore(service: keychainService)
+    let trust = ServerTrust(defaults: .standard)
     let directory: ServerDirectory
     let signIn: WebSignIn
     if let stub {
@@ -62,11 +64,12 @@ struct AppEnvironment {
       directory = StubServerDirectory(stub: stub, sentences: sentences)
       signIn = StubWebSignIn(stub: stub)
     } else {
-      directory = HTTPServerDirectory()
+      directory = HTTPServerDirectory(trust: trust)
       signIn = SystemBrowserSignIn()
     }
     return AppEnvironment(
-      stub: stub, defaults: .standard, secrets: secrets, directory: directory, signIn: signIn,
+      stub: stub, defaults: .standard, secrets: secrets, trust: trust, directory: directory,
+      signIn: signIn,
       paths: paths, deviceName: UIDevice.current.name, osVersion: UIDevice.current.systemVersion,
       appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")
   }

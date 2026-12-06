@@ -26,6 +26,7 @@ private val Context.backupStore by preferencesDataStore(name = "backup")
 object BackupServices {
   // The keys AppModel stores the connection under (its private `Stored`).
   private const val SERVER = "server_url"
+  private const val SERVER_PIN = "server_pin"
   private const val LIBRARY = "library_slug"
 
   fun folders(context: Context) = BackupFolders(context.backupStore)
@@ -46,6 +47,7 @@ object BackupServices {
         deviceId = deviceId,
         credential = key,
         cacheCapBytes = env.settings.current().capBytes,
+        serverPin = env.stored.get(SERVER_PIN),
       )
     val core = withContext(env.io) { env.openCore(config) }
     return build(app, env, core, library)

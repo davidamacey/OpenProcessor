@@ -115,6 +115,7 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   static let bodyLimit = 65_536
 
   private let ledger: any UploadLedger
+  private let trust: ServerTrust
   private let exporter: ResourceExporter
   private let clock: @Sendable () -> Date
   private let onEventsFinished: @Sendable () -> Void
@@ -123,11 +124,13 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   private let bodies = Mutex<[Int: Data]>([:])
 
   init(
-    ledger: any UploadLedger, exporter: ResourceExporter, clock: @escaping @Sendable () -> Date = { Date() },
+    ledger: any UploadLedger, exporter: ResourceExporter, trust: ServerTrust = ServerTrust(),
+    clock: @escaping @Sendable () -> Date = { Date() },
     onEventsFinished: @escaping @Sendable () -> Void = {},
     onAccepted: @escaping @Sendable (ResourceKey) -> Void = { _ in }
   ) {
     self.ledger = ledger
+    self.trust = trust
     self.exporter = exporter
     self.clock = clock
     self.onEventsFinished = onEventsFinished
@@ -209,6 +212,17 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   }
 
   // MARK: Delegate
+
+  /// The server's certificate: the pinned key decides when the connect code carried one. For a background
+  /// session the system relaunches the app to answer this challenge when it is not running.
+  /// https://developer.apple.com/documentation/foundation/urlsessiondelegate/urlsession(_:didreceive:completionhandler:)
+  func urlSession(
+    _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    let answer = trust.answer(challenge)
+    completionHandler(answer.disposition, answer.credential)
+  }
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     received(data, task: dataTask.taskIdentifier)

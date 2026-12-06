@@ -22,6 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+/** The base64 SHA-256 of a certificate key, as a scanned code carries it. */
+private const val PIN = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppModelTest {
   private lateinit var folder: File
@@ -242,6 +245,44 @@ class AppModelTest {
       advanceUntilIdle()
       assertEquals(Phase.Ready, model.state.value.phase)
       assertEquals("family", rig.requests.single().library)
+    }
+
+  @Test
+  fun scannedKeyIsUsedForTheStatusTheSignInAndTheOpenedCoresAndKeptForTheNextRun() =
+    runTest {
+      val model = model()
+      model.useScanned("""{"server_url": "https://10.0.0.5:5185", "library": "family", "pin": "$PIN"}""")
+      advanceUntilIdle()
+      model.signIn()
+      advanceUntilIdle()
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals(listOf(PIN), rig.pinsUsed.distinct().filterNotNull())
+      assertEquals(setOf(PIN), rig.opens.map { it.serverPin }.toSet())
+      assertEquals(PIN, rig.plain.held["server_pin"])
+    }
+
+  @Test
+  fun anAddressTypedByHandUsesTheSystemsTrust() =
+    runTest {
+      val model = model()
+      model.useScanned("""{"server_url": "https://10.0.0.5:5185", "pin": "$PIN"}""")
+      advanceUntilIdle()
+      model.setAddress("https://photos.example.org")
+      model.checkServer()
+      advanceUntilIdle()
+      assertEquals(null, rig.pinsUsed.last())
+    }
+
+  @Test
+  fun aPhoneSignedInWithAKeyOpensItsCoreWithThatKey() =
+    runTest {
+      val model =
+        model {
+          signedInBefore(library = "family")
+          plain.held["server_pin"] = PIN
+        }
+      assertEquals(Phase.Ready, model.state.value.phase)
+      assertEquals(PIN, rig.opens.single().serverPin)
     }
 
   @Test

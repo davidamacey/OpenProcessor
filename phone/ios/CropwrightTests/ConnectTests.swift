@@ -21,6 +21,20 @@ import Testing
     #expect(payload?.library == "family")
   }
 
+  @Test func qrCodeMayCarryTheKeyOfTheServersCertificate() {
+    let pin = Data(repeating: 7, count: 32).base64EncodedString()
+    let payload = ConnectPayload.parse(
+      #"{"server_url": "https://10.0.0.5:5185", "library": "family", "pin": "\#(pin)"}"#)
+    #expect(payload?.pin?.base64 == pin)
+    #expect(ConnectPayload.parse(#"{"server_url": "https://10.0.0.5:5185"}"#)?.pin == nil)
+  }
+
+  @Test func aKeyThatIsNotASha256OrBesideAPlainAddressIsNotACodeOfOurs() {
+    #expect(ConnectPayload.parse(#"{"server_url": "https://10.0.0.5:5185", "pin": "AAAA"}"#) == nil)
+    let pin = Data(repeating: 7, count: 32).base64EncodedString()
+    #expect(ConnectPayload.parse(#"{"server_url": "http://10.0.0.5:4603", "pin": "\#(pin)"}"#) == nil)
+  }
+
   @Test func qrCodeThatIsNotAPhoneConnectIsRefused() {
     #expect(ConnectPayload.parse("hello") == nil)
     #expect(ConnectPayload.parse(#"{"server_url": "nonsense"}"#) == nil)

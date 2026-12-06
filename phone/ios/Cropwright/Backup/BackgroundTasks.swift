@@ -206,7 +206,7 @@ final class BackupCenter {
       network = FixedPath(current: PathSnapshot(satisfied: true, constrained: false, expensive: false))
     } else {
       let session = UploadSession(
-        ledger: CoreLedger(backup: backup), exporter: exporter,
+        ledger: CoreLedger(backup: backup), exporter: exporter, trust: environment.trust,
         onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } },
         onAccepted: { describeQueue.add($0.localRef) })
       session.connect()

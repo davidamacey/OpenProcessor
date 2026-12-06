@@ -49,6 +49,7 @@ class OfflineGateTest {
           deviceId = DEVICE,
           credential = args.getString("key"),
           cacheCapBytes = null,
+          serverPin = null,
         ),
       )
     } else {

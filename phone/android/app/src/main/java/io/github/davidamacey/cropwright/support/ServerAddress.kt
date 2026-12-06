@@ -32,17 +32,21 @@ object ServerAddress {
 }
 
 /**
- * What the Phones page's QR code carries: `JSON.stringify` of the served `PhoneConnect`,
- * `{"server_url": ..., "library": ...}` (no credential in it).
+ * What the Phones page's QR code carries: `{"server_url": ..., "library": ...}` and, while the install
+ * signs its certificate with its own authority, `"pin"`: the base64 SHA-256 of the key of the certificate the
+ * server serves (no credential in it). The app trusts exactly that key for this server, so nothing is installed
+ * on the phone.
  */
 data class ConnectPayload(
   val server: String,
   val library: String?,
+  val pin: String? = null,
 ) {
   @Serializable
   private data class Wire(
     @SerialName("server_url") val serverUrl: String,
     val library: String? = null,
+    val pin: String? = null,
   )
 
   companion object {
@@ -57,7 +61,9 @@ data class ConnectPayload(
           return null
         }
       val server = ServerAddress.normalise(wire.serverUrl) ?: return null
-      return ConnectPayload(server, wire.library)
+      // A key is only a way to trust a server over https: a pin beside a plain address is not a code of ours.
+      if (wire.pin != null && !server.startsWith("https://")) return null
+      return ConnectPayload(server, wire.library, wire.pin)
     }
   }
 }
