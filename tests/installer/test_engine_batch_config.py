@@ -9,6 +9,7 @@ The table is scripts/lib/trt_engine_batch.tsv; the exporters and the config pass
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
@@ -139,3 +140,27 @@ def test_heal_on_the_default_target_still_restores_the_backup_value(tmp_path: Pa
     cfg.write_text(re.sub(r'max_batch_size: \d+', 'max_batch_size: 16', cfg.read_text()))
     assert _heal(bash, tmp_path / 'models', 'default').returncode == 0
     assert _max_batch(cfg.read_text()) == 128
+
+
+@pytest.mark.parametrize('model', CONFIGURED)
+def test_micro_profile_configs_take_batch_4_with_one_preferred_size(
+    tmp_path: Path, bash, model: str
+) -> None:
+    """The tiny footprint's GPU profile: max_batch_size 4 and preferred [4] on every configured model
+    (docs/design/deployment_profiles_plan.md section 6.3), from the profile and not only from the cap."""
+    cfg = _plant(tmp_path, model)
+    result = _generate(bash, tmp_path, model, 'micro')
+    assert result.returncode == 0, result.stderr
+    text = cfg.read_text()
+    assert _max_batch(text) == 4
+    assert _preferred(text) in ([4], [])
+
+
+def test_micro_profile_names_one_preferred_size_like_its_file(bash) -> None:
+    profile = json.loads((REPO_ROOT / 'config_templates/profiles/micro.json').read_text())
+    out = bash(
+        'source scripts/lib/colors.sh; source scripts/lib/config.sh; get_batch_sizes_string micro'
+    )
+    assert [int(v) for v in out.stdout.split(',')] == profile['preferred_batch_sizes']
+    assert profile['max_batch_size'] == tbs.MICRO_MAX_BATCH
+    assert profile['instance_count'] == 1
