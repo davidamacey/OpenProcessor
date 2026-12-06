@@ -41,6 +41,7 @@ behavior in
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
 - Purge is a command-line job only: `./openprocessor identity-text purge --project SLUG [--dry-run | --yes]`
-  runs `identity_text_purge`; it refuses unless the project's own mode is `off` and its active region
-  profile marks identity text (`identity_text_not_marked`).
+  runs `identity_text_purge`; it refuses unless the project's own mode is `off` and, in a workspace,
+  its active region profile marks identity text (`identity_text_not_marked`). A library is always
+  marked, so its purge covers every item.
 - Nothing in this repository looks up a plate against a vehicle or a person.
