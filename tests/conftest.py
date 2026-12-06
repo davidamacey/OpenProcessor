@@ -618,12 +618,15 @@ def reference_region_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     example profile the same way a deployment does: ``OP_REGION_PROFILE_PATH``
     pointed at a profile file. No profile ships built in.
 
-    The example runs segmenter-only (empty ``detector_model``); the fixture
-    names a detector the way a deployment that exported its own would, so
-    the cascade tests exercise every leg. ``parent_classes`` is emptied (every
-    item in scope) because these tests drive the cascade over arbitrary class
-    names; the example's own vehicle scope is pinned by
-    ``tests/test_example_region_profiles.py``.
+    The example now ships the plate detector and reads each plate with the
+    reader pair; the cascade tests drive scripted doubles of one detector and
+    one PP-OCR recogniser, so the fixture pins the single-reader shape these
+    tests were written for (``text_reader`` both, ``text_recognizer`` ocr, no
+    shipped detector) and names a detector the way a deployment that exported
+    its own would, so they exercise every leg. ``parent_classes`` is emptied
+    (every item in scope) because these tests drive the cascade over arbitrary
+    class names. The example's own shape (detector, pair, vehicle scope) is
+    pinned by ``tests/curation/test_plate_example_profile.py``.
     """
     import json
 
@@ -636,7 +639,17 @@ def reference_region_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     )
     scope_free = tmp_path / 'reference_region_profile.json'
     scope_free.write_text(
-        json.dumps({**json.loads(example_path.read_text()), 'parent_classes': []}),
+        json.dumps(
+            {
+                **json.loads(example_path.read_text()),
+                'parent_classes': [],
+                'detector_model': '',
+                'text_reader': 'both',
+                'text_recognizer': 'ocr',
+                'text_line_reader_model': '',
+                'text_line_reader_version': '',
+            }
+        ),
         encoding='utf-8',
     )
     monkeypatch.setenv('OP_REGION_PROFILE_PATH', str(scope_free))
