@@ -44,6 +44,7 @@ in_login_session "$OP_RESULTS_DIR/build.log" xcodebuild build -project "$IOS_DIR
 }
 APP="$OP_DERIVED_DATA/Build/Products/$CONFIG-iphoneos/Cropwright.app"
 [[ -d $APP ]] || die "no app at $APP" 8
+[[ $CONFIG == Debug || ! -e $APP/gainmap_hevc_16x16.heic ]] || die "the UI tests' samples are in the Release app" 8
 say "install"
 xcrun devicectl device install app --device "$DEVICE_UDID" "$APP"
 xcrun devicectl device info apps --device "$DEVICE_UDID" --bundle-id io.github.davidamacey.cropwright

@@ -67,6 +67,9 @@ targets:
     platform: iOS
     sources:
       - path: Cropwright
+      # The UI tests' sample files, so the app can read them on a phone (HdrStub.readable); left out of Release.
+      - path: CropwrightUITests/HDR/Samples
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID)
@@ -75,6 +78,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The Rust core is a static library: its system dependencies link here.
         OTHER_LDFLAGS: "$(inherited) -lc++ -lresolv"
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "gainmap_hevc_16x16.heic jpeg_image.jpg text_sample.png NOTICE.txt"
     dependencies:
       - target: OPPhoneCore
       - framework: Generated/OPPhoneCore.xcframework
