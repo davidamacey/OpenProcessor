@@ -30,7 +30,7 @@ planner = library_plans.planner  # the fixture that builds (or reads) the librar
 
 def sql_of(statement: Any) -> str:
     """The repository statement with psycopg's parameter style."""
-    return re.sub(r':([a-z_]+)', r'%(\1)s', statement.text)
+    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
 def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
