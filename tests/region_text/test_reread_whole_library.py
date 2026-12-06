@@ -24,6 +24,7 @@ from src.services.curation import item_cuts, item_selection, region_text_reread 
 from src.services.curation.derived_files import DerivedBusyError
 from src.services.curation.item_selection import ItemSelection, filter_where
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
+from src.services.detection.region_text_read import PairReading
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
@@ -442,3 +443,64 @@ async def test_a_pause_or_a_cancel_does_not_close_the_run(world: _World) -> None
     assert cancelled.result is not None
     assert cancelled.result['cancelled'] is True
     assert world.finished == []
+
+
+PAIR_PROFILE = DetectionProfile(
+    name='pair',
+    text_crop_margin=0.0,
+    text_reader='ocr',
+    text_recognizer='pair',
+    text_line_reader_model='line_model',
+    text_line_reader_version='2',
+    ocr_rec_model='rec_model',
+    ocr_rec_version='7',
+)
+
+
+def _read_as(text: str | None) -> Any:
+    return SimpleNamespace(text=text, raw=text or '', confidence=0.9, char_min=0.8)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('ocr_text', 'tier', 'agreement'),
+    [(CANARY, 'confident', 'agree'), ('CANARYAAAA07', 'partial', 'disagree')],
+)
+async def test_a_pair_profile_stores_a_row_for_each_reader(
+    world: _World, ocr_text: str, tier: str, agreement: str
+) -> None:
+    world.profile = PAIR_PROFILE
+    world.reading = PairReading(_read_as(CANARY), _read_as(ocr_text))
+    world.pages = [_page(_item(_box()))]
+
+    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+
+    rows = {r['reader']: r for r in _rows(world)}
+    assert set(rows) == {'line_reader', 'ocr'}
+    assert (rows['line_reader']['text'], rows['ocr']['text']) == (CANARY, ocr_text)
+    assert rows['line_reader']['tier'] == tier
+    assert all(r['box_id'] == 'box-1' and r['run_id'] == RUN for r in rows.values())
+    assert isinstance(counts, dict)
+    assert (counts['boxes_read'], counts[tier]) == (1, 1), agreement
+
+
+@pytest.mark.asyncio
+async def test_a_pair_profile_whose_line_reader_is_missing_stores_the_ocr_row_alone(
+    world: _World,
+) -> None:
+    world.profile = PAIR_PROFILE
+    world.reading = PairReading(None, _read_as(CANARY))
+    world.pages = [_page(_item(_box()))]
+
+    await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+
+    assert [(r['reader'], r['tier']) for r in _rows(world)] == [('ocr', 'partial')]
+
+
+@pytest.mark.asyncio
+async def test_a_single_reader_profile_still_stores_one_ocr_row(world: _World) -> None:
+    world.pages = [_page(_item(_box()))]
+
+    await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+
+    assert [r['reader'] for r in _rows(world)] == ['ocr']

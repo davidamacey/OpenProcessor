@@ -42,7 +42,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
 from src.domain.region_text import TEXT_TIERS, ocr_reading_row, text_tier
-from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
+from src.domain.text_consensus import TEXT_SOURCE_LINE_READER, TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
 from src.services.accounts import service_keys
 from src.services.curation.identity_text_mode import (
     admitted_readings,
@@ -54,6 +54,7 @@ from src.services.curation.vlm_rows import assist_analyser_key, vlm_analyser_key
 from src.services.curation.wire import region_event_payload
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.detection.region_text import ocr_reader
+from src.services.detection.region_text_read import companion_ocr_row
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.near_duplicates import pending as near_dup_pending
 from src.services.record.apply import apply
@@ -138,7 +139,8 @@ async def _bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
 
 def _box_texts(box: RegionBox, task: _ItemTask, run_id: uuid.UUID | None) -> list[dict[str, Any]]:
     """The readings of a box as ``box_texts`` rows without ``analyser_id`` (``analyser`` names it): one
-    per reader that answered, the OCR reader's and the VLM's, each with its confidence tier and the
+    per reader that answered, the OCR reader's and the VLM's (a ``pair`` profile's two OCR-family
+    readers, the line reader's and PP-OCR's, each its own row), each with its confidence tier and the
     ``region_pass`` run that read it. The chosen text, its source and the choice are the fold's, not
     stored here."""
     chosen = {
@@ -151,10 +153,29 @@ def _box_texts(box: RegionBox, task: _ItemTask, run_id: uuid.UUID | None) -> lis
     ocr_text = box.text_ocr or (box.text if box.text_source == TEXT_SOURCE_OCR else None)
     vlm_text = box.text_vlm or (box.text if box.text_source == TEXT_SOURCE_VLM else None)
     rows: list[dict[str, Any]] = []
-    if ocr_text is not None:
+    if box.text_source == TEXT_SOURCE_LINE_READER:
+        rows.append(
+            ocr_reading_row(
+                row_reader='line_reader',
+                text=box.text or '',
+                text_raw=box.text_raw,
+                text_frame=box.text_frame,
+                confidence=box.text_confidence,
+                conf_char_min=box.text_conf_char_min,
+                tier=_tier(box, box.text, chosen=True),
+                reader=box.text_reader or 'line_reader',
+                reader_version=box.text_reader_version or '1',
+                run_id=run_id,
+            )
+        )
+        profile = get_active_region_profile()
+        if box.text_ocr and profile is not None:
+            rows.append(companion_ocr_row(profile, box.text_ocr, run_id))
+    elif ocr_text is not None:
         chosen_ocr = box.text_source == TEXT_SOURCE_OCR
         rows.append(
             ocr_reading_row(
+                row_reader='ocr',
                 text=ocr_text,
                 text_raw=box.text_raw if chosen_ocr else None,
                 text_frame=box.text_frame if chosen_ocr else None,

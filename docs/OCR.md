@@ -373,7 +373,7 @@ With `text_recognizer: pair` the region worker reads each cut twice, with PP-OCR
 | One read, the other read nothing valid | The one text, tier `partial`, choice `ocr_only` or `line_reader_only` |
 | Neither | No text |
 
-The tier comes from the agreement, never from a character probability, so `text_confident_char_min` has no effect (validation warns). The two readers see the same pixels and their errors are correlated, so the agreement is a measured tier, not a proof. A valid vote still ranks above both. The fold reads the line reader's `box_texts` row (`reader` `line_reader`) and PP-OCR's (`ocr`) and applies the same rule. `GET .../identity_text/words` serves the words of each agreement.
+The tier comes from the agreement, never from a character probability, so `text_confident_char_min` has no effect (validation warns). The two readers see the same pixels and their errors are correlated, so the agreement is a measured tier, not a proof. A valid vote still ranks above both. The region worker and the re-read job store one `box_texts` row per reader that read, `line_reader` and `ocr`, each under its own model and version (PP-OCR's row keeps no probability when the line reader's text is the one shown); a single-reader profile stores the one `ocr` row it always did. The fold reads both rows and applies the same rule. `GET .../identity_text/words` serves the words of each agreement.
 
 Unlike `line_reader`, a `pair` profile activates when the line reader is not installed: validation answers the warning `reader_missing` (never an error), and a run that asks `line_reader_installed` first reads with PP-OCR alone. Every other missing model, PP-OCR's included, still refuses the profile.
 

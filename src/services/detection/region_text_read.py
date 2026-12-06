@@ -14,8 +14,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from src.domain.region_boxes import expand_box
-from src.domain.region_text import text_tier
-from src.domain.text_consensus import resolve_reader_pair, resolve_region_text
+from src.domain.region_text import ocr_reading_row, text_tier
+from src.domain.text_consensus import (
+    TEXT_SOURCE_LINE_READER,
+    resolve_reader_pair,
+    resolve_region_text,
+)
 from src.services.detection.cascade_detect.ocr_recognizer import (
     OcrUnavailableError,
     PaddleOcrTextRecognizer,
@@ -31,6 +35,8 @@ from src.services.models.model_readiness import installed_models
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.config import DetectionProfile
     from src.services.curation.item_cuts import Box, ItemCuts
     from src.services.detection.region_text_rules import RegionTextRules
@@ -184,3 +190,51 @@ def resolve_text_fields(
             fields['text'], fields.get('text_conf_char_min'), profile.text_confident_char_min
         )
     return fields
+
+
+def companion_ocr_row(
+    profile: DetectionProfile, text: str, run_id: uuid.UUID | None
+) -> dict[str, Any]:
+    """The ``ocr`` row of PP-OCR's own reading beside the line reader's, in a ``pair`` profile: its
+    text, the recogniser and its version. Carries no raw text, frame or probability (the
+    reading shown is the line reader's), and no tier beyond partial."""
+    _, general = pair_readers(profile)
+    return ocr_reading_row(
+        row_reader='ocr',
+        text=text,
+        text_raw=None,
+        text_frame=None,
+        confidence=None,
+        conf_char_min=None,
+        tier=text_tier(text, None, 0.0),
+        reader=general.name,
+        reader_version=general.version,
+        run_id=run_id,
+    )
+
+
+def reading_rows(
+    profile: DetectionProfile, fields: dict[str, Any], run_id: uuid.UUID | None
+) -> list[dict[str, Any]]:
+    """The ``box_texts`` rows of the readings :func:`resolve_text_fields` resolved (``fields`` holds
+    a ``text``): the chosen reading's, under the reader that read it, and for a ``pair`` profile whose
+    line reader won also PP-OCR's own reading when it read one. A single-reader profile gives one
+    ``ocr`` row."""
+    line_won = fields.get('text_source') == TEXT_SOURCE_LINE_READER
+    rows = [
+        ocr_reading_row(
+            row_reader='line_reader' if line_won else 'ocr',
+            text=fields['text'],
+            text_raw=fields.get('text_raw'),
+            text_frame=fields.get('text_frame'),
+            confidence=fields.get('text_confidence'),
+            conf_char_min=fields.get('text_conf_char_min'),
+            tier=fields['text_tier'],
+            reader=fields['text_reader'],
+            reader_version=fields['text_reader_version'],
+            run_id=run_id,
+        )
+    ]
+    if line_won and fields.get('text_ocr'):
+        rows.append(companion_ocr_row(profile, fields['text_ocr'], run_id))
+    return rows
