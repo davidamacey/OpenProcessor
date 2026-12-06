@@ -198,6 +198,51 @@ async def readings_left(session: AsyncSession, project: uuid.UUID) -> dict[str, 
     }
 
 
+# Whether the project has a text-reading run that started more than :days ago: the range of ix_region_text_runs_project
+# (project, started_at DESC) below the cutoff, one row. The daily retention tick asks it before starting a job, so a
+# project with no old run costs one index probe.
+RUN_BEFORE: Final = text(
+    'SELECT EXISTS (SELECT 1 FROM region_text_runs WHERE project_id = :project '  # nosec B608
+    'AND started_at < now() - make_interval(days => :days)) AS found'
+)
+
+# The given items (the primary key) whose readings are all older than :days and that hold at least one: the age of a
+# reading is the start of its run (box_texts.run_id, the primary key of region_text_runs). An item with one newer
+# reading stays whole, a reading with no run (a vote row) does not decide. Both tests walk the item's boxes by
+# uq_region_boxes_item_box and the readings by the primary key of box_texts.
+ITEMS_READ_BEFORE: Final = text(
+    'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.item_key = ANY(:items) '  # nosec B608
+    'AND EXISTS (SELECT 1 FROM region_boxes rb JOIN box_texts bt ON bt.box_key = rb.box_key '
+    'JOIN region_text_runs r ON r.id = bt.run_id AND r.project_id = bt.project_id '
+    'WHERE rb.project_id = :project AND rb.item_key = i.item_key '
+    'AND r.started_at < now() - make_interval(days => :days)) '
+    'AND NOT EXISTS (SELECT 1 FROM region_boxes rb JOIN box_texts bt ON bt.box_key = rb.box_key '
+    'JOIN region_text_runs r ON r.id = bt.run_id AND r.project_id = bt.project_id '
+    'WHERE rb.project_id = :project AND rb.item_key = i.item_key '
+    'AND r.started_at >= now() - make_interval(days => :days)) '
+    'ORDER BY i.item_key'
+).bindparams(bindparam('items', type_=_KEYS))
+
+
+async def has_run_before(session: AsyncSession, project: uuid.UUID, days: int) -> bool:
+    """Whether the project has a reading run older than ``days`` days (the cheap check of the retention tick)."""
+    return bool(
+        (await session.execute(RUN_BEFORE, {'project': project, 'days': days})).scalar_one()
+    )
+
+
+async def items_read_before(
+    session: AsyncSession, project: uuid.UUID, items: Sequence[int], days: int
+) -> list[int]:
+    """The ``items`` whose readings are all older than ``days`` days and that hold one, ascending."""
+    if not items:
+        return []
+    rows = await session.execute(
+        ITEMS_READ_BEFORE, {'project': project, 'items': list(items), 'days': days}
+    )
+    return [r.item_key for r in rows]
+
+
 async def photo_page(
     session: AsyncSession, project: uuid.UUID, after: int, limit: int
 ) -> list[int]:

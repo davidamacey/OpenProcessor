@@ -21,6 +21,7 @@ EXPECTED = {
     'open_vocab_sweep',
     'embedding_backfill',
     'identity_text_purge',
+    'identity_text_retention',
     'job_stats',
     'upload_sweep',
     'direct_upload_sweep',
@@ -77,6 +78,7 @@ EVERY_HOUR = {
     'library_zip_expire',
     'library_health',
     'share_sweep',
+    'identity_text_retention',
     'video_transcript_refresh',
 }
 
@@ -118,6 +120,12 @@ def test_the_embedding_backfill_tick_runs_every_ten_minutes_and_can_be_turned_of
 
 def test_the_identity_text_purge_tick_runs_every_ten_minutes() -> None:
     assert build_schedule()['identity_text_purge']['schedule'] == 600.0
+
+
+def test_the_identity_text_retention_tick_runs_daily_at_night() -> None:
+    entry = build_schedule()['identity_text_retention']
+    assert entry['schedule'] == crontab(hour=2, minute=50)
+    assert entry['task'] == 'op.periodic.identity_text_retention'
 
 
 def test_the_video_prepare_tick_runs_every_ten_minutes() -> None:

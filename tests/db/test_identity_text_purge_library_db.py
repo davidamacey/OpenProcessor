@@ -55,12 +55,14 @@ def library(
     return world
 
 
-async def scoped_chunk(project: uuid.UUID, photo_key: int, row: uuid.UUID) -> dict[str, int]:
+async def scoped_chunk(
+    project: uuid.UUID, photo_key: int, row: uuid.UUID, retention_days: int | None = None
+) -> dict[str, int]:
     async with async_session_factory()() as session, project_tx(session, project):
         classes = await purge.purge_scope(session, project)
         assert classes == ()
         await set_guard(session, row)
-        return await purge.purge_chunk(session, project, [photo_key], classes)
+        return await purge.purge_chunk(session, project, [photo_key], classes, retention_days)
 
 
 async def store_a_reading(project: uuid.UUID, item_key: int, det: int, reader: int) -> None:
@@ -116,3 +118,33 @@ def test_the_library_purge_scopes_every_item_and_zeroes_every_sink(planted: Any)
     # apply rebuilt the planted photo's word-search document with its box text (a library), so the
     # purge counts it before and rebuilds it without the reading.
     assert (done['before_photo_search'], done['after_photo_search']) == (1, 0)
+
+
+def _read_in_a_run_of_age(pg_env: Any, project: uuid.UUID, days: int) -> None:
+    """Put the planted reading in a reading run that started ``days`` days ago."""
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        run = conn.execute(
+            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, started_at, '
+            "finished_at, created_by) VALUES (%s, 'region_pass', 'ocr', '1', "
+            "now() - make_interval(days => %s), now() - make_interval(days => %s), 'test') RETURNING id",
+            (project, days, days),
+        ).fetchone()
+        assert run is not None
+        conn.execute('UPDATE box_texts SET run_id = %s WHERE project_id = %s', (run[0], project))
+
+
+def test_a_reading_older_than_the_retention_is_purged(pg_env: Any, planted: Any) -> None:
+    project, photo_key, row = planted
+    _read_in_a_run_of_age(pg_env, project, 40)
+    done = asyncio.run(scoped_chunk(project, photo_key, row, 30))
+    assert asyncio.run(holders(project)) == dict.fromkeys(SINKS, 0)
+    assert done['box_texts_deleted'] == 1
+
+
+def test_a_reading_newer_than_the_retention_stays(pg_env: Any, planted: Any) -> None:
+    project, photo_key, row = planted
+    _read_in_a_run_of_age(pg_env, project, 5)
+    before = asyncio.run(holders(project))
+    done = asyncio.run(scoped_chunk(project, photo_key, row, 30))
+    assert asyncio.run(holders(project)) == before
+    assert done['box_texts_deleted'] == 0

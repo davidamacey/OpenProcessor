@@ -266,11 +266,16 @@ def job(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         return state['pages'].pop(0)
 
     async def chunk(
-        _session: Any, _project: uuid.UUID, photos: list[int], classes: tuple[str, ...]
+        _session: Any,
+        _project: uuid.UUID,
+        photos: list[int],
+        classes: tuple[str, ...],
+        retention_days: int | None = None,
     ) -> dict[str, int]:
         if state['chunk_error'] is not None:
             raise state['chunk_error']
         state['scopes'].append(classes)
+        state.setdefault('retention', []).append(retention_days)
         return {'photos_seen': len(photos), 'before_box_texts': len(photos), 'after_box_texts': 0}
 
     async def guard(_session: Any, row_id: uuid.UUID) -> None:
@@ -357,6 +362,58 @@ async def test_a_library_still_refuses_unless_the_mode_is_off(job: dict[str, Any
     with bind_project(_record('library')), pytest.raises(purge.IdentityTextPurgeRefusedError):
         await purge.run_purge_job(FakeJobContext())
     assert (job['guards'], job['after'], job['pauses']) == (0, [], [])
+
+
+@pytest.mark.asyncio
+async def test_a_retention_run_purges_in_any_mode_with_the_bound_and_holds_no_pause(
+    job: dict[str, Any],
+) -> None:
+    job['mode'] = 'raw'
+    totals = await purge.run_purge_job(FakeJobContext(params={'retention_days': 30}))
+    assert job['retention'] == [30, 30]
+    assert job['pauses'] == []
+    assert job['finished'] == [('identity_text', purge.NAMES)]
+    assert totals['before_box_texts'] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_chunk_with_a_retention_keeps_only_the_items_read_before_the_bound(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def old(_session: Any, _project: Any, items: Any, days: int) -> list[int]:
+        seen['old'] = (list(items), days)
+        calls.append('old')
+        return [12]
+
+    async def affected(_session: Any, _project: Any, items: Any) -> list[int]:
+        seen['affected'] = list(items)
+        return list(items)
+
+    monkeypatch.setattr(purge.rows, 'items_read_before', old)
+    monkeypatch.setattr(purge.rows, 'affected_items', affected)
+    await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES, 30)  # type: ignore[arg-type]
+    assert calls[:2] == ['scoped', 'old']
+    assert seen == {'old': ([11, 12], 30), 'affected': [12]}
+
+
+@pytest.mark.asyncio
+async def test_a_mode_purge_chunk_does_not_ask_the_age(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def old(*_a: Any, **_k: Any) -> list[int]:
+        raise AssertionError('the age is a retention question')
+
+    monkeypatch.setattr(purge.rows, 'items_read_before', old)
+    await purge.purge_chunk(None, PROJECT, [1, 2], CLASSES)  # type: ignore[arg-type]
+
+
+def test_the_age_statements_bound_the_runs_by_the_project_and_the_days() -> None:
+    for statement in (purge.rows.RUN_BEFORE, purge.rows.ITEMS_READ_BEFORE):
+        assert ':project' in statement.text
+        assert ':days' in statement.text
+    assert 'NOT EXISTS' in purge.rows.ITEMS_READ_BEFORE.text
 
 
 @pytest.mark.asyncio

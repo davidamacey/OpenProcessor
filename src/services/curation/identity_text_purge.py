@@ -41,6 +41,7 @@ remove the second time.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from src.core.logging import get_logger
@@ -138,12 +139,19 @@ async def _require_off(session: AsyncSession, project: uuid.UUID) -> None:
 
 
 async def purge_chunk(
-    session: AsyncSession, project: uuid.UUID, photos: list[int], classes: tuple[str, ...]
+    session: AsyncSession,
+    project: uuid.UUID,
+    photos: list[int],
+    classes: tuple[str, ...],
+    retention_days: int | None = None,
 ) -> dict[str, int]:
     """Remove every reading of the scoped items of the photos and count the sinks before and after;
     the numbers of the chunk by name (:data:`NAMES`). Runs in the caller's transaction, whose erasure
-    guard is set."""
+    guard is set. With ``retention_days`` only the items whose readings are all older than that many
+    days are in scope (the retention run)."""
     items = await rows.scoped_items(session, project, photos, classes)
+    if retention_days is not None:
+        items = await rows.items_read_before(session, project, items, retention_days)
     before = await rows.chunk_counts(session, project, photos, items)
     moves = dict.fromkeys(MOVES, 0)
     moves['photos_seen'] = len(photos)
@@ -192,6 +200,7 @@ async def _walk(
     row: repo.JobRow,
     after: int,
     paused: bool,
+    retention_days: int | None,
 ) -> tuple[repo.JobRow, bool]:
     """The chunks, in photo key order, each its own transaction; the row with its counts and whether
     every photo was reached (a cancel stops at a chunk boundary and says no). The scope is read
@@ -200,14 +209,16 @@ async def _walk(
     finished = False
     while not finished and not ctx.cancelled():
         async with ctx.session() as session:
-            await _require_off(session, project)
+            if retention_days is None:
+                await _require_off(session, project)
             photos = await rows.photo_page(session, project, after, CHUNK)
             finished = not photos
             if photos:
                 classes = await purge_scope(session, project)
                 await repo.set_guard(session, row.id)
                 counts = runner.added(
-                    row.counts, **await purge_chunk(session, project, photos, classes)
+                    row.counts,
+                    **await purge_chunk(session, project, photos, classes, retention_days),
                 )
                 await repo.finish_chunk(session, project, row.id, counts, [])
         if photos:
@@ -218,17 +229,28 @@ async def _walk(
     return row, finished
 
 
+def _retention_days(ctx: JobContext) -> int | None:
+    """The job's ``retention_days`` parameter: set by the daily retention tick, absent for the purge of a mode
+    that is ``off``."""
+    days = ctx.params.get('retention_days')
+    return None if days is None else int(days)
+
+
 async def run_purge_job(ctx: JobContext) -> dict[str, int]:
     """``identity_text_purge``: chunks of photos in key order, each its own transaction, with the
-    region stage held; the numbers of the whole job (:data:`NAMES`)."""
+    region stage held; the numbers of the whole job (:data:`NAMES`). With the parameter
+    ``retention_days`` (the retention tick) it removes only the readings older than that, in any mode, and
+    holds nothing: a new reading is newer than the bound and the job's exclusive group stops a re-read."""
+    retention_days = _retention_days(ctx)
     async with bound_job_project(ctx) as project:
         async with ctx.session() as session:
-            await _require_off(session, project)
+            if retention_days is None:
+                await _require_off(session, project)
             await purge_scope(session, project)
         resume = ctx.resume_from or {}
         row = await runner.open_row(ctx.job_id, project, runner.IDENTITY_TEXT)
         if row.state == repo.RUNNING:
-            row = await _run_held(ctx, project, row, resume)
+            row = await _run_held(ctx, project, row, resume, retention_days)
         totals = runner.sum_rows([row], NAMES)
     logger.info('identity_text_purge', **totals)
     return totals
@@ -239,6 +261,7 @@ async def _run_held(
     project: uuid.UUID,
     row: repo.JobRow,
     resume: dict[str, int],
+    retention_days: int | None,
 ) -> repo.JobRow:
     """Walk the chunks with the region stage held, then settle the erasure row: ``done`` and audited
     when every photo was reached, ``failed`` and audited (counts so far) on an error or a cancel.
@@ -248,9 +271,9 @@ async def _run_held(
     try:
         ours = None if 'paused' not in resume else bool(resume['paused'])
         after = int(resume.get('after', 0))
-        with region_stage_held(ours) as paused:
+        with region_stage_held(ours) if retention_days is None else nullcontext(False) as paused:
             await ctx.checkpoint({'after': after, 'paused': int(paused)})
-            row, finished = await _walk(ctx, project, row, after, paused)
+            row, finished = await _walk(ctx, project, row, after, paused, retention_days)
         if finished:
             await runner.finish(ctx.job_id, runner.IDENTITY_TEXT, NAMES)
         else:

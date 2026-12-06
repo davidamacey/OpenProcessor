@@ -140,3 +140,7 @@ MODEL_IDLE_UNLOAD = 109
 # faces and ocr scopes of the reprocess) in a library that still holds pending face or text analysis; at most a few projects
 # per tick (the job itself is one at a time per project by the reprocess exclusive group).
 STAGED_ANALYSIS_SWEEP = 111
+# pg_try_advisory_xact_lock(112, <project lock_key>): the daily tick that starts the purge of readings older than the
+# project's "keep for N days" setting (identity text policy, raw_retention_days); the job itself is one at a time per
+# project by its exclusive group.
+IDENTITY_TEXT_RETENTION = 112

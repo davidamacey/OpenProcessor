@@ -42,6 +42,19 @@ def _seed_text(conn: Any, project: uuid.UUID, reader: int) -> None:
         'WHERE project_id = %s ORDER BY box_key',
         (reader, project),
     )
+    for days, version in ((60, '1'), (1, '2')):
+        conn.execute(
+            'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, started_at, '
+            "finished_at, created_by) VALUES (%s, 'region_pass', 'ocr', %s, "
+            "now() - make_interval(days => %s), now() - make_interval(days => %s), 'test')",
+            (project, version, days, days),
+        )
+    conn.execute(
+        'UPDATE box_texts SET run_id = (SELECT id FROM region_text_runs WHERE project_id = %s '
+        "AND reader_version = CASE box_texts.box_key %% 2 WHEN 0 THEN '1' ELSE '2' END) "
+        'WHERE project_id = %s',
+        (project, project),
+    )
     conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
         'subject_crop_id, subject_box_id, subject_bbox, subject_frame, payload) '
@@ -114,6 +127,7 @@ def world(pg: Any):
             'region_boxes',
             'box_state',
             'box_texts',
+            'region_text_runs',
             'text_lines',
             'claims',
         )
@@ -269,4 +283,21 @@ def test_the_delete_of_claims_reads_the_primary_key(world: Any) -> None:
     conn, project, _items, _photos, ids = world
     plan = _plan(conn, claim_repo.DELETE_BY_ID, {'project': project, 'ids': ids})
     assert 'pk_claims' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_retention_probe_reads_the_runs_of_the_project_by_their_start(world: Any) -> None:
+    conn, project, _items, _photos, _ids = world
+    plan = _plan(conn, repo.RUN_BEFORE, {'project': project, 'days': 30})
+    assert 'ix_region_text_runs_project' in plan, plan
+    _no_seq_scan_of_big_tables(plan)
+
+
+def test_the_items_read_before_the_bound_are_found_by_the_item_key_and_the_run_key(
+    world: Any,
+) -> None:
+    conn, project, items, _photos, _ids = world
+    plan = _plan(conn, repo.ITEMS_READ_BEFORE, {'project': project, 'items': items, 'days': 30})
+    for index in ('pk_items', 'uq_region_boxes_item_box'):
+        assert index in plan, plan
     _no_seq_scan_of_big_tables(plan)
