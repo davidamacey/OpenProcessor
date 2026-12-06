@@ -955,6 +955,7 @@ export interface ColourPhotosQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface CommentCreate {
@@ -1085,6 +1086,7 @@ export interface CullingSuggestionsQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface DateRangeSubject {
@@ -1255,6 +1257,7 @@ export interface EventsQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   kind: string | null;
   notable: boolean;
 }
@@ -1494,6 +1497,7 @@ export interface FacetsQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   fields: string[];
   limit: number;
 }
@@ -1776,7 +1780,6 @@ export interface IdentityTextCorrection {
 }
 
 export interface IdentityTextDraw {
-  vehicle_item: string;
   bbox_norm: number[];
   text: string;
 }
@@ -1784,6 +1787,11 @@ export interface IdentityTextDraw {
 export interface IdentityTextErrorDetail {
   error: string;
   message: string;
+}
+
+export interface IdentityTextEstimate {
+  photos: number;
+  sentence: string;
 }
 
 export interface IdentityTextGroup {
@@ -1819,6 +1827,10 @@ export interface IdentityTextPolicyUpdate {
   expected_revision: number;
 }
 
+export interface IdentityTextPurge {
+  job_id: string;
+}
+
 export interface IdentityTextReading {
   vehicle_item: string;
   box_id: string;
@@ -1841,6 +1853,9 @@ export interface IdentityTextWords {
   matches: Record<string, IdentityTextWord>;
   tiers: Record<string, IdentityTextWord>;
   agreements: Record<string, IdentityTextWord>;
+  states: Record<string, IdentityTextWord>;
+  unavailable: Record<string, IdentityTextWord>;
+  controls: Record<string, IdentityTextWord>;
   off_sentence: string;
   no_photos_sentence: string;
 }
@@ -2088,6 +2103,7 @@ export interface LibraryFilter {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface LibraryOpResponse {
@@ -2758,6 +2774,7 @@ export interface NeighboursQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   context: string;
   order: string;
   reach: number;
@@ -3076,6 +3093,7 @@ export interface PersonPhotosQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface PersonRelationFact {
@@ -3450,6 +3468,7 @@ export interface PlacesQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   level: string;
   parent: string | null;
 }
@@ -4114,6 +4133,7 @@ export interface SearchQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface SearchSaveRequest {
@@ -4737,6 +4757,7 @@ export interface StacksQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
 }
 
 export interface StageRunRequest {
@@ -4930,6 +4951,7 @@ export interface TimelineBucketsQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   granularity: string;
 }
 
@@ -4992,6 +5014,7 @@ export interface TimelineLocateQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -5054,6 +5077,7 @@ export interface TimelinePhotosQuery {
   media_kind: string | null;
   identity_text: string | null;
   identity_text_match: string | null;
+  identity_text_to_check: boolean | null;
   bucket: string;
   order: string;
 }

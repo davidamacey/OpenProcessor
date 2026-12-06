@@ -17,6 +17,35 @@ export const WORDS_FIXTURE: IdentityTextWords = {
     partial: { label: 'Partly sure', help: 'Some characters are uncertain.' },
     none: { label: 'No reading', help: 'Nothing could be read.' },
   },
+  agreements: {
+    agree: { label: 'Both agree', help: 'Two readers read the same text.' },
+    disagree: { label: 'They differ', help: 'The readers read different text.' },
+    single: { label: 'One reader', help: 'Only one reader read it.' },
+  },
+  states: {
+    pending: { label: 'Not read yet', help: 'It is read in the background.' },
+    none_found: { label: 'None found', help: 'Draw a box round one to add it.' },
+  },
+  unavailable: {
+    model_not_built: {
+      label: 'The plate detector is not installed on this server',
+      help: 'Ask whoever runs the server.',
+    },
+    ceiling_off: { label: 'Reading is off for the whole server', help: '' },
+  },
+  controls: {
+    switch: { label: 'Plate text', help: 'The plates in your photos are read and kept.' },
+    corrected: { label: 'Corrected by you', help: 'A later reading never replaces it.' },
+    use_reading: { label: 'Use this reading', help: '' },
+    not_a_plate: { label: 'Not a plate', help: 'The reading is removed for good.' },
+    add_plate: { label: 'Add a plate', help: 'Draw a box, then type what it says.' },
+    to_check: { label: 'To check', help: 'The readers read these differently.' },
+    turn_off: {
+      label: 'Turn off and remove',
+      help: 'Reading stops and the text is removed.',
+    },
+    remove_all: { label: 'Remove all plate text', help: 'Every stored reading goes.' },
+  },
   off_sentence: 'Text on objects is switched off',
   no_photos_sentence: 'Nothing has this text.',
 };

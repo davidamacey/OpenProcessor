@@ -3,7 +3,8 @@
    * Drawing a face the detector missed: the photo is covered by a layer where a drag draws the
    * box. The keyboard does the same without a pointer: the arrows move the box, Shift with the
    * arrows resizes it, Enter names the face and Escape stops. The box is in the photo's own
-   * 0 to 1 coordinates, so it does not depend on the zoom.
+   * 0 to 1 coordinates, so it does not depend on the zoom. The same layer draws a plate the
+   * detector missed: `subject` says what is being boxed, and its words and icon come with it.
    */
   import { on } from 'svelte/events';
   import Button from '$components/ui/Button.svelte';
@@ -17,12 +18,21 @@
     type Point,
   } from '$lib/components/library/viewer/drawBox';
 
+  interface Subject {
+    /** What the box goes round, in the layer's spoken name: "face", "plate". */
+    noun: string;
+    /** The button that finishes the box, and the spoken name of Enter: "Name this face". */
+    confirm: string;
+    icon: 'faces' | 'car';
+  }
   interface Props {
     /** The box is final: ask who it is. */
     onconfirm: (box: Box) => void;
     oncancel: () => void;
+    subject?: Subject;
   }
-  let { onconfirm, oncancel }: Props = $props();
+  const FACE: Subject = { noun: 'face', confirm: 'Name this face', icon: 'faces' };
+  let { onconfirm, oncancel, subject = FACE }: Props = $props();
 
   let box = $state<Box>([...DEFAULT_BOX]);
   let layer = $state<HTMLElement | null>(null);
@@ -80,7 +90,7 @@
   bind:this={layer}
   class="absolute inset-0 cursor-crosshair touch-none focus-visible:outline-2 focus-visible:outline-accent"
   role="application"
-  aria-label="Draw a box round the face. Arrow keys move it, Shift with the arrows resizes it, Enter names the face, Escape stops."
+  aria-label="Draw a box round the {subject.noun}. Arrow keys move it, Shift with the arrows resizes it, Enter finishes it ({subject.confirm}), Escape stops."
   tabindex="0"
   data-testid="draw-face"
   use:keys
@@ -104,12 +114,12 @@
   >
     <Button
       variant="primary"
-      icon="faces"
+      icon={subject.icon}
       class="touch:min-h-11"
       data-testid="draw-confirm"
       onclick={() => onconfirm(box)}
     >
-      Name this face
+      {subject.confirm}
     </Button>
     <Button class="touch:min-h-11" data-testid="draw-cancel" onclick={oncancel}>
       Cancel

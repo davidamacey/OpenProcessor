@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import {
   type LabelOf,
@@ -8,6 +10,11 @@ import {
   termText,
   toggleFacet,
 } from '$lib/library/facets';
+
+vi.mock('$lib/api_identityText', () => ({
+  getIdentityTextWords: () => Promise.resolve(WORDS_FIXTURE),
+}));
+beforeAll(() => identityTextWords.ensure());
 
 describe('a facet value as a library filter term', () => {
   it('turns a class, a country, a camera, a lens and a keyword on and off', () => {
@@ -145,6 +152,21 @@ describe('the chips of the browse terms', () => {
     expect(termText(both)).toBe('File size: 1.0 MB to 5.0 MB');
     expect(both.without.size_min_bytes).toBeNull();
     expect(both.without.size_max_bytes).toBeNull();
+  });
+
+  it('names a plate search by its text, and a close or partial one by its served match word', () => {
+    const exact = term({ identity_text: 'ABC123' })[0]!;
+    expect(termText(exact)).toBe('Plate text: ABC123');
+    const close = term({ identity_text: 'ABC123', identity_text_match: 'fuzzy' })[0]!;
+    expect(termText(close)).toBe('Plate text: ABC123 (close)');
+    expect(close.without.identity_text).toBeNull();
+    expect(close.without.identity_text_match).toBeNull();
+  });
+
+  it('names the plates to check by the served word and takes the term out', () => {
+    const [t] = term({ identity_text_to_check: true });
+    expect(termText(t!)).toBe('Plate text: To check');
+    expect(t!.without.identity_text_to_check).toBeNull();
   });
 
   it('shows a grouped filter as one chip that takes it out', () => {

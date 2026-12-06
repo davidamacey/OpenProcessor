@@ -127,6 +127,9 @@ class Viewer:
     neighbour_queries: list[dict[str, list[str]]] = field(default_factory=list)
     # The landmark a photo was taken near, by image id: the served `PlaceRef` (opaque key, name).
     landmarks: dict[str, dict[str, str]] = field(default_factory=dict)
+    # What the plate reading made of a photo, by image id (`PhotoIdentityText`); a photo not listed
+    # is in a library whose plate reading is off.
+    identity_text: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
@@ -189,6 +192,9 @@ class Viewer:
             },
             'objects': [{'class_name': 'bicycle', 'count': 2}, {'class_name': 'dog', 'count': 1}],
             'text': {'ocr': 'Rua Augusta 24', 'available': True},
+            'identity_text': self.identity_text.get(
+                image_id, {'state': 'off', 'count': 0, 'to_check': 0}
+            ),
             'title': None,
             'caption': None,
             'keywords': ['Travel/Portugal'],

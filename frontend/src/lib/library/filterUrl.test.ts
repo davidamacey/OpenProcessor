@@ -41,6 +41,56 @@ describe('the browse terms of an address', () => {
   });
 });
 
+describe('a plate text in an address', () => {
+  it('reads the plate and how it matches, and writes them back', () => {
+    const f = filterOf(url('?identity_text=ABC-123&identity_text_match=fuzzy'));
+    expect(f.identity_text).toBe('ABC-123');
+    expect(f.identity_text_match).toBe('fuzzy');
+    expect(filterQuery(f)).toBe('identity_text=ABC-123&identity_text_match=fuzzy');
+  });
+
+  it('leaves the match out when it is not set, and drops one the wire does not have', () => {
+    expect(filterOf(url('?identity_text=AB1')).identity_text_match).toBeNull();
+    expect(filterQuery(filterOf(url('?identity_text=AB1')))).toBe('identity_text=AB1');
+    expect(
+      filterOf(url('?identity_text=AB1&identity_text_match=soundex')).identity_text_match,
+    ).toBeNull();
+  });
+
+  it('reads the plates to check and writes them back, and leaves them out when false', () => {
+    const f = filterOf(url('?identity_text_to_check=true'));
+    expect(f.identity_text_to_check).toBe(true);
+    expect(filterQuery(f)).toBe('identity_text_to_check=true');
+    expect(
+      filterOf(url('?identity_text_to_check=false')).identity_text_to_check,
+    ).toBeNull();
+    expect(filterQuery({ ...NO_FILTER, identity_text_to_check: false })).toBe('');
+  });
+
+  it('has no match without a plate', () => {
+    expect(filterOf(url('?identity_text_match=exact'))).toEqual(NO_FILTER);
+    expect(filterQuery({ ...NO_FILTER, identity_text_match: 'exact' })).toBe('');
+  });
+
+  it('is read by the search address too, and replaced with the filter of an address', () => {
+    const filter = {
+      ...NO_FILTER,
+      identity_text: 'ABC123',
+      identity_text_match: 'fragment',
+    };
+    expect(
+      searchStateOf(url(`?${searchQueryOf({ q: '', filter })}`, 'library/search')).filter,
+    ).toEqual(filter);
+    const at = {
+      pathname: '/p/h/library',
+      search: '?identity_text=OLD&identity_text_match=exact&zoom=day',
+    };
+    expect(withFilter(at, { ...NO_FILTER, identity_text: 'NEW' })).toBe(
+      '/p/h/library?zoom=day&identity_text=NEW',
+    );
+  });
+});
+
 describe('writing a filter back into an address', () => {
   it('writes only the terms that are set, and reads back what it wrote', () => {
     const filter = {

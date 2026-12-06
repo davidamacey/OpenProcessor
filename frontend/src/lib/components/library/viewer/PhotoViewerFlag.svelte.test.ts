@@ -64,6 +64,7 @@ const detail = (favourite: boolean, over: Partial<PhotoDetail> = {}) =>
     faces: [],
     annotations: { favourite },
     excluded_by: [],
+    identity_text: { state: 'off', count: 0, to_check: 0 },
     has_text_lines: true,
     panorama: null,
     motion: null,

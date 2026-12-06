@@ -36,6 +36,9 @@ const NONE: LibraryFilter = {
   size_max_bytes: null,
   colour: null,
   media_kind: null,
+  identity_text: null,
+  identity_text_match: null,
+  identity_text_to_check: null,
 };
 
 const category = (over: Partial<CleanupCategory>): CleanupCategory => ({

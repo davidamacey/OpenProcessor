@@ -14,6 +14,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import LibraryEncoderRow from '$components/library/encoder/LibraryEncoderRow.svelte';
   import HomeSuggestion from '$components/library/settings/HomeSuggestion.svelte';
+  import PlateTextSettings from '$components/library/settings/PlateTextSettings.svelte';
   import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
   import PointsSettings from '$components/library/settings/PointsSettings.svelte';
   import TidySettings from '$components/library/settings/TidySettings.svelte';
@@ -138,6 +139,11 @@
     } finally {
       busy = false;
     }
+  }
+
+  /** Reads the settings again without the loading screen (the mode changed elsewhere). */
+  async function refresh(): Promise<void> {
+    adopt(await getLibrarySettings());
   }
 
   function toggle(
@@ -518,6 +524,7 @@
     </Section>
 
     <PeopleSettings {settings} {apply} {busy} />
+    <PlateTextSettings {settings} onchanged={refresh} />
     <PointsSettings {settings} {apply} {busy} />
     <TidySettings {settings} {apply} {busy} />
 

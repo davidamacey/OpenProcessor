@@ -21,6 +21,7 @@ describe('the library sidebar entries', () => {
       'memories',
       'events',
       'people',
+      'vehicles',
       'places',
       'albums',
       'smart-albums',

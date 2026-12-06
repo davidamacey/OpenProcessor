@@ -179,6 +179,12 @@ class LibraryFilter(LibraryWire):
         '`fuzzy`: up to 2 wrong characters (3 to 12 characters).',
     )
 
+    identity_text_to_check: bool | None = Field(
+        default=None,
+        description='`true` lists the photos holding a plate the two readers read differently, the ones '
+        'to check. Refused with 400 `identity_text_off` while plate reading is off.',
+    )
+
     @field_validator('rule')
     @classmethod
     def _rule_is_a_library_rule(cls, value: str | None) -> str | None:

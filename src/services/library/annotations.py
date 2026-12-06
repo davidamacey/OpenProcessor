@@ -178,6 +178,7 @@ async def selection_scope(
         persons=() if f is None else query.persons_of(f),
         points=() if f is None else query.points_of(f),
         typed_text=None if f is None else query.typed_text_of(f),
+        reading_check=f is not None and bool(f.identity_text_to_check),
     )
 
 

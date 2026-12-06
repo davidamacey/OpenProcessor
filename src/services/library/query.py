@@ -207,6 +207,7 @@ async def library_scope(
     persons: Sequence[str] = (),
     points: Sequence[str] = (),
     typed_text: tuple[str, TextMatch] | None = None,
+    reading_check: bool = False,
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -220,11 +221,14 @@ async def library_scope(
     whether the loaded places-of-interest set holds each landmark id of ``points`` and of the rules (one
     read; a filter that names a landmark the set lacks is refused, never read as another one); and the
     ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
-    (:mod:`src.services.library.identity_text_filter`; 400 for a refusal).
+    (:mod:`src.services.library.identity_text_filter`; 400 for a refusal), and ``reading_check`` (the filter
+    asks for the plates to check): refused while plate reading is off.
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
     ``project_tx``."""
+    if reading_check:
+        await identity_text_filter.require_reading_on(session, project_id)
     found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
     exclusion_rows = [dict(r) for r in found.mappings()]
     row = await settings_repo.get_settings(session, project_id)
@@ -277,6 +281,7 @@ async def library_scope(
         loaded_points={str(p): p in held for p in wanted_points},
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
+        reading_check=reading_check,
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),

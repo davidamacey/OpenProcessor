@@ -87,7 +87,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'rows': [_row()],
         'writes': [],
         'holds': True,
-        'vehicle': [0.3, 0.4, 0.8, 0.9],
+        'vehicles': [(CROP, [0.3, 0.4, 0.8, 0.9])],
     }
 
     @asynccontextmanager
@@ -104,8 +104,8 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def holds(*_a: Any) -> bool:
         return state['holds']
 
-    async def vehicle(*_a: Any) -> list[float] | None:
-        return state['vehicle']
+    async def vehicles(*_a: Any) -> list[tuple[uuid.UUID, list[float]]]:
+        return state['vehicles']
 
     async def run_one(project: uuid.UUID, crop: str, **kw: Any) -> Any:
         builder = await kw['build_for'](None, 'op-1')
@@ -117,7 +117,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(routes, 'find_photo', found)
     monkeypatch.setattr(served.reads, 'readings', rows)
     monkeypatch.setattr(served.reads, 'holds_box', holds)
-    monkeypatch.setattr(served.reads, 'vehicle_bbox', vehicle)
+    monkeypatch.setattr(served.reads, 'vehicles_of_photo', vehicles)
     monkeypatch.setattr(served, 'run_one', run_one)
     monkeypatch.setattr(routes, 'current_project_id', lambda: PROJECT)
     monkeypatch.setattr(served, 'current_project_id', lambda: PROJECT)
@@ -159,9 +159,7 @@ async def test_every_route_is_400_identity_text_off_while_the_mode_is_off(
             routes.delete_photo_identity_text(IMAGE_ID, 'b1', VEHICLE, sess),
             routes.post_photo_identity_text(
                 IMAGE_ID,
-                IdentityTextDraw(
-                    vehicle_item=VEHICLE, bbox_norm=[0.4, 0.5, 0.5, 0.6], text='AB123'
-                ),
+                IdentityTextDraw(bbox_norm=[0.4, 0.5, 0.5, 0.6], text='AB123'),
                 sess,
             ),
         ]
@@ -244,17 +242,17 @@ async def test_not_a_plate_rejects_the_box_with_the_person_as_writer(
 async def test_a_drawn_plate_inside_its_vehicle_is_one_created_box(
     stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    body = IdentityTextDraw(vehicle_item=VEHICLE, bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ 99')
+    body = IdentityTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ 99')
     with bound_library(monkeypatch, PROJECT):
         await routes.post_photo_identity_text(IMAGE_ID, body, SimpleNamespace())  # type: ignore[arg-type]
-    assert [w[2] for w in stubbed['writes']] == [{'selected': 1, 'drawn': 1}]
+    assert [(w[0], w[2]) for w in stubbed['writes']] == [(VEHICLE, {'selected': 1, 'drawn': 1})]
 
 
 @pytest.mark.asyncio
 async def test_a_drawn_plate_outside_its_vehicle_is_422_and_writes_nothing(
     stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    body = IdentityTextDraw(vehicle_item=VEHICLE, bbox_norm=[0.0, 0.0, 0.1, 0.1], text='ZZ99')
+    body = IdentityTextDraw(bbox_norm=[0.0, 0.0, 0.1, 0.1], text='ZZ99')
     with bound_library(monkeypatch, PROJECT):
         refused = await _refused(routes.post_photo_identity_text(IMAGE_ID, body, SimpleNamespace()))  # type: ignore[arg-type]
     assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
@@ -262,14 +260,27 @@ async def test_a_drawn_plate_outside_its_vehicle_is_422_and_writes_nothing(
 
 
 @pytest.mark.asyncio
-async def test_a_vehicle_the_photo_does_not_hold_is_404(
+async def test_a_photo_with_no_vehicle_takes_no_drawn_plate(
     stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stubbed['vehicle'] = None
-    body = IdentityTextDraw(vehicle_item=VEHICLE, bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ99')
+    stubbed['vehicles'] = []
+    body = IdentityTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ99')
     with bound_library(monkeypatch, PROJECT):
         refused = await _refused(routes.post_photo_identity_text(IMAGE_ID, body, SimpleNamespace()))  # type: ignore[arg-type]
-    assert (refused.status_code, refused.detail['error']) == (404, 'vehicle_not_found')  # type: ignore[index]
+    assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
+    assert stubbed['writes'] == []
+
+
+@pytest.mark.asyncio
+async def test_a_drawn_plate_goes_to_the_smallest_vehicle_it_lies_inside(
+    stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inner = uuid.UUID(int=77)
+    stubbed['vehicles'] = [(inner, [0.4, 0.5, 0.7, 0.8]), (CROP, [0.3, 0.4, 0.8, 0.9])]
+    body = IdentityTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ99')
+    with bound_library(monkeypatch, PROJECT):
+        await routes.post_photo_identity_text(IMAGE_ID, body, SimpleNamespace())  # type: ignore[arg-type]
+    assert [w[0] for w in stubbed['writes']] == [inner.hex]
 
 
 @pytest.mark.asyncio

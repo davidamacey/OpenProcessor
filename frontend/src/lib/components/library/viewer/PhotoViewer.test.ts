@@ -51,6 +51,7 @@ const detail = (over: Partial<PhotoDetail> = {}) =>
     annotations: { favourite: false },
     excluded_by: [],
     has_text_lines: true,
+    identity_text: { state: 'off', count: 0, to_check: 0 },
     panorama: null,
     ...over,
   }) as unknown as PhotoDetail;

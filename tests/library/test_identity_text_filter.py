@@ -15,6 +15,7 @@ from src.config.detection_profile import DetectionProfile
 from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.scope import FilterScope
 from src.db.queries.library_filter import FAMILIES, identity_text, known_fields
+from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import FILTER_FIELDS, LibraryFilterSpec, set_fields
 from src.domain.region_text import BoxTextQuery
 from src.schemas.curation.library_organise import LibraryFilter
@@ -35,12 +36,9 @@ def _where(scope: FilterScope, **f: Any) -> tuple[str, ...]:
 
 
 def test_the_family_is_served_and_both_fields_are_filter_fields() -> None:
-    assert FAMILIES['identity_text'].fields == frozenset({'identity_text', 'identity_text_match'})
-    assert (
-        {'identity_text', 'identity_text_match'}
-        <= known_fields()
-        <= FILTER_FIELDS | {'smart_album', 'rule'}
-    )
+    fields = {'identity_text', 'identity_text_match', 'identity_text_to_check'}
+    assert FAMILIES['identity_text'].fields == frozenset(fields)
+    assert fields <= known_fields() <= FILTER_FIELDS | {'smart_album', 'rule'}
 
 
 def test_a_plate_filter_is_one_semi_join_over_the_live_boxes_of_the_folds() -> None:
@@ -55,6 +53,50 @@ def test_a_plate_filter_is_one_semi_join_over_the_live_boxes_of_the_folds() -> N
     assert 'ABC' not in sql, 'the text is bound, never spliced'
     assert ['ABC123'] in list(built.params.values())
     assert PROJECT in built.params.values()
+
+
+def _checked_scope() -> LibraryScope:
+    return LibraryScope(project_id=PROJECT, reading_check=True)
+
+
+def test_the_plates_to_check_are_the_photos_with_a_live_box_the_readers_disagree_on() -> None:
+    built = query.build(
+        _checked_scope(), query.ListSpec(LibraryFilterSpec(identity_text_to_check=True))
+    )
+    sql = built.where[-1]
+    assert sql.startswith('s.photo_key IN (SELECT i.photo_key FROM items i JOIN box_state bx ')
+    assert 'bx.text_disagreement' in sql
+    assert "bx.state <> 'rejected'" in sql
+    assert 'bx.detector = :' in sql
+    assert 'identity_text_detector' in built.params.values()
+    assert PROJECT in built.params.values()
+
+
+def test_plates_to_check_is_never_run_before_the_mode_was_checked() -> None:
+    with pytest.raises(ValueError, match='mode checked first'):
+        _where(_scope(None), identity_text_to_check=True)
+
+
+def test_plates_to_check_false_adds_no_clause() -> None:
+    assert _where(_scope(None), identity_text_to_check=False) == _where(_scope(None))
+
+
+def test_the_wire_filter_carries_plates_to_check_to_the_spec() -> None:
+    spec = query.spec_of(LibraryFilter(identity_text_to_check=True))
+    assert spec.identity_text_to_check is True
+
+
+@pytest.mark.asyncio
+async def test_a_library_scope_asking_the_plates_to_check_refuses_while_reading_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def off(*_a: Any) -> None:
+        raise RequestRejectedError(400, {'error': 'identity_text_off', 'message': 'off'})
+
+    monkeypatch.setattr(query.identity_text_filter, 'require_reading_on', off)
+    with pytest.raises(RequestRejectedError) as caught:
+        await query.library_scope(NO_SESSION, PROJECT, reading_check=True)
+    assert caught.value.detail['error'] == 'identity_text_off'
 
 
 def test_a_fragment_is_a_like_inside_the_items_its_copy_named() -> None:

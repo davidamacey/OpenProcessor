@@ -9,6 +9,7 @@
   import ClassChip from '$components/library/ClassChip.svelte';
   import FileFacts from '$components/library/bundles/FileFacts.svelte';
   import RenamePersonDialog from '$components/library/people/RenamePersonDialog.svelte';
+  import PlateTextInPhoto from '$components/library/plates/PlateTextInPhoto.svelte';
   import PhoneHints from '$components/library/viewer/PhoneHints.svelte';
   import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -265,6 +266,8 @@
       </ul>
     {/if}
   </section>
+
+  <PlateTextInPhoto {photo} />
 
   <section class="px-4 py-3" aria-labelledby="info-text">
     {@render heading('info-text', 'Text in the photo')}

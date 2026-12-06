@@ -10,6 +10,7 @@ import pytest
 from curation.crops_route_fakes import crops_client
 from src.domain import text_consensus as tc
 from src.domain.region_text import TEXT_TIERS, TextMatch
+from src.schemas.curation.library_create import IdentityTextUnavailableReason
 from src.schemas.curation.library_identity_text import IdentityTextMode, IdentityTextWords
 from src.services.curation.identity_text_words import identity_text_words
 
@@ -29,12 +30,32 @@ def test_the_answer_holds_every_id_of_the_wires_literals() -> None:
         tc.AGREEMENT_SINGLE,
         tc.AGREEMENT_SINGLE_LINE_READER,
     }
+    assert set(words.states) == {'pending', 'none_found'}
+    assert set(words.unavailable) == set(get_args(IdentityTextUnavailableReason))
+    assert set(words.controls) == {
+        'switch',
+        'corrected',
+        'use_reading',
+        'not_a_plate',
+        'add_plate',
+        'to_check',
+        'turn_off',
+        'remove_all',
+    }
 
 
 def test_every_id_has_a_sentence_case_label_without_a_full_stop_and_a_help_line() -> None:
     words = identity_text_words()
 
-    for group in (words.modes, words.matches, words.tiers, words.agreements):
+    for group in (
+        words.modes,
+        words.matches,
+        words.tiers,
+        words.agreements,
+        words.states,
+        words.unavailable,
+        words.controls,
+    ):
         for word in group.values():
             assert word.label
             assert word.label[0].isupper()
@@ -59,8 +80,14 @@ def test_the_two_sentences_of_an_empty_screen_are_served() -> None:
     assert words.no_photos_sentence == 'No photo has this text.'
 
 
-def test_no_word_says_plate() -> None:
-    assert 'plate' not in json.dumps(identity_text_words().model_dump()).lower()
+def test_the_words_of_text_on_any_object_do_not_say_plate() -> None:
+    """The modes, matches, tiers, agreements and screen sentences serve a workspace too, so they name no
+    domain. The states, reasons and controls are the library's plate screens (a first-class library
+    feature) and say plate."""
+    words = identity_text_words().model_dump()
+    neutral = {k: words[k] for k in ('modes', 'matches', 'tiers', 'agreements')}
+    neutral['sentences'] = [words['off_sentence'], words['no_photos_sentence']]
+    assert 'plate' not in json.dumps(neutral).lower()
 
 
 @pytest.fixture

@@ -289,6 +289,12 @@ class IdentityTextWords(LibraryResponse):
             'agree': sample(IdentityTextWord)
             | {'label': 'Both readers agree', 'help': 'Two readers read the same text.'}
         },
+        states={'pending': sample(IdentityTextWord) | {'label': 'Not read yet', 'help': ''}},
+        unavailable={
+            'model_not_built': sample(IdentityTextWord)
+            | {'label': 'The plate detector is not installed', 'help': ''}
+        },
+        controls={'not_a_plate': sample(IdentityTextWord) | {'label': 'Not a plate', 'help': ''}},
         off_sentence='Text on objects is not stored',
         no_photos_sentence='No photo has this text.',
     )
@@ -307,6 +313,19 @@ class IdentityTextWords(LibraryResponse):
             'By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two '
             'readers of one cut stand.'
         )
+    )
+    states: dict[str, IdentityTextWord] = Field(
+        description='By state id of a photo whose plates are not shown (`pending`, `none_found`): '
+        'the sentence the photo panel says (`label`) and what to do next (`help`).'
+    )
+    unavailable: dict[str, IdentityTextWord] = Field(
+        description='By the reason id of `identity_text_unavailable_reason` (`model_not_built`, '
+        '`footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.'
+    )
+    controls: dict[str, IdentityTextWord] = Field(
+        description='By control id (`switch`, `corrected`, `use_reading`, `not_a_plate`, `add_plate`, '
+        '`to_check`, `turn_off`, `remove_all`): what a button, a chip or a switch says (`label`) and '
+        'the sentence of its confirm or help line (`help`).'
     )
     off_sentence: str = Field(
         description='The title of a screen that shows nothing because the mode is `off`.'

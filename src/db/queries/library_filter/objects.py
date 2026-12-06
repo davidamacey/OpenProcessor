@@ -118,6 +118,8 @@ class LibraryScope(FilterScope):
     stack_run_id: uuid.UUID | None = None
     """The current near-duplicate run at the image level (``None``: none yet): the run whose groups
     are the library's stacks, read once per request."""
+    reading_check: bool = False
+    """The filter's ``identity_text_to_check`` was asked and plate reading is on (checked once per request)."""
     blur_max: float | None = None
     """The blur limit of the library's culling profile, the line the ``quality`` filter draws."""
     hide_low_quality: bool = False

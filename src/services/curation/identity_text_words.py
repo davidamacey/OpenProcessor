@@ -63,6 +63,78 @@ AGREEMENT_WORDS: Final = {
         help='PP-OCR gave no usable text from the cut.',
     ),
 }
+STATE_WORDS: Final = {
+    'pending': IdentityTextWord(
+        label='The plates in this photo are not read yet',
+        help='They are read in the background. Check back in a little while.',
+    ),
+    'none_found': IdentityTextWord(
+        label='No plate found in this photo',
+        help='If a plate is there, draw a box round it to add it.',
+    ),
+}
+UNAVAILABLE_WORDS: Final = {
+    'model_not_built': IdentityTextWord(
+        label='The plate detector is not installed on this server',
+        help='Ask whoever runs this server to install it.',
+    ),
+    'footprint_off': IdentityTextWord(
+        label='Plate reading is switched off for this server',
+        help='The server was set up without it.',
+    ),
+    'gpu_too_small': IdentityTextWord(
+        label='The graphics card of this server is too small to read plates',
+        help='Plate reading needs more graphics memory than this server has.',
+    ),
+    'tier_off': IdentityTextWord(
+        label="Plate reading is not part of this server's setup",
+        help='The server was set up for a smaller feature set.',
+    ),
+    'ceiling_off': IdentityTextWord(
+        label='Plate reading is turned off for the whole server',
+        help='Only whoever runs the server can turn it back on.',
+    ),
+}
+CONTROL_WORDS: Final = {
+    'switch': IdentityTextWord(
+        label='Plate text',
+        help=(
+            'The plates of vehicles in your photos are read and kept as text. You can search for them, '
+            'see them in a photo and look up a vehicle. A share leaves them out unless you include them.'
+        ),
+    ),
+    'corrected': IdentityTextWord(
+        label='Corrected by you', help='A later reading never replaces it.'
+    ),
+    'use_reading': IdentityTextWord(
+        label='Use this reading', help="Take this reader's text for the plate."
+    ),
+    'not_a_plate': IdentityTextWord(
+        label='Not a plate',
+        help='The reading is removed, and no later pass reads this box again.',
+    ),
+    'add_plate': IdentityTextWord(
+        label='Add a plate',
+        help='Draw a box round a plate that was not found, then type what it says.',
+    ),
+    'to_check': IdentityTextWord(
+        label='To check', help='Photos where the two readers read a plate differently.'
+    ),
+    'turn_off': IdentityTextWord(
+        label='Turn off and remove',
+        help=(
+            'Plates are no longer read, and the plate text already stored for your photos is '
+            'removed. Your photos stay.'
+        ),
+    ),
+    'remove_all': IdentityTextWord(
+        label='Remove all plate text',
+        help=(
+            'Removes every plate reading stored for your photos, including the ones you typed. '
+            'Your photos stay. Plate text must be off first.'
+        ),
+    ),
+}
 OFF_SENTENCE: Final = 'Text on objects is not stored'
 NO_PHOTOS_SENTENCE: Final = 'No photo has this text.'
 
@@ -73,6 +145,9 @@ def identity_text_words() -> IdentityTextWords:
         matches=dict(MATCH_WORDS),
         tiers=dict(TIER_WORDS),
         agreements=dict(AGREEMENT_WORDS),
+        states=dict(STATE_WORDS),
+        unavailable=dict(UNAVAILABLE_WORDS),
+        controls=dict(CONTROL_WORDS),
         off_sentence=OFF_SENTENCE,
         no_photos_sentence=NO_PHOTOS_SENTENCE,
     )

@@ -4,6 +4,8 @@
 - ``PUT {L}/photos/{image_id}/identity_text/{box_id}``        correct the text of one
 - ``DELETE {L}/photos/{image_id}/identity_text/{box_id}``     "not a plate": reject the box
 - ``POST {L}/photos/{image_id}/identity_text``                draw a plate the detector missed
+- ``GET {L}/identity_text/estimate``                          the photos plate reading would look at
+- ``POST {L}/identity_text/purge``                            remove every stored reading (reading off)
 
 Thin adapters over :mod:`src.services.library.identity_text`. The people a library serves see and edit
 the readings of their photos; a share carries them only through its own switch. Every route answers
@@ -19,6 +21,7 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.core.job_start_key import JobStartKey
 from src.db.session import project_tx
 from src.domain.region_boxes import RegionBoxWriteError
 from src.domain.typed_plate_text import TypedTextError
@@ -27,12 +30,18 @@ from src.routers.curation._common import router
 from src.schemas.curation.library_photo_identity_text import (
     IdentityTextCorrection,
     IdentityTextDraw,
+    IdentityTextEstimate,
+    IdentityTextPurge,
     PhotoIdentityTextReadings,
     PlateReadingErrorDetail,
 )
 from src.services.curation.identity_text_mode import IdentityTextOffError
 from src.services.curation.image_serving import find_photo
-from src.services.library import identity_text as served
+from src.services.library import (
+    identity_text as served,
+    identity_text_estimate,
+    identity_text_remove,
+)
 from src.services.library.scope import require_library
 
 
@@ -66,6 +75,8 @@ def _refused(exc: Exception) -> HTTPException:
         return _refusal(422, 'box_outside_vehicle', str(exc))
     if isinstance(exc, RegionBoxWriteError):
         return _refusal(422, 'box_outside_vehicle', str(exc))
+    if isinstance(exc, identity_text_remove.StillOnError):
+        return _refusal(409, 'identity_text_still_on', str(exc))
     if isinstance(exc, served.VehicleNotFoundError):
         return _refusal(404, 'vehicle_not_found', f'no such vehicle in the photo: {exc}')
     return _refusal(404, 'reading_not_found', f'no such plate reading: {exc}')
@@ -78,6 +89,7 @@ _REFUSALS = (
     RegionBoxWriteError,
     served.VehicleNotFoundError,
     served.ReadingNotFoundError,
+    identity_text_remove.StillOnError,
 )
 
 
@@ -167,18 +179,49 @@ async def post_photo_identity_text(
     image_id: str, body: IdentityTextDraw, session: DbSessionDep
 ) -> PhotoIdentityTextReadings:
     """Draw a plate the detector missed, with its text. Answers the photo's readings. 400
-    `identity_text_off`; 404 `vehicle_not_found`; 422 `box_outside_vehicle`, `text_charset` or
-    `text_length`."""
+    `identity_text_off`; 422 `box_outside_vehicle` (the box lies inside no vehicle of the photo),
+    `text_charset` or `text_length`."""
     found = await find_photo(session, current_project_id(), image_id)
     try:
         await served.draw(
             session,
             current_project_id(),
             found.photo_key,
-            body.vehicle_item,
             body.bbox_norm,
             body.text,
         )
         return await _answer(session, image_id, found.photo_key)
+    except _REFUSALS as exc:
+        raise _refused(exc) from exc
+
+
+@router.get(
+    '/library/identity_text/estimate',
+    response_model=IdentityTextEstimate,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+)
+async def get_identity_text_estimate(session: DbSessionDep) -> IdentityTextEstimate:
+    """How many photos of the library hold a vehicle large enough for a plate to be read: the photos the
+    reading pass would search. Shown before plate reading is turned on; a count, never a text."""
+    return await identity_text_estimate.estimate(session, current_project_id())
+
+
+@router.post(
+    '/library/identity_text/purge',
+    response_model=IdentityTextPurge,
+    status_code=202,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+    responses={409: {'model': PlateReadingErrorDetail}},
+)
+async def post_identity_text_purge(
+    session: DbSessionDep, _job_key: JobStartKey = None
+) -> IdentityTextPurge:
+    """Remove every stored plate reading of the library, the ones a person typed included; the photos stay.
+    Plate reading must be off first (409 `identity_text_still_on`); 409 `job_busy` while another text job
+    runs. Takes an `Idempotency-Key`; answers the job."""
+    try:
+        return await identity_text_remove.remove_all(session, current_project_id())
     except _REFUSALS as exc:
         raise _refused(exc) from exc

@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.types import Text
 
 
 if TYPE_CHECKING:
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+VEHICLES_CAP: Final = 64
+"""The most vehicles one photo is searched for a drawn plate: four times the pass's own per-photo bound (16)."""
 READINGS_CAP: Final = 64
 """The most readings one photo serves: four times the reader's own per-photo bound (16)."""
 
@@ -47,11 +51,12 @@ LEDGER_SQL = text(
     "AND kind IN ('identity_text_boxes', 'identity_text_read')"
 )
 
-VEHICLE_SQL = text(
-    'SELECT st.bbox FROM items i JOIN item_state st ON st.item_key = i.item_key '
-    'WHERE i.crop_id = :crop AND i.photo_key = :key AND i.project_id = :project '
-    'AND st.project_id = :project'
-)
+VEHICLES_OF_PHOTO_SQL = text(
+    'SELECT i.crop_id, st.bbox FROM items i JOIN item_state st ON st.item_key = i.item_key '
+    'WHERE i.photo_key = :key AND i.project_id = :project AND st.project_id = :project '
+    'AND NOT st.excluded AND lower(st.detector_class_name) = ANY(:classes) '
+    'ORDER BY st.area, i.item_key LIMIT :cap'
+).bindparams(bindparam('classes', type_=ARRAY(Text())))
 
 HOLDS_BOX_SQL = text(
     'SELECT 1 FROM items i JOIN box_state b ON b.item_key = i.item_key '
@@ -82,14 +87,16 @@ async def ledger_states(session: AsyncSession, photo_key: int) -> dict[str, str]
     return {r.kind: r.state for r in found}
 
 
-async def vehicle_bbox(
-    session: AsyncSession, project: uuid.UUID, photo_key: int, crop_id: uuid.UUID
-) -> list[float] | None:
-    """The box of the vehicle item ``crop_id`` of the photo, or ``None`` when the photo has no such item."""
-    row = (
-        await session.execute(VEHICLE_SQL, {'crop': crop_id, 'key': photo_key, 'project': project})
-    ).first()
-    return None if row is None else [float(v) for v in row.bbox]
+async def vehicles_of_photo(
+    session: AsyncSession, project: uuid.UUID, photo_key: int, classes: Sequence[str]
+) -> list[tuple[uuid.UUID, list[float]]]:
+    """``(crop_id, box)`` of the photo's vehicle items (lower-case ``classes``), the smallest box first, at
+    most :data:`VEHICLES_CAP`."""
+    found = await session.execute(
+        VEHICLES_OF_PHOTO_SQL,
+        {'key': photo_key, 'project': project, 'classes': list(classes), 'cap': VEHICLES_CAP},
+    )
+    return [(r.crop_id, [float(v) for v in r.bbox]) for r in found]
 
 
 async def holds_box(
