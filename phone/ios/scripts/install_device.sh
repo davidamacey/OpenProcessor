@@ -8,6 +8,7 @@
 #   --device-udid  the phone (`xcrun devicectl list devices`; cabled, unlocked, Developer Mode on)
 #   --team         the Apple development team id that signs the build (not stored anywhere in the tree)
 #   --debug        a debug core and Debug configuration (faster to build, slower to run); default is release
+# Signing runs in the Mac user's login session (lib.sh in_login_session), so the login keychain must be unlocked there.
 # Remove the app again with `xcrun devicectl device uninstall app --device <udid> <bundle id>`.
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -35,9 +36,9 @@ say "core"
 "$IOS_DIR/scripts/build_core.sh" ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"}
 generate_project
 say "build ($CONFIG)"
-xcodebuild build -project "$IOS_DIR/Cropwright.xcodeproj" -scheme Cropwright -configuration "$CONFIG" \
-  -destination "id=$DEVICE_UDID" -derivedDataPath "$OP_DERIVED_DATA" -allowProvisioningUpdates \
-  "OP_DEVELOPMENT_TEAM=$TEAM" >"$OP_RESULTS_DIR/build.log" 2>&1 || {
+in_login_session "$OP_RESULTS_DIR/build.log" xcodebuild build -project "$IOS_DIR/Cropwright.xcodeproj" \
+  -scheme Cropwright -configuration "$CONFIG" -destination "id=$DEVICE_UDID" -derivedDataPath "$OP_DERIVED_DATA" \
+  -allowProvisioningUpdates "OP_DEVELOPMENT_TEAM=$TEAM" || {
   tail -40 "$OP_RESULTS_DIR/build.log"
   die "the build failed (log in $OP_RESULTS_DIR/build.log)" 7
 }

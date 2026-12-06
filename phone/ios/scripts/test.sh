@@ -15,6 +15,7 @@
 #                 list devices`) instead of a simulator; needs --team, the Apple development team that signs the build.
 #                 The app and the UI test runner stay installed on the phone: remove them with `xcrun devicectl device
 #                 uninstall app`. The tests run in stub mode: nothing of the phone's own library is read.
+#                 Signing runs in the Mac user's login session, so the login keychain must be unlocked there.
 #   --team        the Apple development team id for --device-udid (not stored anywhere in the tree)
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -70,7 +71,6 @@ if [[ -n $DEVICE_UDID ]]; then
   SIGNING=(-allowProvisioningUpdates "OP_DEVELOPMENT_TEAM=$TEAM")
 else
   UDID=$(sim_create unit "iPhone 17")
-  SIGNING=()
 fi
 
 run_group() { # <label> <scheme> [-only-testing:<target/class>...]
@@ -79,9 +79,15 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
   say "$label"
   rm -rf "$OP_RESULTS_DIR/$label.xcresult"
   local status=0
-  xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
-    -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
-    -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" ${SIGNING[@]+"${SIGNING[@]}"} "$@" >"$OP_RESULTS_DIR/$label.log" 2>&1 || status=$?
+  if [[ -n $DEVICE_UDID ]]; then
+    in_login_session "$OP_RESULTS_DIR/$label.log" xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
+      -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
+      -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "${SIGNING[@]}" "$@" || status=$?
+  else
+    xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
+      -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" \
+      -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" >"$OP_RESULTS_DIR/$label.log" 2>&1 || status=$?
+  fi
   tail -15 "$OP_RESULTS_DIR/$label.log"
   summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" || status=1
   return "$status"

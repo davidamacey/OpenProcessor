@@ -40,6 +40,51 @@ probe_tools() {
     || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
+# in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
+# window, and returns its exit status; its output goes to <log>. Code signing needs this: the login keychain the person
+# unlocked is usable there, while an ssh session cannot read the signing key (errSecInternalComponent). Nothing is
+# typed or stored: the keychain must already be unlocked on the Mac. The user may bootstrap a job into its own gui
+# domain (https://developer.apple.com/library/archive/technotes/tn2083/_index.html, "Daemons and Agents"; man
+# launchctl). Bounded by OP_LOGIN_TIMEOUT_S (default 1500).
+in_login_session() {
+  local log=$1 dir label var status deadline
+  shift
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/login.XXXXXX")
+  label=op.build.$(basename "$dir")
+  {
+    echo '#!/bin/bash'
+    for var in PATH HOME OP_BUILD_ROOT OP_DERIVED_DATA OP_RESULTS_DIR OP_SIM_PREFIX CARGO_TARGET_DIR TMPDIR; do
+      printf 'export %s=%q\n' "$var" "${!var:-}"
+    done
+    printf 'cd %q\n' "$PWD"
+    printf '%q ' "$@"
+    printf '>%q 2>&1\n' "$log"
+    printf 'echo $? >%q\n' "$dir/status"
+  } >"$dir/run.sh"
+  cat >"$dir/job.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>$dir/run.sh</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+PLIST
+  launchctl bootstrap "gui/$(id -u)" "$dir/job.plist" || die "no login session to run the command in (is the Mac user logged in?)" 9
+  deadline=$((SECONDS + ${OP_LOGIN_TIMEOUT_S:-1500}))
+  until [[ -s $dir/status ]]; do
+    ((SECONDS < deadline)) || {
+      launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+      die "the login-session command did not finish in time ($*)" 9
+    }
+    sleep 2
+  done
+  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+  status=$(<"$dir/status")
+  rm -rf "$dir"
+  return "$status"
+}
+
 # The phone core's xcframework and Swift bindings (phone/ios/Generated), debug profile: the tests do
 # not need the optimised library, and the build host builds it from nothing every run.
 build_core() {
