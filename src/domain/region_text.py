@@ -86,6 +86,7 @@ def text_tier(text: str | None, conf_char_min: float | None, confident_char_min:
 
 def ocr_reading_row(
     *,
+    row_reader: str,
     text: str,
     text_raw: str | None,
     text_frame: str | None,
@@ -96,13 +97,15 @@ def ocr_reading_row(
     reader_version: str,
     run_id: uuid.UUID | None,
 ) -> dict[str, Any]:
-    """The ``box_texts`` row of one OCR reading, without ``analyser_id``: ``analyser`` names the
-    ``text_reader`` analyser (the reader and its version) that the writer resolves to a key.
+    """The ``box_texts`` row of one OCR-family reading, without ``analyser_id``: ``row_reader`` is the
+    row's ``reader`` (``ocr`` for PP-OCR, ``line_reader`` for the dedicated line reader) and
+    ``analyser`` names the ``text_reader`` analyser (the model and its version) that the writer
+    resolves to a key.
 
     The one builder of the row: the region worker's write and the text re-read job both use it.
     """
     return {
-        'reader': 'ocr',
+        'reader': row_reader,
         'text': text,
         'invalid': None,
         'text_raw': text_raw,

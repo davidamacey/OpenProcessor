@@ -202,6 +202,7 @@ _TEXT_READER_LABELS: dict[str, str] = {
 _TEXT_RECOGNIZER_LABELS: dict[str, str] = {
     'ocr': 'Text detector and recognizer',
     'line_reader': 'Line reader (the whole cut is one line)',
+    'pair': 'Both: the line reader and the text recognizer',
 }
 _TEXT_READER_NEEDS_VLM: frozenset[str] = frozenset({'vlm', 'vlm_then_ocr', 'both'})
 _TEXT_READER_NEEDS_OCR: frozenset[str] = frozenset({'ocr', 'vlm_then_ocr', 'both'})
@@ -409,7 +410,7 @@ def _build_text_recognizers() -> list[TextRecognizerEntry]:
             id=mode,
             choice=VocabularyChoice(id=mode, label=_TEXT_RECOGNIZER_LABELS.get(mode, mode)),
             label=_TEXT_RECOGNIZER_LABELS.get(mode, mode),
-            needs_line_reader_model=mode == 'line_reader',
+            needs_line_reader_model=mode in ('line_reader', 'pair'),
         )
         for mode in TEXT_RECOGNIZERS
     ]

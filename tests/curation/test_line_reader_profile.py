@@ -57,7 +57,7 @@ def test_a_profile_reads_with_the_detector_and_recogniser_unless_it_says_otherwi
     profile = DetectionProfile(name='region')
     assert (profile.text_recognizer, profile.text_line_reader_model) == ('ocr', '')
     assert profile.text_line_reader_version == ''
-    assert TEXT_RECOGNIZERS == ('ocr', 'line_reader')
+    assert TEXT_RECOGNIZERS == ('ocr', 'line_reader', 'pair')
     body = RegionProfileBody.model_validate({'ocr_rec_model': 'paddleocr_rec_trt_uint8'})
     assert (body.text_recognizer, body.text_line_reader_model) == ('ocr', '')
 

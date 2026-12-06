@@ -76,10 +76,10 @@ async def validate_profile(
 
     control = TritonControlService()
     resolved_get_index = get_repository_index or control.get_repository_index
-    triton_reachable, states = (
+    triton_reachable, states, installed = (
         await _triton_state(resolved_get_index)
         if profile.detector_model or _needs_ocr_models(profile)
-        else (True, {})
+        else (True, {}, frozenset())
     )
     all_issues.extend(
         await _check_detector(
@@ -96,6 +96,7 @@ async def validate_profile(
             profile,
             triton_reachable=triton_reachable,
             states=states,
+            installed=installed,
             for_activation=for_activation,
             get_model_config=get_model_config or control.get_model_config,
         )

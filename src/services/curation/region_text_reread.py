@@ -49,7 +49,6 @@ from src.db.repos.region_text_reread import (
 )
 from src.db.repos.results import ResultWrite
 from src.domain.item_filter import ItemFilter
-from src.domain.region_text import ocr_reading_row
 from src.services.curation.derived_files import DerivedPhoto
 from src.services.curation.identity_text_mode import (
     marks_identity_text,
@@ -63,6 +62,7 @@ from src.services.detection.cascade_detect.sanity import source_norm_to_crop_nor
 from src.services.detection.region_text import ocr_reader
 from src.services.detection.region_text_read import (
     read_region_text,
+    reading_rows,
     resolve_text_fields,
     text_region_box,
 )
@@ -118,10 +118,11 @@ class _Plan:
 
 @dataclass(frozen=True)
 class _Read:
-    """One box's reading: its row (``None`` when the reading has no valid text) and its tier."""
+    """One box's reading: its rows (none when the reading has no valid text; two for a ``pair``
+    profile whose two readers read) and its tier."""
 
     box: ReadableBox
-    row: dict[str, Any] | None
+    rows: list[dict[str, Any]]
     tier: str | None
 
 
@@ -190,24 +191,13 @@ async def _read_item(
     for box, region in zip(item.boxes, regions, strict=True):
         reading = await read_region_text(ocr, cuts, region, profile)
         if reading is None:
-            reads.append(_Read(box, None, None))
+            reads.append(_Read(box, [], None))
             continue
         fields = resolve_text_fields(profile, reading, rules=plan.rules)
         if not fields.get('text'):
-            reads.append(_Read(box, None, 'none'))
+            reads.append(_Read(box, [], 'none'))
             continue
-        row = ocr_reading_row(
-            text=fields['text'],
-            text_raw=fields.get('text_raw'),
-            text_frame=fields.get('text_frame'),
-            confidence=fields.get('text_confidence'),
-            conf_char_min=fields.get('text_conf_char_min'),
-            tier=fields['text_tier'],
-            reader=fields['text_reader'],
-            reader_version=fields['text_reader_version'],
-            run_id=run_id,
-        )
-        reads.append(_Read(box, row, row['tier']))
+        reads.append(_Read(box, reading_rows(profile, fields, run_id), fields['text_tier']))
     return reads
 
 
@@ -240,7 +230,7 @@ async def _write_page(
                 _add(counts, unreadable=1)
             else:
                 _add(counts, boxes_read=1, **{r.tier: 1})
-        rows = await _rows(session, [(r.box, r.row) for r in kept if r.row is not None])
+        rows = await _rows(session, [(r.box, row) for r in kept for row in r.rows])
         if rows:
             await apply(
                 session,

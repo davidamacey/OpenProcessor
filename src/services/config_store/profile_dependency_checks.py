@@ -13,7 +13,7 @@ from src.config.env import env_str
 from src.db.repos.classes import ClassRegistryError
 from src.services.config_store.profile_field_checks import _needs_ocr_models
 from src.services.config_store.profile_issues import IssueBuilder, region_issue as _issue
-from src.services.models.model_readiness import ocr_input_problem
+from src.services.models.model_readiness import installed_models, ocr_input_problem
 
 
 if TYPE_CHECKING:
@@ -32,12 +32,14 @@ DETECTOR_OUTPUT = FUSED_OUTPUT
 
 async def _triton_state(
     get_repository_index: RepositoryIndexFn,
-) -> tuple[bool, dict[str, str]]:
+) -> tuple[bool, dict[str, str], frozenset[str]]:
+    """``(reachable, state by model, installed models)`` of Triton's repository index."""
     try:
         index = await get_repository_index()
     except (httpx.HTTPError, OSError, TimeoutError, RuntimeError):
-        return False, {}
-    return True, {entry['name']: entry.get('state', '') for entry in index if 'name' in entry}
+        return False, {}, frozenset()
+    states = {entry['name']: entry.get('state', '') for entry in index if 'name' in entry}
+    return True, states, installed_models(index)
 
 
 async def _check_detector(
@@ -172,6 +174,7 @@ async def _check_ocr_models(
     *,
     triton_reachable: bool,
     states: dict[str, str],
+    installed: frozenset[str],
     for_activation: bool,
     get_model_config: ModelConfigFn,
 ) -> list[ValidationIssue]:
@@ -202,6 +205,21 @@ async def _check_ocr_models(
                     'error',
                     'the profile reads text but names no OCR recognizer (ocr_rec_model is empty)',
                     field='ocr_rec_model',
+                )
+            )
+    reader = profile.text_line_reader_model
+    if profile.text_recognizer == 'pair' and reader:
+        # The one model that may be absent: the pair then reads with PP-OCR alone.
+        if reader in installed:
+            models += ((reader, 'text_line_reader_model'),)
+        else:
+            issues.append(
+                _issue(
+                    'reader_missing',
+                    'warning',
+                    f'{reader!r} is not installed; the profile reads with PP-OCR alone '
+                    '(./openprocessor models install --only identity_text)',
+                    field='text_line_reader_model',
                 )
             )
     for name, field in models:

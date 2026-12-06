@@ -118,6 +118,7 @@ async def _page(project: uuid.UUID) -> Any:
 
 async def _write(project: uuid.UUID, item_key: int, reader: int, box_id: str) -> None:
     row = ocr_reading_row(
+        row_reader='ocr',
         text=READ,
         text_raw=READ,
         text_frame=READ,

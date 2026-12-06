@@ -274,6 +274,10 @@ class IdentityTextWords(LibraryResponse):
             'partial': sample(IdentityTextWord)
             | {'label': 'Partial', 'help': 'Not every character.'}
         },
+        agreements={
+            'agree': sample(IdentityTextWord)
+            | {'label': 'Both readers agree', 'help': 'Two readers read the same text.'}
+        },
         off_sentence='Text on objects is not stored',
         no_photos_sentence='No photo has this text.',
     )
@@ -286,6 +290,12 @@ class IdentityTextWords(LibraryResponse):
     )
     tiers: dict[str, IdentityTextWord] = Field(
         description='By tier id (`confident`, `partial`, `none`): how sure a reading is.'
+    )
+    agreements: dict[str, IdentityTextWord] = Field(
+        description=(
+            'By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two '
+            'readers of one cut stand.'
+        )
     )
     off_sentence: str = Field(
         description='The title of a screen that shows nothing because the mode is `off`.'

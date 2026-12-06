@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.domain.region_text import match_fields
+from src.domain.region_text import TIER_CONFIDENT, TIER_PARTIAL, match_fields
 
 
 if TYPE_CHECKING:
@@ -48,6 +48,8 @@ class OcrReading(Protocol):
 TEXT_SOURCE_OCR = 'ocr'
 TEXT_SOURCE_VLM = 'vlm'
 TEXT_SOURCE_VOTE = 'vote'
+# The dedicated line reader of a two-reader profile (``text_recognizer = pair``), beside PP-OCR.
+TEXT_SOURCE_LINE_READER = 'line_reader'
 
 TEXT_READER_VLM = 'vlm'
 TEXT_READER_OCR = 'ocr'
@@ -75,6 +77,8 @@ TEXT_CHOICE_VLM_INVALID = 'vlm_invalid'
 TEXT_CHOICE_NONE = 'no_valid_reading'
 TEXT_CHOICE_HUMAN = 'human'
 TEXT_CHOICE_VOTE = 'vote'
+TEXT_CHOICE_READERS_DISAGREE = 'readers_disagree'
+TEXT_CHOICE_LINE_READER_ONLY = 'line_reader_only'
 TEXT_CHOICES: tuple[str, ...] = (
     TEXT_CHOICE_AGREE,
     TEXT_CHOICE_VLM_PREFERRED,
@@ -85,7 +89,15 @@ TEXT_CHOICES: tuple[str, ...] = (
     TEXT_CHOICE_NONE,
     TEXT_CHOICE_HUMAN,
     TEXT_CHOICE_VOTE,
+    TEXT_CHOICE_READERS_DISAGREE,
+    TEXT_CHOICE_LINE_READER_ONLY,
 )
+
+# How the two readers of a ``pair`` profile stand on one cut (``text_agreement``).
+AGREEMENT_AGREE = 'agree'
+AGREEMENT_DISAGREE = 'disagree'
+AGREEMENT_SINGLE = 'single'  # PP-OCR read alone
+AGREEMENT_SINGLE_LINE_READER = 'single_line_reader'  # the line reader read alone
 
 # The reader name stored for a VLM reading (an OCR reading stores its Triton model name).
 VLM_READER = 'vlm'
@@ -294,3 +306,99 @@ def _text_choice(
     # No valid reading: say so only when a reader did answer (and every
     # answer was rejected).
     return TEXT_CHOICE_NONE if rejected else None
+
+
+def resolve_reader_pair(
+    *,
+    line: OcrReading | None,
+    line_reader: Reader,
+    ocr: OcrReading | None,
+    ocr_reader: Reader,
+    normalizer: TextNormalizer,
+    confusables: Mapping[str, str],
+    rules: TextRules | None = None,
+    vote: OcrReading | None = None,
+    vote_reader: Reader | None = None,
+) -> dict[str, Any]:
+    """Region text fields for a cut read by two readers, the dedicated line reader and PP-OCR
+    (``text_recognizer = pair``); the keys are those of :func:`resolve_region_text` plus
+    ``text_agreement`` and ``text_tier``.
+
+    A reading failing ``rules``, or empty once ``normalizer`` has run, is no reading. Both read and
+    the normalised texts equal: that text, tier ``confident``, choice ``readers_agree``. Both read
+    and they differ: the line reader's text, tier ``partial``, ``text_disagreement`` true and choice
+    ``readers_disagree`` (PP-OCR's own text is ``text_ocr``). One reader only: its text, tier
+    ``partial``. Neither: no text. The tier comes from the agreement and never from a character
+    probability: the two readers see the same pixels, so their agreement is measured as a tier,
+    not assumed to be independent. A valid ``vote`` ranks above both, as in
+    :func:`resolve_region_text`, and the agreement is still reported.
+    """
+    line_text = _pair_text(line, rules, normalizer)
+    ocr_text = _pair_text(ocr, rules, normalizer)
+    out: dict[str, Any] = {}
+    if ocr_text:
+        out['text_ocr'] = ocr_text
+    disagree = texts_disagree(line_text, ocr_text, normalizer)
+    if disagree is not None:
+        out['text_disagreement'] = disagree
+    agreement, choice = _pair_verdict(line_text, ocr_text, disagree)
+    vote_text = _valid_vote_text(vote, rules)
+    if vote is not None and vote_reader is not None and vote_text:
+        out |= _pair_choice(vote_text, TEXT_SOURCE_VOTE, vote_reader, vote, confusables)
+        choice = TEXT_CHOICE_VOTE
+    elif line is not None and line_text:
+        out |= _pair_choice(line_text, TEXT_SOURCE_LINE_READER, line_reader, line, confusables)
+    elif ocr is not None and ocr_text:
+        out |= _pair_choice(ocr_text, TEXT_SOURCE_OCR, ocr_reader, ocr, confusables)
+    if 'text' in out:
+        out['text_tier'] = TIER_CONFIDENT if agreement == AGREEMENT_AGREE else TIER_PARTIAL
+        out['text_agreement'] = agreement
+        out['text_choice'] = choice
+    elif _pair_rejected(line, rules) or _pair_rejected(ocr, rules):
+        out['text_choice'] = TEXT_CHOICE_NONE
+    raw = next((r.raw for r in (line, ocr) if r is not None and r.raw), None)
+    if raw:
+        out['text_raw'] = raw
+    return out
+
+
+def _pair_text(
+    reading: OcrReading | None, rules: TextRules | None, normalizer: TextNormalizer
+) -> str | None:
+    """The reading's text when it is text under ``rules`` and survives the normaliser."""
+    text = reading.text if reading is not None else None
+    if not text or _pair_rejected(reading, rules) or not normalizer.normalize(text):
+        return None
+    return text
+
+
+def _pair_rejected(reading: OcrReading | None, rules: TextRules | None) -> bool:
+    text = reading.text if reading is not None else None
+    return bool(rules is not None and text and rules.invalid_reason(text) is not None)
+
+
+def _pair_verdict(
+    line_text: str | None, ocr_text: str | None, disagree: bool | None
+) -> tuple[str | None, str | None]:
+    """``(agreement, choice)`` of the two readers' valid texts."""
+    if line_text and ocr_text:
+        if disagree:
+            return AGREEMENT_DISAGREE, TEXT_CHOICE_READERS_DISAGREE
+        return AGREEMENT_AGREE, TEXT_CHOICE_AGREE
+    if line_text:
+        return AGREEMENT_SINGLE_LINE_READER, TEXT_CHOICE_LINE_READER_ONLY
+    if ocr_text:
+        return AGREEMENT_SINGLE, TEXT_CHOICE_OCR_ONLY
+    return None, None
+
+
+def _pair_choice(
+    text: str, source: str, reader: Reader, reading: OcrReading, confusables: Mapping[str, str]
+) -> dict[str, Any]:
+    """The chosen reading's own fields."""
+    return {
+        'text': text,
+        'text_source': source,
+        **reading_fields(text, reader, confusables, reading.char_min),
+        'text_confidence': reading.confidence,
+    }

@@ -28647,6 +28647,12 @@
         "description": "``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the\nwire, and the two sentences of an empty screen. A screen renders these and holds no word of its\nown; an id this answer lacks is shown as its humanised id.",
         "examples": [
           {
+            "agreements": {
+              "agree": {
+                "help": "Two readers read the same text.",
+                "label": "Both readers agree"
+              }
+            },
             "matches": {
               "exact": {
                 "help": "The whole text is the same.",
@@ -28674,6 +28680,14 @@
           }
         ],
         "properties": {
+          "agreements": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By agreement id (`agree`, `disagree`, `single`, `single_line_reader`): how the two readers of one cut stand.",
+            "title": "Agreements",
+            "type": "object"
+          },
           "matches": {
             "additionalProperties": {
               "$ref": "#/components/schemas/IdentityTextWord"
@@ -28713,6 +28727,7 @@
           "modes",
           "matches",
           "tiers",
+          "agreements",
           "off_sentence",
           "no_photos_sentence"
         ],
@@ -83925,6 +83940,7 @@
               "ocr_model_not_found",
               "ocr_model_not_ready",
               "ocr_model_unusable",
+              "reader_missing",
               "vlm_not_configured",
               "text_fields_ignored",
               "display_name_missing",
