@@ -1,6 +1,7 @@
 package io.github.davidamacey.cropwright.space
 
 import android.app.Activity
+import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -11,12 +12,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.davidamacey.cropwright.CropwrightApp
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.backup.FolderChoice
@@ -24,30 +25,24 @@ import io.github.davidamacey.cropwright.backup.FolderPicker
 import io.github.davidamacey.cropwright.backup.MediaStoreLibrary
 import io.github.davidamacey.cropwright.backup.folderChoices
 import io.github.davidamacey.cropwright.core.CoreInterface
-import kotlinx.coroutines.CompletableDeferred
 
 /** The screens the Backup tab leads to. */
 enum class BackupPage { Main, FreeUp, Deleting }
 
 /**
- * The system's own question as a suspending call: the launcher shows the media store's trash dialog, and the
- * person's answer resumes the deletion. Without an answer nothing is deleted.
- * https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.StartIntentSenderForResult
+ * Attaches this screen's launcher for the system's question to the bridge. The launcher is registered under a key that
+ * survives recreation (`rememberLauncherForActivityResult`), so a result that arrives after the activity was recreated
+ * reaches the new screen and resumes the waiting deletion.
  */
 @Composable
-private fun rememberSystemConfirm(): SystemConfirm {
-  val waiting = remember { arrayOfNulls<CompletableDeferred<Boolean>>(1) }
+fun ConfirmAttach(bridge: ConfirmBridge) {
   val launcher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-      waiting[0]?.complete(result.resultCode == Activity.RESULT_OK)
+      bridge.deliver(result.resultCode == Activity.RESULT_OK)
     }
-  return remember(launcher) {
-    SystemConfirm { request ->
-      val answer = CompletableDeferred<Boolean>()
-      waiting[0] = answer
-      launcher.launch(IntentSenderRequest.Builder(request).build())
-      answer.await()
-    }
+  DisposableEffect(launcher, bridge) {
+    bridge.attach { launcher.launch(IntentSenderRequest.Builder(it).build()) }
+    onDispose { bridge.detach() }
   }
 }
 
@@ -60,17 +55,24 @@ fun SpacePage(
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onBack)
   val context = LocalContext.current
   val env = (context.applicationContext as CropwrightApp).live.environment
-  val scope = rememberCoroutineScope()
-  val confirm = rememberSystemConfirm()
+  // The ViewModel outlives a recreated activity, so a deletion waiting for the system's answer is still there.
+  val host =
+    viewModel<SpaceHost>(key = "space-$library") {
+      SpaceHost(context.applicationContext as Application, env, core, library)
+    }
+  ConfirmAttach(host.bridge)
   if (page == BackupPage.Deleting) {
-    val model = remember(core, library) { SpaceServices.deleteSync(context, env, core, library, confirm, scope) }
-    Deleting(model, onBack, modifier)
+    BackHandler(onBack = onBack)
+    Deleting(host.deleteSync, onBack, modifier)
   } else {
-    val model = remember(core, library) { SpaceServices.space(context, env, core, library, confirm, scope) }
-    FreeUp(model, { MediaStoreLibrary(context).folderChoices(env.io) }, onBack, modifier)
+    val leave = {
+      host.space.stop()
+      onBack()
+    }
+    BackHandler(onBack = leave)
+    FreeUp(host.space, { MediaStoreLibrary(context).folderChoices(env.io) }, leave, modifier)
   }
 }
 
@@ -84,11 +86,11 @@ private fun FreeUp(
   val state by model.state.collectAsStateWithLifecycle()
   var picking by rememberSaveable { mutableStateOf(false) }
   var choices by remember { mutableStateOf<List<FolderChoice>?>(null) }
+  // A recreated screen finds the model where it was: only a first visit, or a check that was cut off, starts one.
   LaunchedEffect(Unit) {
     model.load()
-    model.check()
+    if (state.phase is SpacePhase.Idle || state.phase is SpacePhase.Checking) model.check()
   }
-  DisposableEffect(model) { onDispose { model.stop() } }
   LaunchedEffect(picking) { if (picking) choices = folders() }
   FreeUpSpaceContent(
     state = state,

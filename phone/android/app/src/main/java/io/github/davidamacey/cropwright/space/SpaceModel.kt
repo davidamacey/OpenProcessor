@@ -93,7 +93,7 @@ class SpaceModel(
   private val mutable = MutableStateFlow(SpaceUiState())
   val state: StateFlow<SpaceUiState> = mutable
   private var cancel: CancelToken? = null
-  private var job: Job? = null
+  private var checkJob: Job? = null
 
   /** Reads the settings and the keep folders. */
   fun load() {
@@ -111,15 +111,17 @@ class SpaceModel(
     }
   }
 
+  /** Ends a check in flight; a deletion waiting for the person's answer is not stopped by leaving the screen. */
   fun stop() {
     cancel?.cancel()
-    job?.cancel()
+    checkJob?.cancel()
   }
 
   /** Counts what can go; nothing is deleted here. */
   fun check() {
     if (mutable.value.phase == SpacePhase.Deleting) return
-    job = scope.launch { checkNow() }
+    checkJob?.cancel()
+    checkJob = scope.launch { checkNow() }
   }
 
   private suspend fun checkNow() {
@@ -185,19 +187,18 @@ class SpaceModel(
   fun deleteOffered() {
     val found = (mutable.value.phase as? SpacePhase.Ready)?.offer ?: return
     mutable.update { it.copy(phase = SpacePhase.Deleting) }
-    job =
-      scope.launch {
-        try {
-          val result = phone.delete(found.refs)
-          val gone = result.deleted + result.missing
-          if (gone.isNotEmpty()) withContext(io) { core.forget(gone) }
-          val bytes = result.deleted.sumOf { found.sizes[it] ?: 0L }
-          if (result.deleted.isNotEmpty()) store.record(result.deleted.size, bytes, clock())
-          mutable.update { it.copy(phase = SpacePhase.Done(result.deleted.size, bytes, result.declined)) }
-        } catch (error: PhoneException) {
-          mutable.update { it.copy(phase = SpacePhase.Failed(BackupModel.failureWords(error))) }
-        }
+    scope.launch {
+      try {
+        val result = phone.delete(found.refs)
+        val gone = result.deleted + result.missing
+        if (gone.isNotEmpty()) withContext(io) { core.forget(gone) }
+        val bytes = result.deleted.sumOf { found.sizes[it] ?: 0L }
+        if (result.deleted.isNotEmpty()) store.record(result.deleted.size, bytes, clock())
+        mutable.update { it.copy(phase = SpacePhase.Done(result.deleted.size, bytes, result.declined)) }
+      } catch (error: PhoneException) {
+        mutable.update { it.copy(phase = SpacePhase.Failed(BackupModel.failureWords(error))) }
       }
+    }
   }
 
   private companion object {
