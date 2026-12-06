@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- One settings area. Account, Settings, Users and Audit log open in the same layout, with the top bar kept: a left section nav (Account, Preferences, the project's settings, and for an administrator Administration) that becomes a section list and a section with a "Settings" back control below 768 px. The same close control sits top left on every screen and returns to the page you came from (kept for the tab, so a reload and a tab change inside Account do not lose it), else to the library home. Addresses are unchanged. About stays a dialog opened from the account menu. The account menu lists Account, Settings, Shared with me, Users and Audit log (administrators), About and Sign out in one order, in groups, each with an icon.
 - Photos per class on Ready to train. The coverage table has a Photos column (photos an export can split, outside the test set) and marks a class under the served minimum with a warning icon and "Under N" in words; the served "Class coverage in the splits" check shows its sentence in the checklist.
 - Switching on the built-in AI model from the Workspace. In a project with no active VLM, the AI labeling menu offers "Use the built-in VLM" next to the note that Assist needs one. It activates the registry's built-in endpoint (the one served with `source: env`) through the served activation route, enables Assist and the loop at once, and shows the server's refusal as served when it cannot.
 - The print source picker (a memory or an album) asks the server for what is typed (`q`, after a short pause) instead of filtering the pages it had loaded, so a title that is not in the first pages is found. The account screen has a main landmark.
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- "Back to Home" on the account, Users and Audit log pages sometimes led to another project: it was a link to `/`, which redirects to the deployment's default project, and a click stepped through the browser's history (a tab change, a reload and a sign-in redirect each broke it). It now goes to the page you came from.
 - At 430 px the Queues and classes drawer closes when you pick a queue or a class, so the result is not left behind it; you no longer have to press Close first. Wide screens keep the rail in view.
 - Auto-label's confirm step shows the server's count of the objects the AI model would label (or why none), before Start. The VLM scope settings say they set the background worker only; an Auto-label run you start labels the whole project unless you scope it.
 - Loading states: the Review header says "Loading…" instead of a bare dash while its queue opens; a slim progress bar crosses the top while a page is on its way, and the page shows "Loading…" before the app has started, so a slow Models page is no longer a blank screen.

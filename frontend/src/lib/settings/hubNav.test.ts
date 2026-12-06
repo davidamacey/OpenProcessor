@@ -1,0 +1,73 @@
+/** The one nav of the settings area: account, preferences, the project's sections, administration. */
+import { describe, expect, it } from 'vitest';
+import { hubCurrent, hubGroups } from '$lib/settings/hubNav';
+import { sectionsFor } from '$lib/settings/settingsNav';
+
+const library = sectionsFor('library');
+const titles = (g: ReturnType<typeof hubGroups>) => g.map((x) => x.heading);
+const items = (g: ReturnType<typeof hubGroups>) =>
+  g.flatMap((x) => x.items.map((i) => i.label));
+
+describe('hubGroups', () => {
+  it('a member sees the account and the project sections, never the administration', () => {
+    const g = hubGroups({ admin: false, slug: 'lib', sections: library, query: '' });
+    expect(titles(g)[0]).toBe('Account');
+    expect(titles(g)).not.toContain('Administration');
+    expect(items(g)).toEqual(
+      expect.arrayContaining(['Profile', 'Sign-in', 'Sessions', 'Keyboard shortcuts']),
+    );
+  });
+
+  it('an administrator also has Users and Audit log, last', () => {
+    const g = hubGroups({ admin: true, slug: 'lib', sections: library, query: '' });
+    const last = g[g.length - 1]!;
+    expect(last.heading).toBe('Administration');
+    expect(last.items.map((i) => [i.label, i.href])).toEqual([
+      ['Users', '/admin/users'],
+      ['Audit log', '/admin/audit'],
+    ]);
+  });
+
+  it('keeps the existing addresses', () => {
+    const g = hubGroups({ admin: false, slug: 'lib', sections: library, query: '' });
+    const href = (label: string) =>
+      g.flatMap((x) => x.items).find((i) => i.label === label)!.href;
+    expect(href('Profile')).toBe('/account');
+    expect(href('Sessions')).toBe('/account?tab=sessions');
+    expect(href('Keyboard shortcuts')).toBe('/p/lib/settings/keyboard');
+    expect(href('General')).toBe('/p/lib/settings');
+  });
+
+  it('with no project the project sections are absent, the account and administration stay', () => {
+    const g = hubGroups({ admin: true, slug: null, sections: [], query: '' });
+    expect(titles(g)).toEqual(['Account', 'Administration']);
+  });
+
+  it('the search filters every group and drops the empty ones', () => {
+    const g = hubGroups({ admin: true, slug: 'lib', sections: library, query: 'audit' });
+    expect(items(g)).toEqual(['Audit log']);
+    expect(titles(g)).toEqual(['Administration']);
+  });
+
+  it('finds an account tab by its words', () => {
+    const g = hubGroups({
+      admin: false,
+      slug: 'lib',
+      sections: library,
+      query: 'passkeys',
+    });
+    expect(items(g)).toEqual(['Sign-in']);
+  });
+});
+
+describe('hubCurrent', () => {
+  it.each([
+    ['/account', '', 'account:profile'],
+    ['/account', '?tab=sessions', 'account:sessions'],
+    ['/account', '?tab=nonsense', 'account:profile'],
+    ['/admin/users', '', 'admin:users'],
+    ['/admin/audit', '', 'admin:audit'],
+    ['/p/lib/settings', '', 'general'],
+    ['/p/lib/settings/models/vlm/x', '', 'models'],
+  ])('%s%s', (path, search, id) => expect(hubCurrent(path, search)).toBe(id));
+});

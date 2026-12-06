@@ -31,7 +31,7 @@ export const SETTINGS_GROUP_LABELS: Record<SettingsGroupId, string> = {
   project: 'Project',
   labelling: 'Labeling AI',
   deployment: 'All projects',
-  personal: 'Personal',
+  personal: 'Preferences',
 };
 
 const preset = (id: string): SettingsSection => {

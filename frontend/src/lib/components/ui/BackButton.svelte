@@ -9,7 +9,9 @@
    * With `href` it is a link: a click does what the browser's Back does when the app has a page
    * before this one (`$lib/navigation/historyBack`), so the list returns with its query, filters
    * and scroll (`GridReturn`, `SearchReturn`); a direct visit (a shared link, a new tab) goes to
-   * `href`. With `onback` and no `href` it is a button, for a view inside a page (a cluster, a
+   * `href`. With `exact` the link always goes to `href` (the settings area's close control, whose
+   * address is the page the person came from, recorded when they entered; the browser's Back would
+   * step through the area's own tabs). With `onback` and no `href` it is a button, for a view inside a page (a cluster, a
    * cell) or a close that has work of its own (the photo viewer). `shortcut` is the key that does
    * the same, shown in the tooltip (it comes from the keymap, `keymapStore.glyph`).
    */
@@ -21,6 +23,7 @@
     label: string;
     href?: string;
     onback?: () => void;
+    exact?: boolean;
     shortcut?: string;
     class?: string;
     'data-testid'?: string;
@@ -29,6 +32,7 @@
     label,
     href,
     onback,
+    exact = false,
     shortcut,
     class: className = '',
     'data-testid': testid = 'page-back',
@@ -51,7 +55,7 @@
     href={resolve(href as '/')}
     aria-label="Back to {label}"
     title={tooltip}
-    onclick={backClick}
+    onclick={exact ? undefined : backClick}
     data-testid={testid}
   >
     {@render face()}
