@@ -29,7 +29,7 @@ from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import STORYBOARD_VERSION
 from src.domain.video_codec import facts_of_row
 from src.services.library.video import ffmpeg, storyboard_job as job
-from src.services.library.video.storyboard_files import layout, recorded
+from src.services.library.video.storyboard_files import cues, layout, recorded
 
 
 PROJECT_KEY = 7
@@ -196,6 +196,54 @@ def test_a_tile_shows_the_frame_at_its_cue_when_the_picture_starts_after_the_sou
     sheet = tmp_path / '0.jpg.part'
     assert _tile_luma(sheet, 1, grid) < 64
     assert _tile_luma(sheet, 3, grid) > 192
+
+
+def _tile_edges(sheet: Path, index: int, grid: Any) -> tuple[int, int]:
+    """The mean luma of the first and the last two pixel columns of tile ``index`` of the sheet's first row."""
+    edges = []
+    for x in (index * grid.tile_w, (index + 1) * grid.tile_w - 2):
+        crop = f'crop=2:{grid.tile_h}:{x}:0,scale=1:1,format=gray'
+        edges.append(_ffmpeg('-i', str(sheet), '-vf', crop, '-f', 'rawvideo', '-')[0])
+    return edges[0], edges[1]
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
+def test_a_portrait_clip_fills_its_tiles_and_its_cues_name_the_sheets_real_tile_rectangles(
+    tmp_path: Path,
+) -> None:
+    """A phone clip is stored landscape with a quarter-turn display matrix. Its tiles keep the display shape (tall,
+    not padded to a landscape box), so no tile has a black bar at its sides, and each cue's ``#xywh`` is a rectangle
+    inside the sheet that ffmpeg wrote, of the tile size the row records."""
+    raw = tmp_path / 'raw.mp4'
+    src = tmp_path / 'portrait.mp4'
+    _ffmpeg('-f', 'lavfi', '-i', 'color=c=0xe0e0e0:s=640x360:r=10:d=6', '-c:v', 'libx264', '-g', '1',
+            '-pix_fmt', 'yuv420p', str(raw))  # fmt: skip
+    _ffmpeg('-display_rotation', '90', '-i', str(raw), '-c', 'copy', str(src))
+    facts = facts_of(
+        container='mp4', duration_s=6.0, width=640, height=360, rotation_deg=90, codec='avc1'
+    )
+    grid = layout(facts)
+    assert grid is not None
+    assert (grid.tile_w, grid.tile_h) == (160, 284)
+    _ffmpeg(*job.storyboard_argv(facts, grid, src, tmp_path, nvdec=False))
+    sheet = tmp_path / '0.jpg.part'
+    probe = subprocess.run(
+        ['ffprobe', '-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', str(sheet)],
+        capture_output=True, check=True, timeout=60, text=True,
+    )  # fmt: skip
+    sheet_w, sheet_h = (int(n) for n in probe.stdout.strip().split(','))
+    assert (sheet_w, sheet_h) == (10 * grid.tile_w, 10 * grid.tile_h)
+    for index in range(grid.tiles):
+        left, right = _tile_edges(sheet, index, grid)
+        assert min(left, right) > 192, f'tile {index} has a bar: {left}, {right}'
+    stored = recorded(job.stored_value(grid, ['k0']))
+    assert stored is not None
+    for cue in cues(stored[0], 6.0).splitlines():
+        if '#xywh=' in cue:
+            x, y, w, h = (int(n) for n in cue.rsplit('=', 1)[1].split(','))
+            assert (w, h) == (stored[0].tile_w, stored[0].tile_h)
+            assert x + w <= sheet_w
+            assert y + h <= sheet_h
 
 
 def test_a_long_video_widens_the_interval_in_the_fps_filter() -> None:

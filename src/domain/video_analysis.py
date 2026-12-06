@@ -39,7 +39,9 @@ STORYBOARD_SHEET_TILES: Final = STORYBOARD_SHEET_COLUMNS * STORYBOARD_SHEET_ROWS
 #: method. Raised when the job changes how it writes a storyboard.
 #: ``2``: key frames decoded on NVDEC on the remux worker (``unsupported_input`` of the first method was not final).
 #: ``3``: the tile slots count from the file's start (``start_time=0``), so tile ``n`` is the frame at cue ``n``.
-STORYBOARD_VERSION: Final = '3'
+#: ``4``: a portrait clip's tiles keep its display shape (tall tiles, never padded to a landscape box), so a storyboard
+#: made earlier for a portrait video is made again.
+STORYBOARD_VERSION: Final = '4'
 
 #: A window: at most this much media time and this many sampled frames per engine call (section 6).
 WINDOW_MAX_S: Final = 60.0
