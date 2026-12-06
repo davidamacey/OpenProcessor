@@ -19,6 +19,7 @@ const moments = (over: Partial<VideoMoments> = {}): VideoMoments => ({
       end_s: 42,
       why: 'picture',
       why_words: 'What is in the picture matches.',
+      frame_url: '/curation/projects/p/library/videos/i1/frame?t_s=41',
     },
     {
       t_s: 95,
@@ -27,6 +28,7 @@ const moments = (over: Partial<VideoMoments> = {}): VideoMoments => ({
       end_s: 97,
       why: 'caption',
       why_words: 'Words in the captions match.',
+      frame_url: '/curation/projects/p/library/videos/i1/frame?t_s=95',
     },
   ],
   ...over,
@@ -47,6 +49,21 @@ describe('VideoMomentsPanel', () => {
     expect(rows(el)[0]!.textContent).toContain('0:41');
     expect(rows(el)[0]!.textContent).toContain('What is in the picture matches.');
     expect(rows(el)[1]!.textContent).toContain('Words in the captions match.');
+  });
+
+  it('shows the served still of each moment beside its time', async () => {
+    api.getVideoMoments.mockResolvedValue(moments());
+    const el = mountUi(VideoMomentsPanel, { imageId: 'i1', q: 'beach', onseek: vi.fn() });
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid="video-moment"]').length).toBe(2),
+    );
+    const stills = [
+      ...el.querySelectorAll<HTMLImageElement>('[data-testid="video-moment-still"]'),
+    ];
+    expect(stills.map((i) => i.getAttribute('src'))).toEqual([
+      expect.stringContaining('/videos/i1/frame?t_s=41'),
+      expect.stringContaining('/videos/i1/frame?t_s=95'),
+    ]);
   });
 
   it('moves the player to the pressed moment and hands over the best one', async () => {

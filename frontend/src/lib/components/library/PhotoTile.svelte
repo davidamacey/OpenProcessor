@@ -57,11 +57,16 @@
   const hover = new HoverPlay();
   $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
-  const picture = $derived(pictureSet(photo.thumbnail_url, photo.aspect, box.width));
+  const moment = $derived(photo.moment ?? null);
+  // A search hit shows the still of the frame it matched (served); every other tile its picture set.
+  const picture = $derived(
+    moment
+      ? { src: resolveApiUrl(moment.frame_url), srcset: undefined, sizes: undefined }
+      : pictureSet(photo.thumbnail_url, photo.aspect, box.width),
+  );
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
   const isVideo = $derived(photo.media_kind === 'video');
-  const moment = $derived(photo.moment ?? null);
   const clip = $derived(photo.motion_url ?? photo.preview_url);
   // A Live Photo's clip is the plan's address, asked once at the first hover; a video's is its preview.
   let plan = $state<PlaybackController | null>(null);

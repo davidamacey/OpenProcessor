@@ -10,7 +10,7 @@ import uuid
 
 from fastapi import HTTPException
 
-from src.domain.wire_ids import parse_dashed
+from src.domain.wire_ids import parse_dashed, parse_wire
 from src.routers.curation._api_error import api_error
 
 
@@ -20,8 +20,9 @@ def missing(kind: str, wire_id: str) -> HTTPException:
 
 
 def wire_uuid(kind: str, wire_id: str) -> uuid.UUID:
-    """The UUID of ``wire_id``; a 404 (:func:`missing`) when it is not one."""
-    parsed = parse_dashed(wire_id)
+    """The UUID of ``wire_id``; a 404 (:func:`missing`) when it is not one. A video travels as its ``image_id``
+    (32 hex digits, the id every tile carries); a track or a caption as a dashed id."""
+    parsed = parse_wire(wire_id) if kind == 'video' else parse_dashed(wire_id)
     if parsed is None:
         raise missing(kind, wire_id)
     return parsed

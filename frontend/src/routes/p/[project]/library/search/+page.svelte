@@ -198,9 +198,18 @@
 
   // The viewer walks the ranked results: it asks the server for the same search, or for the
   // colour's list by strength when that is what the results are.
-  function open(photo: { image_id: string }): void {
+  function open(photo: { image_id: string; moment?: { t_s: number } | null }): void {
     searchReturn.opened(photo.image_id);
-    void goto(resolve(photoHref(photo.image_id, viewerContextFor(asked)) as '/'));
+    void goto(
+      resolve(
+        photoHref(
+          photo.image_id,
+          viewerContextFor(asked),
+          undefined,
+          photo.moment?.t_s,
+        ) as '/',
+      ),
+    );
   }
 
   // The first read failed; a page read later that failed is shown at the foot of the list instead.

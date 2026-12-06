@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from src.config.project_context import project_api_base
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import video_moment_reads as reads, video_object_reads as object_reads
@@ -270,8 +271,13 @@ def pick(arms: Sequence[Arm]) -> dict[int, Span]:
     return {key: found[3] for key, found in chosen.items()}
 
 
-def wire(span: Span) -> VideoMoment:
-    """A span as the wire serves it."""
+def frame_url(image_id: str, t_s: float) -> str:
+    """Where the still of the frame at ``t_s`` of the video ``image_id`` is served."""
+    return f'{project_api_base()}/library/videos/{image_id}/frame?t_s={t_s}'
+
+
+def wire(span: Span, image_id: str) -> VideoMoment:
+    """A span of the video ``image_id`` as the wire serves it."""
     return VideoMoment(
         t_s=span.t_s,
         time_words=format_duration(span.t_s),
@@ -279,6 +285,7 @@ def wire(span: Span) -> VideoMoment:
         end_s=span.end_s,
         why=span.why,
         why_words=MOMENT_WHY_WORDS[span.why],
+        frame_url=frame_url(image_id, span.t_s),
     )
 
 

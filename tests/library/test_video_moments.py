@@ -12,12 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.config.project_context import project_api_base
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import video_moment_reads as reads, video_object_reads as object_reads
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.domain.video_words import MOMENT_WHY_WORDS
+from src.domain.wire_ids import to_wire
 from src.services.library import search
 from src.services.library.video import moments, objects
 from src.services.library.video.moments import Arm, Span
@@ -185,12 +187,17 @@ def test_a_video_the_words_did_not_find_keeps_its_picture_span() -> None:
 
 
 def test_a_moment_is_served_with_its_words_and_clock() -> None:
-    wire = moments.wire(Span('caption', 61.2, 60.0, 64.0, 0.5))
+    wire = moments.wire(Span('caption', 61.2, 60.0, 64.0, 0.5), 'abc')
     assert (wire.why, wire.why_words, wire.time_words) == (
         'caption',
         MOMENT_WHY_WORDS['caption'],
         '1:01',
     )
+
+
+def test_a_moment_serves_the_frame_of_its_second() -> None:
+    wire = moments.wire(Span('text', 61.2, 60.0, 64.0, 1.0), 'abc')
+    assert wire.frame_url == f'{project_api_base()}/library/videos/abc/frame?t_s=61.2'
 
 
 @pytest.mark.asyncio
@@ -281,7 +288,7 @@ def test_a_caption_cue_with_no_length_is_served_as_a_span_of_one_sample() -> Non
     arm = moments._arm_of_cues([reads.CueAt(70, 30.0, 30.0, 0.5)], bounded=False)
     span = arm.spans[70]
     assert (span.t_s, span.start_s, span.end_s) == (30.0, 30.0, 30.0 + SAMPLE_EVERY_S)
-    assert moments.wire(span).end_s > moments.wire(span).start_s
+    assert moments.wire(span, 'abc').end_s > moments.wire(span, 'abc').start_s
 
 
 @pytest.mark.asyncio
@@ -383,6 +390,9 @@ async def test_the_moments_route_service_answers_the_spans_of_a_visible_video(
     assert found is not None
     assert found.image_id == str(image_id)
     assert [(m.why, m.t_s) for m in found.moments] == [('text', 10.0)]
+    assert found.moments[0].frame_url.startswith(
+        f'{project_api_base()}/library/videos/{to_wire(image_id)}/frame'
+    )
     assert found.note == ''
 
 
@@ -460,7 +470,7 @@ async def test_a_videos_object_moment_is_its_best_track_opened_at_the_best_secon
         'the highest score, the earliest track on a tie, and the one-frame track is widened'
     )
     assert found[70] == Span('object', 6.0, 5.0, 9.0, 0.4)
-    assert moments.wire(found[70]).why == 'object'
+    assert moments.wire(found[70], 'abc').why == 'object'
 
 
 @pytest.mark.asyncio

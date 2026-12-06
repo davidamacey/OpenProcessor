@@ -8,7 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _video_fakes import video_row
@@ -189,3 +189,71 @@ async def test_the_track_is_built_from_what_was_recorded_and_its_sheets_resolve(
     assert asked == ['store/s0']
     assert await sb.sheet(found, '1.jpg') is None
     assert await sb.sheet(found, '../0.jpg') is None
+
+
+# --- the frame of a moment: the tile that covers a second, cut from its sheet ----------------------------
+
+
+def test_a_second_names_the_tile_that_covers_it() -> None:
+    grid = sb.layout(FACTS)
+    assert grid is not None
+    assert sb.tile_at(grid, 0.0) == (0, (0, 0, 160, 90))
+    assert sb.tile_at(grid, 3.9) == (0, (160, 0, 320, 90))  # tile 1 covers [2, 4)
+    assert sb.tile_at(grid, 22.0) == (0, (160, 90, 320, 180))  # tile 11: row 1, column 1
+    assert sb.tile_at(grid, 200.0) == (1, (0, 0, 160, 90))  # tile 100 is the first of sheet 1
+
+
+def test_a_second_past_the_end_names_the_last_tile() -> None:
+    grid = sb.layout(FACTS)
+    assert grid is not None
+    last = sb.tile_at(grid, 10_000.0)
+    assert last == sb.tile_at(grid, 244.9)
+    assert last[0] == 1
+
+
+def test_the_cut_is_a_jpeg_of_the_tile_only() -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    sheet = Image.new('RGB', (320, 180), 'black')
+    sheet.paste((250, 10, 10), (160, 0, 320, 90))
+    raw = BytesIO()
+    sheet.save(raw, 'JPEG')
+    cut = sb.cut_tile(BytesIO(raw.getvalue()), (160, 0, 320, 90))
+    out = Image.open(BytesIO(cut))
+    assert out.format == 'JPEG'
+    assert out.size == (160, 90)
+    red, green, _blue = cast('tuple[int, int, int]', out.convert('RGB').getpixel((80, 45)))
+    assert red > 200
+    assert green < 60
+
+
+@pytest.mark.asyncio
+async def test_the_frame_of_a_second_is_cut_from_its_sheet(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = sb.Storyboard(245.0, sb.Layout(2.0, 160, 90, 123), ('store/s0', 'store/s1'))
+    seen: list[tuple[str, tuple[int, int, int, int]]] = []
+
+    async def file_answer(key: str) -> PreparedFile:
+        return PreparedFile(None, key)
+
+    async def cut_from_store(key: str, box: tuple[int, int, int, int]) -> bytes:
+        seen.append((key, box))
+        return b'jpeg'
+
+    monkeypatch.setattr(sb, 'file_answer', file_answer)
+    monkeypatch.setattr(sb, 'cut_from_store', cut_from_store)
+    assert await sb.frame(found, 200.5) == b'jpeg'
+    assert seen == [('store/s1', (0, 0, 160, 90))]
+
+
+@pytest.mark.asyncio
+async def test_no_frame_without_a_storyboard_or_a_sheet(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert await sb.frame(sb.Storyboard(245.0), 10.0) is None
+
+    async def file_answer(key: str) -> PreparedFile:
+        return PreparedFile(None, None)  # the sheet is no longer in the store
+
+    monkeypatch.setattr(sb, 'file_answer', file_answer)
+    found = sb.Storyboard(7.0, sb.Layout(2.0, 160, 90, 4), ('store/s0',))
+    assert await sb.frame(found, 1.0) is None

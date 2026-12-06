@@ -14,11 +14,17 @@ built from what is on disk, never from what the job meant to write.
 
 from __future__ import annotations
 
+import asyncio
+import io
 import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+from PIL import Image
+
+from src.clients.storage.roots import build_rooted_store
+from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads
 from src.db.session import project_tx
 from src.domain.video_analysis import (
@@ -35,6 +41,7 @@ from src.services.library.video.prepared_files import file_answer
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
+    from typing import BinaryIO
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -83,6 +90,19 @@ def _stamp(seconds: float) -> str:
     return f'{hours:02d}:{minutes:02d}:{rest // 1000:02d}.{rest % 1000:03d}'
 
 
+def _slot(grid: Layout, n: int) -> tuple[int, tuple[int, int, int, int]]:
+    """The sheet of tile ``n`` and its rectangle ``(left, top, right, bottom)`` on it."""
+    sheet, slot = divmod(n, STORYBOARD_SHEET_TILES)
+    row, column = divmod(slot, STORYBOARD_SHEET_COLUMNS)
+    x, y = column * grid.tile_w, row * grid.tile_h
+    return sheet, (x, y, x + grid.tile_w, y + grid.tile_h)
+
+
+def tile_at(grid: Layout, t_s: float) -> tuple[int, tuple[int, int, int, int]]:
+    """The sheet and rectangle of the tile that covers second ``t_s`` (the last tile for a second past the end)."""
+    return _slot(grid, min(max(int(t_s // grid.interval_s), 0), grid.tiles - 1))
+
+
 def cues(grid: Layout, duration_s: float) -> str:
     """The WebVTT text of ``grid``: cue ``n`` covers ``[n * interval, (n + 1) * interval)`` (the last one
     ends at ``duration_s``), so the cues cover the duration with no gap and no overlap, and its payload
@@ -91,9 +111,7 @@ def cues(grid: Layout, duration_s: float) -> str:
     for n in range(grid.tiles):
         start = n * grid.interval_s
         end = duration_s if n == grid.tiles - 1 else (n + 1) * grid.interval_s
-        sheet, slot = divmod(n, STORYBOARD_SHEET_TILES)
-        row, column = divmod(slot, STORYBOARD_SHEET_COLUMNS)
-        x, y = column * grid.tile_w, row * grid.tile_h
+        sheet, (x, y, _right, _bottom) = _slot(grid, n)
         lines += [
             f'{_stamp(start)} --> {_stamp(end)}',
             f'storyboard/{sheet}.jpg#xywh={x},{y},{grid.tile_w},{grid.tile_h}',
@@ -165,3 +183,37 @@ async def sheet(found: Storyboard, name: str) -> PreparedFile | None:
     """Where sheet ``name`` is, or ``None`` when this storyboard has no such sheet."""
     key = None if found.grid is None else sheet_key(found.keys, name)
     return None if key is None else await file_answer(key)
+
+
+FRAME_MIME: Final = 'image/jpeg'
+FRAME_QUALITY: Final = 85
+
+
+def cut_tile(sheet_file: BinaryIO, box: tuple[int, int, int, int]) -> bytes:
+    """The rectangle ``box`` of the JPEG sheet in ``sheet_file`` as a JPEG of its own."""
+    with Image.open(sheet_file) as image:
+        out = io.BytesIO()
+        image.convert('RGB').crop(box).save(out, 'JPEG', quality=FRAME_QUALITY)
+    return out.getvalue()
+
+
+async def cut_from_store(key: str, box: tuple[int, int, int, int]) -> bytes:
+    """:func:`cut_tile` of the sheet stored under ``key`` (read and decoded off the event loop)."""
+
+    def work() -> bytes:
+        with build_rooted_store(storage_root_paths()).open_read(key) as sheet_file:
+            return cut_tile(sheet_file, box)
+
+    return await asyncio.to_thread(work)
+
+
+async def frame(found: Storyboard, t_s: float) -> bytes | None:
+    """The still of second ``t_s``: the storyboard tile that covers it as a JPEG, or ``None`` when the video
+    has no storyboard (yet) or its sheet is gone (the route then serves the poster)."""
+    if found.grid is None:
+        return None
+    number, box = tile_at(found.grid, t_s)
+    where = await sheet(found, f'{number}.jpg')
+    if where is None or where.key is None:
+        return None
+    return await cut_from_store(where.key, box)

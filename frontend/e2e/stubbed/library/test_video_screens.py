@@ -4,13 +4,15 @@ tracks, the served analysis words, the moments of the search that opened it and 
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
 from stub_places_search import hold
 from stub_video import VIDEO_ID
-from stub_video_screens import serve_video_list, serve_video_viewer
+from stub_video_screens import HIT_T_S, serve_video_list, serve_video_search_hit, serve_video_viewer
 
 
 WIDTHS = [{'width': 1440, 'height': 900}, {'width': 430, 'height': 900}]
@@ -158,3 +160,35 @@ def test_a_video_with_a_track_links_to_its_map_page(stub, page, app_url):
     expect(link).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     link.click()
     expect(page).to_have_url(f'{app_url}{LIBRARY_URL}/videos/{VIDEO_ID}')
+
+
+def test_a_video_hit_shows_the_frame_and_time_it_matched_and_opens_the_player_there(
+    stub, page, app_url
+):
+    asked = serve_video_search_hit(stub)
+    page.set_viewport_size(WIDTHS[0])
+    page.goto(f'{app_url}{LIBRARY_URL}/search?q=kids')
+    tile = page.get_by_test_id('photo-tile').first
+    expect(tile.get_by_test_id('tile-moment')).to_contain_text('0:04', timeout=ACTION_TIMEOUT_MS)
+    # The tile draws the still of the matched frame, not the poster.
+    expect(tile.locator('img')).to_have_attribute('src', re.compile(rf'/frame\?t_s={HIT_T_S}'))
+    assert asked['frame']
+    tile.click()
+    expect(page).to_have_url(re.compile(rf'[?&]t={HIT_T_S}(&|$)'), timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('video-player')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_function(
+        f'document.querySelector("video") && Math.abs(document.querySelector("video").currentTime - {HIT_T_S}) < 0.5',
+        timeout=ACTION_TIMEOUT_MS,
+    )
+
+
+def test_pressing_a_listed_moment_moves_the_player_to_it(stub, page, app_url):
+    serve_video_search_hit(stub)
+    page.set_viewport_size(WIDTHS[0])
+    page.goto(f'{app_url}{VIEWER_URL}?context=search&q=kids')
+    expect(page.get_by_test_id('video-moment-still').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('video-moment').first.click()
+    page.wait_for_function(
+        'document.querySelector("video") && Math.abs(document.querySelector("video").currentTime - 1.0) < 0.5',
+        timeout=ACTION_TIMEOUT_MS,
+    )

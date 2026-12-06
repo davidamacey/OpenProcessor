@@ -9,6 +9,7 @@ classes and example helpers come from ``library_organise`` (one copy); a job rou
 Routes (``{L}`` is ``/curation/projects/{project}/library``):
 
 ``GET  {L}/videos/{image_id}/moments?q=``     ``VideoMoments``
+``GET  {L}/videos/{image_id}/frame?t_s=``      a JPEG (the still a moment shows)
 ``GET  {L}/videos/{image_id}/people``         ``VideoPeople``
 ``GET  {L}/videos/{image_id}/face_tracks``    ``VideoFaceTracks``
 ``PUT  {L}/videos/{image_id}/trim``           body ``VideoTrimEdit``, answers ``VideoDetail``
@@ -128,6 +129,7 @@ class VideoMoment(LibraryResponse):
         end_s=42.0,
         why='picture',
         why_words='What is in the picture matches.',
+        frame_url=f'{_LIB}/videos/{IMAGE_ID}/frame?t_s=41.0',
     )
 
     t_s: float = Field(ge=0, description='The best second of the span: where the player opens.')
@@ -136,6 +138,11 @@ class VideoMoment(LibraryResponse):
     end_s: float
     why: MomentWhy
     why_words: str = Field(description='The served sentence for `why`.')
+    frame_url: str = Field(
+        description='The still of the frame at `t_s` (`GET {L}/videos/{image_id}/frame?t_s=`): the '
+        'scrubbing tile that covers the second, or the poster when the video has no scrubbing '
+        'previews yet. A tile shows it in place of the poster.'
+    )
 
     @model_validator(mode='after')
     def _span(self) -> Self:

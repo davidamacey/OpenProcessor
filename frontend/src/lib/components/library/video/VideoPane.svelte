@@ -5,6 +5,7 @@
    * the people seen in it and, when it has a track, the way to its map. Reads the video itself
    * (`GET {L}/videos/{image_id}`); the words are the server's.
    */
+  import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -14,6 +15,7 @@
   import { libraryHref, videoPath } from '$lib/library/libraryUrl';
   import AnalysisNote from './AnalysisNote.svelte';
   import VideoMomentsPanel from './VideoMomentsPanel.svelte';
+  import { momentToOpenAt } from './videoOpening';
   import VideoPeoplePanel from './VideoPeoplePanel.svelte';
   import VideoPlayerPane from './VideoPlayerPane.svelte';
 
@@ -22,8 +24,10 @@
     imageId: string;
     /** The words of the search that opened the video: its moments are listed and opened at. */
     q?: string | null;
+    /** The second of the search hit that was pressed: the player opens there. */
+    at?: number | null;
   }
-  let { imageId, q = null }: Props = $props();
+  let { imageId, q = null, at = null }: Props = $props();
 
   let status = $state<'loading' | 'failed' | 'ready'>('loading');
   let error = $state<unknown>(null);
@@ -49,7 +53,7 @@
   $effect(() => {
     void imageId;
     ready = false;
-    opening = null;
+    opening = untrack(() => at);
     const ctrl = new AbortController();
     void load(ctrl.signal);
     return () => ctrl.abort();
@@ -89,7 +93,7 @@
         {imageId}
         {q}
         onseek={(t) => void pane?.seek(t)}
-        onfirst={(t) => (opening = t)}
+        onfirst={(t) => (opening = momentToOpenAt(at, t))}
       />
     {/if}
     <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />

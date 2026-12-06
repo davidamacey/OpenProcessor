@@ -5358,6 +5358,7 @@ export interface VideoMoment {
   end_s: number;
   why: string;
   why_words: string;
+  frame_url: string;
 }
 
 export interface VideoMoments {

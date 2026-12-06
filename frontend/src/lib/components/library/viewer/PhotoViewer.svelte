@@ -42,7 +42,7 @@
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
-  import { contextOf, viewerBackWords } from '$lib/library/viewerContext';
+  import { contextOf, openAt, viewerBackWords } from '$lib/library/viewerContext';
   import { viewBeacon } from '$lib/library/viewBeacon';
   import { keymapStore } from '$stores/keymap.svelte';
 
@@ -135,6 +135,7 @@
       ? page.url.searchParams.get('q')
       : null,
   );
+  const startAt = $derived(openAt(page.url));
   const pictureUrl = $derived(
     detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
   );
@@ -524,7 +525,7 @@
           </div>
         {:else if video}
           {#key detail.image_id}
-            <VideoPane imageId={detail.image_id} q={searchWords} />
+            <VideoPane imageId={detail.image_id} q={searchWords} at={startAt} />
           {/key}
         {:else if detail.panorama && !panoramaFailed}
           {#key detail.image_id}

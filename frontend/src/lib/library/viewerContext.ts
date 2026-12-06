@@ -17,6 +17,7 @@ import { viewerBackLabel, type ViewerBackKey } from '$lib/projectPaths';
 const CONTEXT_KEY = 'context';
 const ORDER_KEY = 'order';
 const WORDS_KEY = 'q';
+const AT_KEY = 't';
 const TIMELINE = 'timeline';
 const TAKEN: TimelineOrder = 'taken';
 
@@ -112,18 +113,32 @@ export function contextOf(url: { searchParams: Params }): ViewerContext {
   return ctx;
 }
 
-/** The app path of a photo in `ctx`. Whatever is not the default (a context other than the
+/** The app path of a photo in `ctx`; `at` is the second a video hit opens at. Whatever is not the default (a context other than the
  *  timeline, an order other than taken, the words of a search) and every term the list was
  *  narrowed by ride in the query. */
-export function photoHref(imageId: string, ctx: ViewerContext, slug?: string): string {
+export function photoHref(
+  imageId: string,
+  ctx: ViewerContext,
+  slug?: string,
+  at?: number | null,
+): string {
   const base = libraryHref(`/library/photo/${encodeURIComponent(imageId)}`, slug);
   const params = new URLSearchParams();
   if (ctx.context !== TIMELINE) params.set(CONTEXT_KEY, ctx.context);
   if (ctx.order && ctx.order !== TAKEN) params.set(ORDER_KEY, ctx.order);
   if (ctx.q) params.set(WORDS_KEY, ctx.q);
   writeFilter(params, ctx.filter);
+  if (at != null) params.set(AT_KEY, String(at));
   const q = params.toString();
   return q ? `${base}?${q}` : base;
+}
+
+/** The second a video opens at (`?t=`, written for a search hit with a moment); null when absent or not a time. */
+export function openAt(url: { searchParams: Params }): number | null {
+  const raw = url.searchParams.get(AT_KEY);
+  if (raw === null || raw.trim() === '') return null;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
 /** The neighbours read for `ctx`: `reach` photos each side of the open one. */
