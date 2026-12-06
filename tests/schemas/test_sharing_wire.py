@@ -90,6 +90,16 @@ def test_no_field_holds_an_integer_key() -> None:
 
 FORBIDDEN_PARTS = ('text', 'box', 'favourite', 'favorite', 'pick', 'note', 'rating', 'score')
 
+# Owner decision 6 Dec 2026: the identity text read on a photo is the owner's own data; a share carries it only when the share's
+# owner turns ``include_plate_text`` on (default off). The served text is empty unless the switch is on
+# (tests/sharing/test_plate_text_switch.py proves the gate), so these are the only text fields a share may name.
+OWNER_SWITCHED = frozenset({(wire.SharedPhotoDetail, 'identity_text')})
+SHARE_TEXT_SWITCHES = frozenset(
+    (model, 'include_plate_text')
+    for model in WIRE_MODELS
+    if 'include_plate_text' in model.model_fields
+)
+
 
 def _shared_read_models() -> list[type[BaseModel]]:
     return [wire.SharedPhoto, wire.SharedPhotoDetail, wire.SharedPerson, wire.PersonLink]
@@ -99,7 +109,11 @@ def _shared_read_models() -> list[type[BaseModel]]:
 def test_a_shared_read_has_no_text_box_favourite_pick_note_rating_or_score(
     model: type[BaseModel],
 ) -> None:
-    bad = [n for n in model.model_fields if any(part in n for part in FORBIDDEN_PARTS)]
+    bad = [
+        n
+        for n in model.model_fields
+        if any(part in n for part in FORBIDDEN_PARTS) and (model, n) not in OWNER_SWITCHED
+    ]
     assert not bad, (model.__name__, bad)
 
 
@@ -108,8 +122,10 @@ def test_no_model_has_a_field_named_for_text_a_box_a_favourite_a_note_or_a_key()
     for model in WIRE_MODELS:
         for name in model.model_fields:
             if any(part in name for part in parts):
-                # the one request that carries a key in its body, so no path or query holds it
-                assert (model, name) == (wire.LinkOpen, 'key'), (model.__name__, name)
+                # the one request that carries a key in its body, so no path or query holds it, and the
+                # owner's plate-text switch with the text it lets through
+                allowed = {(wire.LinkOpen, 'key'), *OWNER_SWITCHED, *SHARE_TEXT_SWITCHES}
+                assert (model, name) in allowed, (model.__name__, name)
 
 
 def test_only_link_created_answers_a_link_address_and_no_answer_has_a_key_field() -> None:
