@@ -37,6 +37,7 @@ class Recorder:
         self.space = space
         self.text = text
         self.encoded: list[tuple[Any, str]] = []
+        self.carried: list[str | None] = []
 
 
 @pytest.fixture
@@ -46,7 +47,10 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     async def frame_space() -> Any:
         return rec.space
 
-    async def search_text(_s: Any, _p: uuid.UUID, words: str) -> SearchText:
+    async def search_text(
+        _s: Any, _p: uuid.UUID, words: str, language: str | None = None
+    ) -> SearchText:
+        rec.carried.append(language)
         return rec.text if rec.text.words == words else SearchText(words, words, 'en')
 
     async def encode(tower: Any, _executor: Any, text: str, _space: Any) -> Any:
@@ -91,6 +95,15 @@ async def test_the_english_goes_to_the_tower_of_the_librarys_own_space(
     assert prepared.words == 'Ana en la playa'
     assert prepared.meaning_text == 'beach'
     assert (prepared.language, prepared.note) == ('es', 'Searched as "beach".')
+
+
+@pytest.mark.asyncio
+async def test_the_language_the_sentence_was_read_in_reaches_the_text_step(
+    recorder: Recorder,
+) -> None:
+    await search._prepare(NO_SESSION, PROJECT, SearchQuery(q='beach', language='es'), _encoder())
+    await search._prepare(NO_SESSION, PROJECT, SearchQuery(q='beach'), _encoder())
+    assert recorder.carried == ['es', None]
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,10 @@
    * until it ends. The answer, the model's name and the caveat ("... may be wrong and is not
    * saved") are the server's words, shown as served; the panel never saves the answer and offers
    * no way to.
+   *
+   * `beside` puts it in a column next to the photo (a pane like the viewer's information
+   * column): the toolbar, with the zoom, stays in reach while it is open. Without it, on a
+   * narrow window, it is a drawer over the viewer.
    */
   import { onMount } from 'svelte';
   import type { LookUpAnswer } from '$contracts/ts/libraryWire';
@@ -20,8 +24,24 @@
   interface Props {
     imageId: string;
     onclose: () => void;
+    beside?: boolean;
   }
-  let { imageId, onclose }: Props = $props();
+  let { imageId, onclose, beside = false }: Props = $props();
+
+  const TITLE = 'What is this?';
+
+  /** Escape closes this pane alone: the viewer around it keeps its own Escape for itself. */
+  function onkeydown(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onclose();
+  }
+
+  /** Takes focus on mount so Escape reaches the pane without a click. */
+  function takeFocus(node: HTMLElement): void {
+    queueMicrotask(() => node.focus());
+  }
 
   /** How often the running look-up is read. */
   const POLL_MS = 1000;
@@ -93,7 +113,7 @@
   });
 </script>
 
-<Drawer label="What is this?" side="right" widthClass="w-96" {onclose}>
+{#snippet body()}
   <div class="flex flex-col gap-3 p-4" data-testid="lookup-panel">
     {#if refusal !== null}
       <ErrorState
@@ -144,4 +164,36 @@
       </div>
     {/if}
   </div>
-</Drawer>
+{/snippet}
+
+{#if beside}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <aside
+    class="flex w-96 shrink-0 flex-col border-l border-line bg-surface-1"
+    aria-label={TITLE}
+    tabindex="-1"
+    {onkeydown}
+    use:takeFocus
+  >
+    <div
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2"
+    >
+      <span class="text-title font-semibold text-fg-1">{TITLE}</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="x"
+        aria-label="Close"
+        title="Close"
+        onclick={onclose}
+      />
+    </div>
+    <div class="min-h-0 flex-1 overflow-y-auto">
+      {@render body()}
+    </div>
+  </aside>
+{:else}
+  <Drawer label={TITLE} side="right" widthClass="w-96" {onclose}>
+    {@render body()}
+  </Drawer>
+{/if}

@@ -47,12 +47,15 @@ def test_a_press_shows_the_answer_with_the_model_and_the_caveat_and_escape_close
     look, image_id = _open(stub, page, app_url)
     button = page.get_by_test_id('viewer-lookup')
     button.click()
-    panel = page.get_by_role('dialog', name='What is this?')
+    panel = page.get_by_role('complementary', name='What is this?')
     expect(panel.get_by_test_id('lookup-answer')).to_have_text(ANSWER, timeout=ACTION_TIMEOUT_MS)
     expect(panel.get_by_test_id('lookup-model')).to_have_text(MODEL)
     expect(panel.get_by_test_id('lookup-caveat')).to_have_text(CAVEAT)
     assert look.started == [image_id]
     expect(panel.get_by_role('button', name='Save')).to_have_count(0)
+    # The pane sits beside the photo: the toolbar's zoom stays reachable while it is open.
+    page.get_by_role('button', name='Zoom in').click()
+    expect(page.get_by_test_id('viewer-zoom')).not_to_have_text('100%')
     page.keyboard.press('Escape')
     expect(panel).to_have_count(0)
     expect(page.get_by_test_id('photo-viewer')).to_be_visible()

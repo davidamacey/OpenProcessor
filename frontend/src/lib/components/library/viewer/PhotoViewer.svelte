@@ -661,6 +661,9 @@
         {@render info()}
       </aside>
     {/if}
+    {#if lookingUp && detail && infoBeside.current}
+      <LookUpPanel imageId={detail.image_id} beside onclose={() => void stopLookUp()} />
+    {/if}
   </div>
 </Modal>
 
@@ -683,7 +686,7 @@
   />
 {/if}
 
-{#if lookingUp && detail}
+{#if lookingUp && detail && !infoBeside.current}
   <LookUpPanel imageId={detail.image_id} onclose={() => void stopLookUp()} />
 {/if}
 

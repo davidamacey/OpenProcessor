@@ -181,6 +181,7 @@
         search: JSON.stringify([
           effective?.q ?? search.q,
           effective?.filter ?? search.filter,
+          effective?.language ?? null,
         ]),
       }),
   });

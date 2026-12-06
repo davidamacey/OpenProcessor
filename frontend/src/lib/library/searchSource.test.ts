@@ -109,6 +109,34 @@ describe('fetchSearchPage', () => {
   });
 });
 
+describe('the language of the sentence', () => {
+  it('is sent with the words of a search, and not without words', async () => {
+    getSearch.mockResolvedValue({
+      photos: [],
+      ...total,
+      query_echo: '',
+      collections: [],
+    });
+    await fetchSearchPage({ q: 'playa', filter: only(null), language: 'es' }, null, 10);
+    expect(getSearch.mock.calls[0][0]).toMatchObject({ q: 'playa', language: 'es' });
+    getSearch.mockClear();
+    await fetchSearchPage({ q: '', filter: only(null), language: 'es' }, null, 10);
+    expect(getSearch.mock.calls[0][0]).toMatchObject({ q: null, language: null });
+  });
+  it('rides in the viewer context of the search with its words', () => {
+    expect(viewerContextFor({ q: 'playa', filter: only(null), language: 'es' })).toEqual({
+      context: 'search',
+      filter: only(null),
+      q: 'playa',
+      language: 'es',
+    });
+    expect(viewerContextFor({ q: '', filter: only(null), language: 'es' })).toEqual({
+      context: 'search',
+      filter: only(null),
+    });
+  });
+});
+
 describe('viewerContextFor', () => {
   it("walks the color's list by strength, without the color term, for one color alone", () => {
     expect(viewerContextFor({ q: '', filter: only(['red']) })).toEqual({

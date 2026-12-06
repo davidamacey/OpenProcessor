@@ -701,7 +701,7 @@ async def _prepare(
     space = None if words is None and terms.example_image_id is None else await frame_space()
     if words is None:
         return _Prepared(None, space, None, loaded)
-    text = await search_text(session, project_id, words)
+    text = await search_text(session, project_id, words, terms.language)
     vector = None
     if space is not None:
         vector = await encode_query_text(

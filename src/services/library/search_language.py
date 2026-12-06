@@ -27,8 +27,8 @@ from cachetools import TLRUCache
 
 from src.core.logging import get_logger
 from src.db.session import project_tx
-from src.domain.query_language import query_language
-from src.domain.query_sentence_text import load_words
+from src.domain.query_language import Detected, query_language
+from src.domain.query_sentence_text import load_words, shipped_languages
 from src.domain.understand_words import WORDS
 from src.schemas.curation.library_understand import UnderstandQuery
 from src.services.labeling.vlm_labeler_translate import TRANSLATE_TIMEOUT_S
@@ -133,12 +133,26 @@ def _endpoint(labeler: VlmLabeler) -> tuple[str, str]:
     return labeler.base_url, labeler.model
 
 
-async def search_text(session: AsyncSession, project_id: uuid.UUID, words: str) -> SearchText:
+async def search_text(
+    session: AsyncSession, project_id: uuid.UUID, words: str, language: str | None = None
+) -> SearchText:
     """What the search of ``words`` encodes and how it is read: the settings and the language first;
-    English, or nothing chosen, ends here with no model and no parser."""
+    English, or nothing chosen, ends here with no model and no parser.
+
+    ``language`` is the code the whole sentence was read in (``Understood.language``): the words left over
+    after the chips are few, so the language of the sentence stands in for detecting theirs. A code that is
+    not English or a shipped words file is refused."""
     async with project_tx(session, project_id):
         values = await settings.read_values(session, project_id)
-    found = query_language(words, values.search_languages)
+    if language is None:
+        found = query_language(words, values.search_languages)
+    elif language == ENGLISH or language in shipped_languages():
+        found = Detected(
+            language, chosen=language == ENGLISH or language in values.search_languages
+        )
+    else:
+        msg = f'language {language!r} is not a language the search reads'
+        raise ValueError(msg)
     if found.code == ENGLISH:
         return SearchText(words, words, ENGLISH)
     if not found.chosen:

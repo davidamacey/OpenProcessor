@@ -27,6 +27,7 @@ function understood(chips: QueryChip[], over: Partial<Understood> = {}): Underst
     filter: {} as Understood['filter'],
     unsure: false,
     note: null,
+    language: 'en',
     ...over,
   };
 }

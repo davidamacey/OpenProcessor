@@ -200,6 +200,7 @@ class Understood(LibraryResponse):
             },
             'unsure': False,
             'note': None,
+            'language': 'en',
         },
         {
             'sentence': 'cats or dogs',
@@ -209,6 +210,7 @@ class Understood(LibraryResponse):
             'filter': {},
             'unsure': False,
             'note': None,
+            'language': 'en',
         },
     )
 
@@ -224,6 +226,11 @@ class Understood(LibraryResponse):
     )
     unsure: bool = Field(description='Nothing was matched: the sentence is searched as typed.')
     note: str | None = Field(description='A served sentence, or null.')
+    language: str = Field(
+        description='The code of the language the sentence was read in (`en` when it is English or a '
+        'language the library did not choose). Pass it as `language` of the search with `query`, so the '
+        'words left over are searched in the language of the whole sentence.'
+    )
 
 
 class AskRequest(LibraryWire):

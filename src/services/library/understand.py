@@ -271,6 +271,7 @@ def _answer(
         filter=LibraryFilter(**qs.merge_terms(parsed.chips)),
         unsure=unsure,
         note=served['unsure_note'] if unsure else None,
+        language=language.language,
     )
 
 
@@ -370,6 +371,7 @@ def question_answer(
         filter=LibraryFilter(**qs.merge_terms(parsed.chips), **_question_terms(read.chips)),
         unsure=unsure,
         note=served['unsure_note'] if unsure else None,
+        language=words.language,
     )
 
 

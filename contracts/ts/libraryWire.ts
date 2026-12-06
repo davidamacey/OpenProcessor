@@ -2690,6 +2690,7 @@ export interface MusicTracks {
 export interface NeighboursQuery {
   q: string | null;
   example_image_id: string | null;
+  language: string | null;
   taken_from: string | null;
   taken_to: string | null;
   on_this_day: boolean | null;
@@ -4022,6 +4023,7 @@ export interface SearchQuery {
   limit: number;
   q: string | null;
   example_image_id: string | null;
+  language: string | null;
   taken_from: string | null;
   taken_to: string | null;
   on_this_day: boolean | null;
@@ -4067,6 +4069,7 @@ export interface SearchSuggest {
 export interface SearchTerms {
   q: string | null;
   example_image_id: string | null;
+  language: string | null;
 }
 
 export interface SearchTile {
@@ -5273,6 +5276,7 @@ export interface Understood {
   filter: LibraryFilter;
   unsure: boolean;
   note: string | null;
+  language: string;
 }
 
 export interface UnsubscribeView {

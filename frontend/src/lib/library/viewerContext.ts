@@ -17,6 +17,7 @@ import { viewerBackLabel, type ViewerBackKey } from '$lib/projectPaths';
 const CONTEXT_KEY = 'context';
 const ORDER_KEY = 'order';
 const WORDS_KEY = 'q';
+const LANGUAGE_KEY = 'language';
 const AT_KEY = 't';
 const TIMELINE = 'timeline';
 const TAKEN: TimelineOrder = 'taken';
@@ -29,6 +30,8 @@ export interface ViewerContext {
   order?: TimelineOrder;
   /** The words of a `search` context. */
   q?: string;
+  /** The language those words were read in (the understood sentence's), when one was served. */
+  language?: string;
 }
 
 type FilterKey = keyof LibraryFilter;
@@ -110,6 +113,8 @@ export function contextOf(url: { searchParams: Params }): ViewerContext {
   if (order) ctx.order = order;
   const words = params.get(WORDS_KEY);
   if (words) ctx.q = words;
+  const language = params.get(LANGUAGE_KEY);
+  if (words && language) ctx.language = language;
   return ctx;
 }
 
@@ -127,6 +132,7 @@ export function photoHref(
   if (ctx.context !== TIMELINE) params.set(CONTEXT_KEY, ctx.context);
   if (ctx.order && ctx.order !== TAKEN) params.set(ORDER_KEY, ctx.order);
   if (ctx.q) params.set(WORDS_KEY, ctx.q);
+  if (ctx.q && ctx.language) params.set(LANGUAGE_KEY, ctx.language);
   writeFilter(params, ctx.filter);
   if (at != null) params.set(AT_KEY, String(at));
   const q = params.toString();
@@ -159,6 +165,7 @@ export function neighboursQuery(ctx: ViewerContext, reach: number): NeighboursQu
     context: ctx.context,
     order: ctx.order ?? TAKEN,
     q: ctx.q ?? null,
+    language: ctx.q ? (ctx.language ?? null) : null,
     example_image_id: null,
     reach,
   };

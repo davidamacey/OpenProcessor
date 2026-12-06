@@ -181,6 +181,7 @@ def understood(
         filter=_merged(kept),
         unsure=unsure,
         note=note,
+        language='en',
     )
 
 
@@ -241,6 +242,7 @@ def serve_understand(
                 filter=_merged(chips),
                 unsure=False,
                 note=None,
+                language='en',
             )
             if chips
             else None

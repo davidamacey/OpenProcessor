@@ -119,6 +119,13 @@ def test_the_chips_are_served_in_words_with_the_merged_filter() -> None:
     assert (answer.words, answer.query, answer.unsure, answer.note) == (None, None, False, None)
 
 
+def test_the_answer_names_the_language_the_sentence_was_read_in() -> None:
+    assert _answer('pizza in Italy').language == 'en'
+    parsed = qs.parse('la playa', qs.Vocabulary({}), qs.Context(TODAY, qs.load_words('es')))
+    spanish = understand._answer('la playa', parsed, WORDS_EN, qs.load_words('es'), dropped=False)
+    assert spanish.language == 'es'
+
+
 def test_a_class_and_a_keyword_are_offered_and_the_sentence_is_searched_with_them() -> None:
     answer = _answer('cats on the beach')
     (chip,) = answer.chips

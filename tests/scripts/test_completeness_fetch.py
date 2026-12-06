@@ -285,6 +285,35 @@ def test_fetch_panoramas_takes_the_listed_files_in_title_order(tmp_path: Path) -
     assert 'Category%3A360' in query or 'Category:360' in query
 
 
+def test_a_commons_file_already_complete_in_the_work_folder_is_not_fetched_again(
+    tmp_path: Path,
+) -> None:
+    # a rate limit that ends one run part way must not cost the files it did get: the rerun resumes
+    reply = commons_reply(
+        ('a.jpg', 8, 2000, 1000, 'image/jpeg', 'CC0'),
+        ('b.jpg', 8, 2000, 1000, 'image/jpeg', 'CC0'),
+    )
+    client, _ = serve({fetch.COMMONS_API: reply, 'https://upload.wikimedia.org/': b'12345678'})
+    first = fetch.fetch_panoramas(fetcher(tmp_path, client), count=2)
+    again, seen_again = serve(
+        {fetch.COMMONS_API: reply, 'https://upload.wikimedia.org/': b'12345678'}
+    )
+    second = fetch.fetch_panoramas(fetcher(tmp_path, again), count=2)
+    assert [str(r.url) for r in seen_again if 'upload.wikimedia.org' in str(r.url)] == []
+    assert second == first
+
+
+def test_a_commons_file_cut_short_in_the_work_folder_is_fetched_again(tmp_path: Path) -> None:
+    reply = commons_reply(('a.jpg', 8, 2000, 1000, 'image/jpeg', 'CC0'))
+    client, _ = serve({fetch.COMMONS_API: reply, 'https://upload.wikimedia.org/': b'12345678'})
+    fet = fetcher(tmp_path, client)
+    (fet.tree.under('panorama', 'a.jpg')).parent.mkdir(parents=True)
+    fet.tree.under('panorama', 'a.jpg').write_bytes(b'1234')
+    spec = fetch.fetch_panoramas(fet, count=1)
+    assert spec['files'][0]['bytes'] == 8
+    assert Path(spec['files'][0]['path']).read_bytes() == b'12345678'
+
+
 class TagStore:
     """An ``Exif`` double: ``get_tag`` answers from ``have``, ``set_tags`` records."""
 
