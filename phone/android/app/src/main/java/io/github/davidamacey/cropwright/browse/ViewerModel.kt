@@ -56,6 +56,8 @@ data class ViewerState(
   /** The photo as the store holds it now. */
   val photo: Photo? = null,
   val original: OriginalState = OriginalState.Idle,
+  /** The motion clip of a Live Photo, fetched when the person plays it. */
+  val motion: OriginalState = OriginalState.Idle,
   val info: InfoState = InfoState.Hidden,
   /** Why the last favourite act did not happen. */
   val issue: UiText? = null,
@@ -64,6 +66,13 @@ data class ViewerState(
   /** The window should be in HDR colour mode (an HDR original is on screen). */
   val hdrWindow: Boolean = false,
 )
+
+private fun ViewerState.of(part: MediaPart): OriginalState = if (part == MediaPart.MOTION) motion else original
+
+private fun ViewerState.with(
+  part: MediaPart,
+  value: OriginalState,
+): ViewerState = if (part == MediaPart.MOTION) copy(motion = value) else copy(original = value)
 
 /**
  * The photo the viewer is on: its original, its info and its favourite act, all through the core. It follows the
@@ -81,7 +90,7 @@ class ViewerModel(
   private val mutableState = MutableStateFlow(ViewerState())
   val state: StateFlow<ViewerState> = mutableState
 
-  private var originalJob: Job? = null
+  private val fetches = mutableMapOf<MediaPart, Job>()
   private var infoJob: Job? = null
 
   init {
@@ -108,7 +117,8 @@ class ViewerModel(
   /** The pager settled on [photo]. */
   fun show(photo: Photo) {
     if (mutableState.value.photo?.imageId == photo.imageId) return
-    originalJob?.cancel()
+    fetches.values.forEach { it.cancel() }
+    fetches.clear()
     infoJob?.cancel()
     set { ViewerState(photo = photo) }
     if (HdrWindow.opensOriginalByItself(photo.hdrKind, connectivity.isUnmetered())) showOriginal()
@@ -129,64 +139,55 @@ class ViewerModel(
     }
   }
 
-  fun showOriginal() {
+  fun showOriginal() = fetch(MediaPart.ORIGINAL)
+
+  /** The person plays a Live Photo: its motion clip is fetched like an original and then played. */
+  fun playMotion() = fetch(MediaPart.MOTION)
+
+  private fun fetch(part: MediaPart) {
     val photo = mutableState.value.photo ?: return
-    if (mutableState.value.original is OriginalState.Loading ||
-      mutableState.value.original is OriginalState.Ready
-    ) {
-      return
-    }
-    originalJob?.cancel()
-    originalJob =
+    val current = mutableState.value.of(part)
+    if (current is OriginalState.Loading || current is OriginalState.Ready) return
+    fetches[part]?.cancel()
+    fetches[part] =
       scope.launch {
-        set { it.copy(original = OriginalState.Loading(0uL, null)) }
+        set { it.with(part, OriginalState.Loading(0uL, null)) }
         try {
           val file =
             withContext(io) {
-              withCancelToken(
-                newCancel,
-              ) { browse.original(photo.imageId, MediaPart.ORIGINAL, progress(photo.imageId), it) }
+              withCancelToken(newCancel) { browse.original(photo.imageId, part, progress(photo.imageId, part), it) }
             }
-          set {
-            if (it.photo?.imageId ==
-              photo.imageId
-            ) {
-              it.copy(original = OriginalState.Ready(file.path, file.sizeBytes))
-            } else {
-              it
-            }
-          }
+          settle(photo.imageId, part, OriginalState.Ready(file.path, file.sizeBytes))
         } catch (error: PhoneException) {
-          set {
-            if (it.photo?.imageId ==
-              photo.imageId
-            ) {
-              it.copy(original = OriginalState.Failed(AppModel.sentence(error)))
-            } else {
-              it
-            }
-          }
+          settle(photo.imageId, part, OriginalState.Failed(AppModel.sentence(error)))
         }
       }
   }
 
-  private fun progress(imageId: String) =
-    object : TransferListener {
-      override fun progress(
-        doneBytes: ULong,
-        totalBytes: ULong?,
-      ) {
-        set {
-          if (it.photo?.imageId == imageId &&
-            it.original is OriginalState.Loading
-          ) {
-            it.copy(original = OriginalState.Loading(doneBytes, totalBytes))
-          } else {
-            it
-          }
+  /** The end of a fetch counts only while the viewer is still on the photo it was for. */
+  private fun settle(
+    imageId: String,
+    part: MediaPart,
+    result: OriginalState,
+  ) = set { if (it.photo?.imageId == imageId) it.with(part, result) else it }
+
+  private fun progress(
+    imageId: String,
+    part: MediaPart,
+  ) = object : TransferListener {
+    override fun progress(
+      doneBytes: ULong,
+      totalBytes: ULong?,
+    ) {
+      set {
+        if (it.photo?.imageId == imageId && it.of(part) is OriginalState.Loading) {
+          it.with(part, OriginalState.Loading(doneBytes, totalBytes))
+        } else {
+          it
         }
       }
     }
+  }
 
   fun openInfo() {
     val photo = mutableState.value.photo ?: return

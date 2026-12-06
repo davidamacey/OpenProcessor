@@ -35,6 +35,9 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="shared_albums_header">Shared with you</string>
+    <string name="shared_by">Shared by %1$s</string>
+    <string name="shared_album_empty_help">Photos shared in this album appear here.</string>
     <string name="album_empty_title">No photos in this album</string>
     <string name="album_empty_help">Photos added to this album on your server appear here.</string>
 
@@ -46,6 +49,9 @@
     <string name="viewer_show_original_size">Show original (%1$s)</string>
     <string name="viewer_original_loading">Downloading the original: %1$s</string>
     <string name="viewer_original_loading_of">Downloading the original: %1$s of %2$s</string>
+    <string name="viewer_play_video">Play video</string>
+    <string name="viewer_play_live">Play Live Photo</string>
+    <string name="viewer_motion_loading">Downloading the Live Photo\'s motion</string>
     <string name="viewer_original_shown">Original shown (%1$s)</string>
 
     <string name="info_title">Photo info</string>

@@ -191,7 +191,7 @@ fun AlbumsFull() =
 private fun Chrome(state: ViewerState) {
     CropwrightTheme {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ViewerChrome(state, onClose = {}, onFavourite = {}, onInfo = {}, onShowOriginal = {}, modifier = Modifier.fillMaxSize())
+            ViewerChrome(state, onClose = {}, onFavourite = {}, onInfo = {}, onShowOriginal = {}, onPlayMotion = {}, modifier = Modifier.fillMaxSize())
         }
     }
 }

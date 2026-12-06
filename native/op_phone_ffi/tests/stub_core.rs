@@ -9,7 +9,7 @@
 use op_phone_ffi::{
     AssetDescription, CancelToken, Core, Directory, FailureStage, HintKind, HintPayload,
     HintReading, HttpHeader, LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind,
-    StubScenario, TitleDraft, UploadAnswer,
+    StubScenario, TitleDraft, UploadAnswer, UploadKey,
 };
 use tempfile::TempDir;
 
@@ -471,6 +471,74 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
         .await
         .unwrap_err();
     assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_force_quit_and_a_narrowed_scope_are_answered_by_the_core_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    let refs = ["L1", "L2", "L3"];
+    backup
+        .list(
+            refs.iter()
+                .map(|r| LocalResource {
+                    local_ref: (*r).into(),
+                    kind: ResourceKind::Photo,
+                    modified_ms: 1,
+                    size: None,
+                    created_ms: 1,
+                })
+                .collect(),
+        )
+        .unwrap();
+    for r in refs {
+        let file = dir.path().join(format!("{r}.jpg"));
+        std::fs::write(&file, format!("bytes of {r}")).unwrap();
+        backup
+            .hash(
+                r.into(),
+                ResourceKind::Photo,
+                file.to_string_lossy().into_owned(),
+            )
+            .await
+            .unwrap();
+    }
+    backup.check(CancelToken::new()).await.unwrap();
+    let due = |backup: &op_phone_ffi::Backup| -> Vec<String> {
+        let mut refs: Vec<String> = backup
+            .due_uploads(0, 10)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.local_ref)
+            .collect();
+        refs.sort();
+        refs
+    };
+    assert_eq!(due(&backup), ["L1", "L2", "L3"]);
+
+    // The session sends L1 and L2; the app is force-quit and only L2 is still held after the launch.
+    for r in ["L1", "L2"] {
+        backup
+            .upload_started(r.into(), ResourceKind::Photo)
+            .unwrap();
+    }
+    assert_eq!(due(&backup), ["L3"]);
+    let live = vec![UploadKey {
+        local_ref: "L2".into(),
+        kind: ResourceKind::Photo,
+    }];
+    assert_eq!(backup.reset_stale_uploads(live).unwrap(), 1);
+    assert_eq!(due(&backup), ["L1", "L3"]);
+
+    // The person narrows the scope to L2 and L3: L1 waits outside it and is dropped; L2 is being sent.
+    assert_eq!(
+        backup
+            .drop_outside_scope(vec!["L2".into(), "L3".into()])
+            .unwrap(),
+        1
+    );
+    assert_eq!(due(&backup), ["L3"]);
 }
 
 #[tokio::test]

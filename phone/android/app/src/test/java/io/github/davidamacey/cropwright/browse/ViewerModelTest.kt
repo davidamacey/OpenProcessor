@@ -8,6 +8,7 @@ import io.github.davidamacey.cropwright.core.OriginalFile
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.PhotoHdr
 import io.github.davidamacey.cropwright.core.PhotoInfo
+import io.github.davidamacey.cropwright.core.PhotoMedia
 import io.github.davidamacey.cropwright.core.TransferListener
 import io.github.davidamacey.cropwright.support.UiText
 import io.mockk.coEvery
@@ -192,6 +193,71 @@ class ViewerModelTest {
       runCurrent()
       assertEquals(OriginalState.Idle, model.state.value.original)
       assertFalse(model.state.value.hdrWindow)
+    }
+
+  @Test
+  fun aVideoIsFetchedForPlayingOnlyWhenThePersonAsks() =
+    runTest {
+      val video = photo("v", media = PhotoMedia.VIDEO)
+      stored(video)
+      coEvery { browse.original("v", MediaPart.ORIGINAL, any(), any()) } returns original("/o/v.mp4")
+      val model = model()
+      model.show(video)
+      runCurrent()
+      assertEquals(OriginalState.Idle, model.state.value.original)
+      coVerify(exactly = 0) { browse.original(any(), any(), any(), any()) }
+      model.showOriginal()
+      runCurrent()
+      assertEquals(OriginalState.Ready("/o/v.mp4", 5_000uL), model.state.value.original)
+      assertEquals(OriginalState.Idle, model.state.value.motion)
+    }
+
+  @Test
+  fun aLivePhotoFetchesItsMotionClipAndNotItsOriginal() =
+    runTest {
+      val live = photo("l", media = PhotoMedia.LIVE)
+      stored(live)
+      coEvery { browse.original("l", MediaPart.MOTION, any(), any()) } returns original("/o/l.mov")
+      val model = model()
+      model.show(live)
+      model.playMotion()
+      runCurrent()
+      assertEquals(OriginalState.Ready("/o/l.mov", 5_000uL), model.state.value.motion)
+      assertEquals(OriginalState.Idle, model.state.value.original)
+      coVerify(exactly = 0) { browse.original("l", MediaPart.ORIGINAL, any(), any()) }
+      // Pressing play again does not fetch the clip twice.
+      model.playMotion()
+      runCurrent()
+      coVerify(exactly = 1) { browse.original("l", MediaPart.MOTION, any(), any()) }
+    }
+
+  @Test
+  fun aMotionClipThatCannotBeFetchedSaysWhyAndLeavesTheStillAlone() =
+    runTest {
+      val live = photo("l", media = PhotoMedia.LIVE)
+      stored(live)
+      coEvery { browse.original("l", MediaPart.MOTION, any(), any()) } throws PhoneException.Offline("cut")
+      val model = model()
+      model.show(live)
+      model.playMotion()
+      runCurrent()
+      assertEquals(OriginalState.Failed(served("cut")), model.state.value.motion)
+      assertEquals(OriginalState.Idle, model.state.value.original)
+    }
+
+  @Test
+  fun movingToAnotherPhotoLeavesTheMotionClipBehind() =
+    runTest {
+      val live = photo("l", media = PhotoMedia.LIVE)
+      stored(live, photo("b"))
+      coEvery { browse.original("l", MediaPart.MOTION, any(), any()) } returns original("/o/l.mov")
+      val model = model()
+      model.show(live)
+      model.playMotion()
+      runCurrent()
+      model.show(photo("b"))
+      runCurrent()
+      assertEquals(OriginalState.Idle, model.state.value.motion)
     }
 
   @Test

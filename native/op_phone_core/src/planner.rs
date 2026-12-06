@@ -145,6 +145,28 @@ pub fn record_started(store: &mut Store, key: &AssetKey) -> Result<(), StoreErro
     store.write(|tx| uploads::set_state(tx, key, UploadState::InFlight))
 }
 
+/// The session no longer holds some uploads the store calls in flight (the app was force-quit and
+/// the system cancelled them): they go back to the queue without a failure. `live` are the
+/// resources the session still sends. Returns how many.
+///
+/// # Errors
+///
+/// A store error.
+pub fn reset_stale_in_flight(store: &mut Store, live: &[AssetKey]) -> Result<u64, StoreError> {
+    let live: Vec<String> = live.iter().map(item_ref).collect();
+    store.write(|tx| uploads::reset_stale_in_flight(tx, &live))
+}
+
+/// The person narrowed the scope: drop what waits for upload outside it (see
+/// [`assets::drop_outside_scope`]). `in_scope_refs` is every asset reference of the new scope.
+///
+/// # Errors
+///
+/// A store error.
+pub fn drop_outside_scope(store: &mut Store, in_scope_refs: &[String]) -> Result<u64, StoreError> {
+    store.write(|tx| assets::drop_outside_scope(tx, in_scope_refs))
+}
+
 /// The server accepted the file. `server_image_id` is the `OP-Image-Id` of its answer; when the
 /// server filed it under another id (a collision), that id is what verify is asked about.
 ///

@@ -1,7 +1,6 @@
 import Foundation
 @preconcurrency import OPPhoneCore
 import Observation
-import Synchronization
 
 /// What starts a backup pass.
 enum BackupTrigger: Equatable, Sendable {
@@ -182,7 +181,7 @@ final class BackupController {
     let nowMs = LibraryScanner.milliseconds(parts.clock())
     switch read {
     case .fullScan(let token):
-      try await give(await parts.scanner.scan(scope))
+      try await giveWholeScope()
       // Under limited access an asset the app cannot see is not a deleted one.
       if access == .full {
         let present = Array(await parts.scanner.allReferences().keys)
@@ -191,7 +190,7 @@ final class BackupController {
       parts.history.save(token)
     case .changes(let changes):
       if changes.albumsChanged && scope != .everything {
-        try await give(await parts.scanner.scan(scope))
+        try await giveWholeScope()
       } else {
         let listing = await parts.scanner.scan(changes.changed, in: scope)
         changedThisPass = Set(listing.identifiers.keys)
@@ -203,6 +202,18 @@ final class BackupController {
       }
       parts.history.save(changes.token)
     }
+  }
+
+  /// The whole scope into the core. A narrowed scope also drops what waits for upload outside it: a queued
+  /// upload of an asset the person no longer backs up would otherwise be sent after all. Under limited
+  /// access an asset the app cannot see is not an asset outside the scope, so nothing is dropped.
+  private func giveWholeScope() async throws {
+    let listing = await parts.scanner.scan(scope)
+    try await give(listing)
+    guard scope != .everything, access == .full else { return }
+    let backup = parts.backup
+    let inScope = Array(listing.identifiers.keys)
+    try await Self.offMain { _ = try backup.dropOutsideScope(inScopeRefs: inScope) }
   }
 
   private func give(_ listing: Listing) async throws {
@@ -292,6 +303,9 @@ final class BackupController {
     guard policy.mayUpload(on: path) else { return }
     let backup = parts.backup
     let inFlight = await parts.uploader.inFlight()
+    // A force-quit makes the system cancel the session's tasks without telling the core: what the core
+    // holds as in flight and the session no longer has goes back to the queue (and is planned below).
+    _ = try backup.resetStaleUploads(live: inFlight.map { UploadKey(localRef: $0.localRef, kind: $0.kind) })
     for plan in try backup.dueUploads(now: nowSeconds, limit: Self.uploadWindow) where !cancel.isCancelled() {
       let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
       guard !inFlight.contains(key) else { continue }
@@ -354,40 +368,5 @@ extension BackupController {
       settings: parts.settings.reported())
     guard let device = try? await parts.backup.reportDevice(info: info, cancel: cancel) else { return }
     tracker.reported(device, at: parts.clock())
-  }
-}
-
-/// The assets whose files the server accepted and whose description waits for the next pass. A file
-/// beside the core's store: the upload session adds to it on its own queue, a pass reads and drains it.
-final class DescribeQueue: Sendable {
-  let file: URL
-  private let lock = Mutex(())
-
-  init(folder: URL) {
-    file = folder.appendingPathComponent("describe_pending", isDirectory: false)
-  }
-
-  func add(_ localRef: String) {
-    lock.withLock { _ in
-      var refs = read()
-      if refs.insert(localRef).inserted { write(refs) }
-    }
-  }
-
-  func pending() -> Set<String> {
-    lock.withLock { _ in read() }
-  }
-
-  func remove(_ localRefs: [String]) {
-    lock.withLock { _ in write(read().subtracting(localRefs)) }
-  }
-
-  private func read() -> Set<String> {
-    guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
-    return Set(text.split(separator: "\n").map(String.init))
-  }
-
-  private func write(_ refs: Set<String>) {
-    try? refs.sorted().joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
   }
 }

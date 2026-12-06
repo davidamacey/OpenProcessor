@@ -566,6 +566,13 @@ pub const MARK_MISSING_SQL: &str = concat!(
      WHERE local_ref NOT IN rarray(?1) AND local_deleted_ms IS NULL AND state IN ",
     held!()
 );
+/// Forget the assets outside the chosen scope that the server does not hold and no session is
+/// sending (`?1` the refs of every asset in the scope); their queued uploads go with them. A held
+/// asset (`present`, `uploaded`, `verified`) stays, and so does an erased one, whose state is the
+/// person's answer.
+pub const DROP_OUTSIDE_SCOPE_SQL: &str = "DELETE FROM local_assets
+     WHERE local_ref NOT IN rarray(?1) AND state IN ('new', 'hashed', 'absent')
+       AND local_ref NOT IN (SELECT local_ref FROM uploads WHERE state = 'in_flight')";
 /// Forget the listed assets whatever their state (`?1` the refs).
 pub const FORGET_SQL: &str = "DELETE FROM local_assets WHERE local_ref IN rarray(?1)";
 
@@ -615,6 +622,18 @@ pub fn reconcile_present(
     let list = ref_list(all_local_refs);
     conn.execute(FORGET_MISSING_SQL, params![&list])?;
     Ok(conn.execute(MARK_MISSING_SQL, params![&list, now_ms])? as u64)
+}
+
+/// The person narrowed what is backed up: `in_scope_refs` is every asset of the new scope. An asset
+/// outside it that is waiting for the server (`new`, `hashed`, `absent`, so possibly queued for
+/// upload) is dropped with its queued upload, unless a session is sending it; widening the scope
+/// lists it again. Returns how many resources.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn drop_outside_scope(conn: &Connection, in_scope_refs: &[String]) -> Result<u64, StoreError> {
+    Ok(conn.execute(DROP_OUTSIDE_SCOPE_SQL, params![ref_list(in_scope_refs)])? as u64)
 }
 
 /// Forget assets that left the phone and need no more care (the shell acted on them): one

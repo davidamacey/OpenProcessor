@@ -165,7 +165,10 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     }
   }
 
+  /// The uploads the system's session still holds. The core resets every other upload it calls in flight, so
+  /// the session is made first: a session not yet connected must not read as "holds nothing".
   func inFlight() async -> Set<ResourceKey> {
+    connect()
     guard let session = session.withLock({ $0 }) else { return [] }
     let tasks = await session.allTasks
     return Set(tasks.compactMap { Self.key(of: $0.taskDescription) })

@@ -38,6 +38,29 @@ import Testing
     #expect(Set(try other.listed().map(\.localRef)) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
 
+  @Test func narrowingTheScopeDropsTheQueuedUploadsOutsideIt() async throws {
+    let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
+    rig.library.putInAlbum("trips", ["B/L0/001"])
+    await rig.runWithoutUploading()
+    #expect(Set(try rig.queued().map(\.localRef)).count == 2)
+
+    rig.controller.choose(.albums(["trips"]))
+    await rig.runWithoutUploading()
+    #expect(try rig.queued().map(\.localRef) == [LibraryScanner.localRef(of: "B/L0/001")])
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys.map(\.localRef) == [LibraryScanner.localRef(of: "B/L0/001")])
+  }
+
+  @Test func wideningTheScopeAgainListsWhatWasDropped() async throws {
+    let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
+    rig.library.putInAlbum("trips", ["B/L0/001"])
+    rig.controller.choose(.albums(["trips"]))
+    await rig.runWithoutUploading()
+    rig.controller.choose(.everything)
+    await rig.runWithoutUploading()
+    #expect(Set(try rig.queued().map(\.localRef)).count == 2)
+  }
+
   @Test func thePickerListsThePersonsAlbums() async throws {
     let rig = try BackupRig([.still("A/L0/001")])
     rig.library.putInAlbum("trips", ["A/L0/001"])

@@ -487,7 +487,9 @@ class BackupTarget(LibraryResponse):
     last_run: BackupRun | None = None
     last_success_at: str | None = None
     last_verified_at: str | None = Field(
-        default=None, description='The newest verified run: the last good backup.'
+        default=None,
+        description='When the newest verified backup finished: the last good backup. It is the time '
+        'of the backup that passed a restore test, not the time of the test.',
     )
     next_due_at: str | None = None
     bytes_total: int | None = Field(default=None, ge=0, description='Size of the last run.')

@@ -9,6 +9,7 @@ import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.core.PictureKind
 import io.github.davidamacey.cropwright.core.Placeholder
+import io.github.davidamacey.cropwright.core.SharedAlbumsInterface
 import io.github.davidamacey.cropwright.core.decodeThumbhash
 import io.github.davidamacey.cropwright.support.UiText
 import io.github.davidamacey.cropwright.ui.root.AppModel
@@ -36,6 +37,34 @@ sealed interface Picture<out T> {
 
 typealias PictureLoader = ImageLoader<Bitmap>
 
+/** The server's code for a photo its owner withheld from a share or a person. */
+internal const val WITHHELD = "photo_withheld"
+
+/**
+ * What a picture fetch came to: a photo the store or the share no longer holds is withdrawn (and [forget]ten), any
+ * other failure is the core's sentence.
+ */
+internal inline fun <T> pictureOutcome(
+  imageId: String,
+  forget: (String) -> Unit,
+  fetch: () -> Picture<T>,
+): Picture<T> =
+  try {
+    fetch()
+  } catch (gone: PhoneException.Gone) {
+    forget(gone.imageId)
+    Picture.Withdrawn
+  } catch (refused: PhoneException.Refused) {
+    if (refused.code == WITHHELD) {
+      forget(imageId)
+      Picture.Withdrawn
+    } else {
+      Picture.Failed(AppModel.sentence(refused))
+    }
+  } catch (error: PhoneException) {
+    Picture.Failed(AppModel.sentence(error))
+  }
+
 /**
  * Pictures for the screens: the core's cache gives a photo's file (the core fetches it through the phone media
  * routes on a miss), the loader decodes it and keeps the newest decoded ones in memory within [maxBytes]. A photo
@@ -43,15 +72,25 @@ typealias PictureLoader = ImageLoader<Bitmap>
  * cannot queue the whole library.
  */
 class ImageLoader<T : Any>(
-  private val browse: BrowseInterface,
-  private val cache: CacheInterface,
-  private val newCancel: () -> CancelToken,
+  private val files: PictureFiles,
   private val io: CoroutineDispatcher,
   private val decode: (path: String, maxSide: Int) -> T?,
   private val weigh: (T) -> Int,
   private val maxBytes: Int,
   private val placeholder: (thumbhash: String) -> T?,
 ) {
+  /** A loader over the person's own library: the store decides whether a photo is held, the core fetches it. */
+  constructor(
+    browse: BrowseInterface,
+    cache: CacheInterface,
+    newCancel: () -> CancelToken,
+    io: CoroutineDispatcher,
+    decode: (path: String, maxSide: Int) -> T?,
+    weigh: (T) -> Int,
+    maxBytes: Int,
+    placeholder: (thumbhash: String) -> T?,
+  ) : this(LibraryPictureFiles(browse, cache, newCancel), io, decode, weigh, maxBytes, placeholder)
+
   private data class Key(
     val imageId: String,
     val kind: PictureKind,
@@ -79,13 +118,13 @@ class ImageLoader<T : Any>(
     kind: PictureKind,
   ): Picture<T> {
     cached(imageId, kind)?.let { return Picture.Ready(it) }
-    return try {
+    return pictureOutcome(imageId, ::forgetOne) {
       withContext(io) {
         gate.withPermit {
-          if (browse.photo(imageId) == null) {
+          if (!files.holds(imageId)) {
             Picture.Withdrawn
           } else {
-            val path = withCancelToken(newCancel) { cache.picture(imageId, kind, it) }
+            val path = files.file(imageId, kind)
             open(path, if (kind == PictureKind.THUMBNAIL) THUMBNAIL_SIDE else PREVIEW_SIDE)
               ?.also { keep(Key(imageId, kind), it) }
               ?.let { Picture.Ready(it) }
@@ -93,20 +132,10 @@ class ImageLoader<T : Any>(
           }
         }
       }
-    } catch (gone: PhoneException.Gone) {
-      forget(listOf(gone.imageId))
-      Picture.Withdrawn
-    } catch (refused: PhoneException.Refused) {
-      if (refused.code == WITHHELD) {
-        forget(listOf(imageId))
-        Picture.Withdrawn
-      } else {
-        Picture.Failed(AppModel.sentence(refused))
-      }
-    } catch (error: PhoneException) {
-      Picture.Failed(AppModel.sentence(error))
     }
   }
+
+  private fun forgetOne(imageId: String) = forget(listOf(imageId))
 
   /** A file the core produced (an original), decoded within the same bounds. */
   suspend fun open(
@@ -145,11 +174,27 @@ class ImageLoader<T : Any>(
     const val THUMBNAIL_SIDE = 384
     const val PREVIEW_SIDE = 2048
     const val ORIGINAL_SIDE = 4096
-    private const val WITHHELD = "photo_withheld"
     private const val INITIAL_CAPACITY = 64
     private const val LOAD_FACTOR = 0.75f
     private const val MAX_PLACEHOLDERS = 512
     private const val MEMORY_SHARE = 8
+    private const val SHARE_MEMORY_SHARE = 32
+
+    /** The loader of one share of albums other people share: a small memory of its own, the platform's decoder. */
+    fun forShare(
+      hub: BrowseHub,
+      shared: SharedAlbumsInterface,
+      shareId: String,
+      placeholder: (thumbhash: String) -> Bitmap?,
+    ): PictureLoader =
+      ImageLoader(
+        files = SharedPictureFiles(shared, shareId, hub.newCancel),
+        io = hub.io,
+        decode = ::decodeFile,
+        weigh = { it.allocationByteCount },
+        maxBytes = (Runtime.getRuntime().maxMemory() / SHARE_MEMORY_SHARE).toInt(),
+        placeholder = placeholder,
+      )
 
     /** The loader of the app: the platform's [ImageDecoder] and a memory budget of an eighth of the app's heap. */
     fun forAndroid(hub: BrowseHub): PictureLoader =
@@ -179,7 +224,7 @@ class ImageLoader<T : Any>(
  * gain map on the bitmap, which the window shows in HDR colour mode.
  * https://developer.android.com/reference/android/graphics/ImageDecoder
  */
-private fun decodeFile(
+internal fun decodeFile(
   path: String,
   maxSide: Int,
 ): Bitmap? =

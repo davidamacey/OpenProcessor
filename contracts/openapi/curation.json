@@ -6903,7 +6903,7 @@
                 "type": "null"
               }
             ],
-            "description": "The newest verified run: the last good backup.",
+            "description": "When the newest verified backup finished: the last good backup. It is the time of the backup that passed a restore test, not the time of the test.",
             "title": "Last Verified At"
           },
           "name": {

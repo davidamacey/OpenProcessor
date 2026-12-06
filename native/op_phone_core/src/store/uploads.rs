@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::StoreError;
-use super::assets::{AssetKey, ResourceKind, UploadRole};
+use super::assets::{AssetKey, ResourceKind, UploadRole, ref_list};
 
 /// The first retry waits this many seconds; each failure doubles it.
 pub const BACKOFF_BASE_SECS: i64 = 30;
@@ -178,6 +178,25 @@ pub fn record_failure(
         params![key.local_ref, key.kind.as_str(), attempts, due, code, error],
     )?;
     Ok(due)
+}
+
+/// Put the in-flight uploads the shell's session no longer holds back in the queue (`?1` the
+/// uploads it still holds, each as `"<kind>:<local_ref>"`). It is not a failure: nothing is counted
+/// and nothing waits. The `uploads_due` index finds the in-flight rows; the list is read once.
+pub const RESET_STALE_IN_FLIGHT_SQL: &str = "UPDATE uploads SET state = 'queued'
+     WHERE state = 'in_flight' AND resource_kind || ':' || local_ref NOT IN rarray(?1)";
+
+/// An in-flight upload belongs to the shell's session (a background `URLSession` on iOS). When the
+/// app was force-quit the system cancels that session's tasks and the core is never told, so the
+/// row stays `in_flight` and no plan lists it again. `live` names the uploads the session still
+/// holds (`"<kind>:<local_ref>"`); every other in-flight row goes back to `queued`, due at once,
+/// with its attempts unchanged. Returns how many.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn reset_stale_in_flight(conn: &Connection, live: &[String]) -> Result<u64, StoreError> {
+    Ok(conn.execute(RESET_STALE_IN_FLIGHT_SQL, [ref_list(live)])? as u64)
 }
 
 /// The statement of [`due`] (`?1` the time, `?2` the limit), public so a test can ask SQLite for

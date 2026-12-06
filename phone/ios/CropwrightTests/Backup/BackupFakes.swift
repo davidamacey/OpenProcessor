@@ -191,6 +191,9 @@ final class FakeUploader: Uploader {
   }
 
   var keys: [ResourceKey] { sent.withLock { $0.map(\.key) } }
+
+  /// The app was force-quit: the system cancelled the session's tasks and the new launch holds none.
+  func forceQuit() { sent.withLock { $0.removeAll() } }
 }
 
 /// A switch a test flips and a part reads from any thread.

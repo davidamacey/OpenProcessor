@@ -212,7 +212,7 @@ def target_wire(
         not_included=[s for s in left_out if s not in warnings],
         last_run=None if last is None else run_wire(last),
         last_success_at=None if success is None else _iso(success.finished_at),
-        last_verified_at=None if verified is None else _iso(verified.verified_at),
+        last_verified_at=None if verified is None else _iso(verified.finished_at),
         next_due_at=_iso(schedule.next_due_at(row, success, now)),
         bytes_total=total if isinstance(total, int) else None,
         bucket_versioning=None if bucket_facts is None else bucket_facts.versioning,

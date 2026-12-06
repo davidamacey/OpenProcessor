@@ -80,15 +80,40 @@ None of these ran in this lane. Each names what to record. Spike code goes under
 5. **AVPlayer and a bearer header** (IOS3's decision): on the simulator, `AVURLAsset` with the undocumented key against a stub that logs request headers,
    and an `AVAssetResourceLoaderDelegate` on a custom scheme that serves ranges. Do this only to choose between the options in section 7; do not ship the undocumented key.
 
+## 5a. Step 2 measured on the iOS 27.2 simulator (6 December 2026)
+
+Method: tusd v2.10.4 (the official `tusd_darwin_arm64` release, run on the Mac with `-enable-experimental-protocol`; no
+checksum file is published for the release, so the file was taken over HTTPS from the project's release page) behind a
+logging TCP proxy; a 50 MB random file; a Swift command-line spike built for `arm64-apple-ios27.0-simulator` and run inside
+a booted `iPhone 17` simulator of the iOS 27.2 runtime (`xcrun simctl spawn`), uploading with `uploadTask(with:fromFile:)`.
+Runs: cleartext HTTP, HTTPS over HTTP/1.1, HTTPS over HTTP/2 (tusd's own TLS), each in a default session; the HTTPS/HTTP/2
+run again in a background session (`URLSessionConfiguration.background`); one run with the draft's own `Upload-Incomplete: ?0`
+set by hand. Mac cleanup was verified (no `~/op-build` folder, no `opsim` simulator, no tusd or proxy process).
+
+| What | Result |
+|---|---|
+| `OPTIONS` preflight before the upload | **none** was sent in any run |
+| `Upload-Draft-Interop-Version` on the `POST` | **absent** in every run (iOS 27.2, `CFNetwork/3896.200.61`) |
+| What tusd did | refused the plain `POST` with `412 ERR_UNSUPPORTED_VERSION` (no `Tus-Resumable`); the upload ended with the 412, no `104`, no resume data |
+| Cut for 10 s and resume | **not run**: the protocol never engaged, so there was no upload to cut |
+| Background session | behaves the same as the default session here; force-quit not measured (it needs a real app bundle) |
+
+So on the simulator the system does **not** speak the resumable-upload draft to tusd by itself: the stop rule of step 2 (no
+iOS version sends interop 3 to 6) **holds for iOS 27.2 in this setting**. Limits of the measurement: a simulator process
+(macOS's network stack under an iOS runtime), no iOS 18.x runtime installed, no app bundle, no preflight-answering server of
+Apple's kind. What it decides: the app must not assume the system adds the draft's headers; IOS7 and the owner's iPhone run
+(the RN17 background-upload spike, `docs/phone_device_testing.md`) are the check that matters, and until it passes the app's upload path to a tus
+server needs the tus 1.0 creation or the header set by the app (a decision for the coordinator, not taken here).
+
 ## 6. Open points (named, not hidden)
 
-- iOS 26's interop version (step 2). Whether tusd treats interop 7 to 11 as tus 1.0 or refuses (step 1).
+- iOS 26's interop version: step 2 ran on the iOS 27.2 simulator only (section 5a: none sent); the device and an iOS 18.x runtime are open. Whether tusd treats interop 7 to 11 as tus 1.0 or refuses (step 1).
 - Whether a pre-finish hook of 60 s keeps the final `PATCH` open and its response headers reach the client (step 1); `network-timeout` 60s may cut it.
 - A background `URLSession` and a self-signed certificate: whether the challenge reaches the app when it is not running, and what ATS does. Until measured, **the note's
   "self-signed" paragraph is: do not rely on it; the real certificate (owner action O3b) is the default, local-network trust only as a development aid.**
 - Whether the image's entrypoint script changes ownership of the upload folder (the file was not readable at the tag).
 - The `Info.plist` key `BGTaskSchedulerPermittedIdentifiers` (page did not load) and whether `submit(_:)` is deprecated.
-- Force-quit behaviour of background uploads; the page is silent.
+- Force-quit behaviour of background uploads; the page is silent. The core now requeues an upload the session lost (`reset_stale_uploads`); what the system does with the task itself still needs a real app on a device.
 - `deleteAssets` confirmation text and the 30-day Recently Deleted period (IOS4 records them; not a page read here).
 - UniFFI's async functions in Swift 6 and the xcframework page; read at the start of PC16b.
 - The tusd PhotoKit-extension row (`Upload-Limit` and `104` through the extension) stays gated on the chapter 17 device spike.
