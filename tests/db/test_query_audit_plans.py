@@ -242,11 +242,16 @@ def test_the_class_facet_reads_the_items_once_not_once_per_photo(world) -> None:
 
 
 def test_the_job_gauges_read_the_open_rows_by_index_only(world) -> None:
-    """Before 0055 each gauge read all 60,000 rows of ``jobs`` (a sequential scan every tick)."""
+    """Before 0055 each gauge read all 60,000 rows of ``jobs`` (a sequential scan every tick). The counts read
+    ``ix_jobs_open``; the oldest queued job reads ``ix_jobs_queued`` (revision 0001, ``queued_at`` of the
+    queued rows only: a third of the open rows ``ix_jobs_open`` holds)."""
     conn, _ = world
-    for statement in (job_stats._COUNTS, job_stats._OLDEST):
+    for statement, index in (
+        (job_stats._COUNTS, 'ix_jobs_open'),
+        (job_stats._OLDEST, 'ix_jobs_queued'),
+    ):
         plan = _plan(conn, str(statement), {}, None)
-        assert 'ix_jobs_open' in _index_names(plan), json.dumps(plan)[:600]
+        assert index in _index_names(plan), json.dumps(plan)[:600]
         assert scanned(plan) <= 1_000, scanned(plan)
         _no_seq_scan(plan, 'jobs')
 
