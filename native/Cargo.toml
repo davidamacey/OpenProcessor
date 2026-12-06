@@ -112,6 +112,13 @@ xmp-writer = "=0.3.3"
 # The JPEG decoder krilla and `image` already use: `op_print ground` reads the pixels under a caption with it.
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std", "x86", "neon"] }
 
+# cargo-shear (https://github.com/Boshen/cargo-shear) reads source text, so it cannot see these three:
+# `prost` and `tonic-prost` are named by the generated protobuf and gRPC code (`::prost::Message`,
+# `tonic_prost::ProstCodec`) that build.rs writes into OUT_DIR, and `reqwest` is a direct dependency only to
+# switch on its `rustls-no-provider` feature for object_store's own copy (op_storage/Cargo.toml says why).
+[workspace.metadata.cargo-shear]
+ignored = ["prost", "reqwest", "tonic-prost"]
+
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
 # https://rust-lang.github.io/rust-clippy/stable/index.html. `unwrap` stays allowed inside
 # tests through `allow-unwrap-in-tests` in clippy.toml.

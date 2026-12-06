@@ -348,6 +348,17 @@ repos:
         pass_filenames: false
         files: ^native/
         exclude: ^native/video_engine/
+      # Unused and misplaced dependencies, and source files no module reaches (cargo-shear, which parses the
+      # sources: https://github.com/Boshen/cargo-shear). Install: `cargo install cargo-shear --locked --version 1.14.1`.
+      # It also sees dev-dependencies, which Cargo's own lint does not. The three crates it cannot see (generated
+      # code, a feature pin) are listed with reasons under [workspace.metadata.cargo-shear] in native/Cargo.toml.
+      - id: cargo-shear
+        name: cargo shear, unused dependencies and unlinked files (native/)
+        entry: scripts/dev/native_cargo.sh cargo shear --deny-warnings --locked
+        language: system
+        pass_filenames: false
+        files: ^native/(.*\.rs|.*Cargo\.toml|Cargo\.lock)$
+        exclude: ^native/video_engine/
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
         name: cargo deny advisories (native/, needs network)
