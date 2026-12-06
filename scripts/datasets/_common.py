@@ -19,6 +19,8 @@ from src.utils.http_download import (
     FetchError,
     MissingUpstreamError,
     download,
+    md5_file,
+    parse_retry_after,
     sha256_file,
 )
 
@@ -34,6 +36,8 @@ __all__ = [
     'MissingUpstreamError',
     'download',
     'load_pinned_manifest',
+    'md5_file',
+    'parse_retry_after',
     'require_basename',
     'seeded_sample',
     'sha256_file',

@@ -14,7 +14,6 @@ https://www.python-httpx.org/advanced/timeouts/).
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 from dataclasses import asdict, dataclass, field
@@ -25,6 +24,7 @@ import httpx
 
 from scripts.bench._eval_api import Api, HttpApi
 from scripts.lib import api_auth
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -128,11 +128,6 @@ def upload_limits(api: ImportApi) -> UploadLimits:
     return limits
 
 
-def _sha256(path: Path) -> str:
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
-
-
 def _batches(
     files: Sequence[tuple[str, Path]], limits: UploadLimits, outcomes: dict[str, Outcome]
 ) -> Iterator[list[tuple[str, Path]]]:
@@ -215,7 +210,7 @@ def ingest_files(
     first: list[tuple[str, Path]] = []
     for ident, path in files:
         try:
-            digest = _sha256(path)
+            digest = sha256_file(path)
         except OSError as exc:
             outcomes[ident] = (None, f'unreadable: {exc.strerror}')
             continue

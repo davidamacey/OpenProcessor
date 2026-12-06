@@ -10,7 +10,8 @@ import re
 from typing import Final
 
 from scripts.datasets._common import FetchError
-from scripts.datasets._video_set_v_core import MOTION_CLIP_S, run_tool
+from scripts.datasets._video_set_v_core import MOTION_CLIP_S
+from scripts.lib.ffmpeg_run import run_tool
 
 
 DERIVE_TIMEOUT_S: Final = 3600

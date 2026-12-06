@@ -58,6 +58,7 @@ from scripts.datasets._common import (
     FetchError,
     MissingUpstreamError,
     download,
+    parse_retry_after,
     require_basename,
     seeded_sample,
     sha256_file,
@@ -89,7 +90,8 @@ def api_get(url: str, attempts: int = 8) -> dict[str, Any]:
         except urllib.error.HTTPError as exc:
             if exc.code != 429 or attempt == attempts:
                 raise
-            time.sleep(float(exc.headers.get('Retry-After') or 15 * attempt))
+            asked = parse_retry_after(exc.headers.get('Retry-After'))
+            time.sleep(15 * attempt if asked is None else asked)
     raise FetchError('unreachable')
 
 

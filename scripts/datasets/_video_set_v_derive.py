@@ -19,14 +19,12 @@ from scripts.datasets._video_set_v_core import (
     load_manifest,
     new_entry,
     probe_facts,
-    run_tool,
     save_manifest,
 )
 from scripts.datasets._video_set_v_crafted import build_crafted_videos, build_live_motion
 from scripts.datasets._video_set_v_fetch import (
     DEFAULT_SAMPLE_BYTES,
     BudgetExceededError,
-    ffmpeg_version,
     merge_entries,
     select_sample,
 )
@@ -48,6 +46,7 @@ from scripts.datasets._video_set_v_ffmpeg import (
     speech,
     uhd4k,
 )
+from scripts.lib.ffmpeg_run import ffmpeg_version, run_tool
 
 
 if TYPE_CHECKING:
@@ -485,7 +484,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
             merge_entries(doc, derived_entries(job, root, by_id, args.ffmpeg))
     merge_entries(doc, build_crafted_videos(root, args.ffmpeg))
     merge_entries(doc, build_live_motion(root, doc, args.exiftool, args.ffmpeg))
-    doc['tools'] = {**doc.get('tools', {}), 'ffmpeg': ffmpeg_version(args.ffmpeg),
+    doc['tools'] = {**doc.get('tools', {}), 'ffmpeg': ffmpeg_version(args.ffmpeg) or 'unknown',
                     'av1_encoder': encoder}  # fmt: skip
     doc['sample'] = select_sample(doc['files'], DEFAULT_SAMPLE_BYTES)
     save_manifest(args.manifest, doc)

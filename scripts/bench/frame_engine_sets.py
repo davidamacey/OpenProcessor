@@ -27,7 +27,6 @@ bytes of a file are read, as many as the header needs.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import random
 import struct
@@ -53,6 +52,7 @@ from src.domain.jpeg_markers import (
     header_segments,
     join_icc_chunks,
 )
+from src.utils.http_download import sha256_file
 
 
 #: SOF0 (baseline) and SOF1 (extended sequential, Huffman): what nvJPEG's GPU backends take.
@@ -210,10 +210,6 @@ def select(
     shuffled = list(kept)
     random.Random(rule.seed).shuffle(shuffled)
     return Selection(shuffled[: rule.n], considered, len(kept), dict(sorted(excluded.items())))
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def manifest_paths(manifest: Path, images_dir: Path) -> list[Path]:

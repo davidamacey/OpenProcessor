@@ -6,12 +6,12 @@ import html
 import json
 import logging
 import re
-import subprocess  # nosec B404  fixed argument lists, no shell
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, get_args
 
 from scripts.datasets._common import FetchError, sha256_file, write_json
+from scripts.lib.ffmpeg_run import run_tool
 from src.domain.motion_photo import REFUSAL_CODES
 from src.schemas.curation.library_video_analysis import VideoRefusal
 
@@ -329,10 +329,6 @@ def parse_ffmpeg_info(text: str) -> dict[str, Any]:
     if (a := _AUDIO.search(text)) is not None:
         facts.update(audio_codec=a.group('codec'), audio_rate=int(a.group('rate')))
     return facts
-
-
-def run_tool(args: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout_s, check=False)  # nosec B603
 
 
 def probe_facts(ffmpeg: str, path: Path) -> dict[str, Any]:

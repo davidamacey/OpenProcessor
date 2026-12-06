@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 import httpx
 
 from scripts.bench._eval_stats import rate
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
@@ -120,10 +121,8 @@ def retry_after(response: httpx.Response) -> float | None:
     """
     if response.status_code != HTTP_UNAVAILABLE:
         return None
-    value = response.headers.get('Retry-After', '').strip()
-    if not value.isdigit():
-        return None
-    return float(min(int(value), RETRY_WAIT_MAX_SECONDS))
+    wait = parse_retry_after(response.headers.get('Retry-After'), http_date=False)
+    return None if wait is None else min(wait, RETRY_WAIT_MAX_SECONDS)
 
 
 def judge(bar: Bar, k: int, n: int, identities: int) -> dict[str, Any]:

@@ -13,7 +13,6 @@ by numbers only.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import sys
@@ -29,17 +28,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.select_baseline_set import Candidate, read_manifest, write_manifest
-
-
-CHUNK = 8 * 1024 * 1024
-
-
-def _sha256(path: str) -> str:
-    h = hashlib.sha256()
-    with Path(path).open('rb') as fh:
-        while chunk := fh.read(CHUNK):
-            h.update(chunk)
-    return h.hexdigest()
+from src.utils.http_download import sha256_file
 
 
 def copy_sample(manifest: Path, dest: Path, out: Path, *, seed: int) -> dict[str, int]:
@@ -52,7 +41,7 @@ def copy_sample(manifest: Path, dest: Path, out: Path, *, seed: int) -> dict[str
     for i, src in enumerate(sources):
         target = dest / f'{i:06d}.jpg'
         shutil.copyfile(src, target)
-        if _sha256(str(target)) != _sha256(src):
+        if sha256_file(target) != sha256_file(Path(src)):
             raise OSError(f'copy {target.name} differs from its source')
         copied.append(Candidate(target, target.stat().st_size, 'copy'))
     write_manifest(out, copied, seed=seed)

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final
 from scripts.bench import _share_planted as planted, _share_wire as w
 from scripts.bench._eval_api import refuse
 from scripts.bench._test_password import generic_password
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
@@ -106,8 +107,8 @@ def step_up(c: Caller, password: str) -> None:
 
 def retry_after_s(a: Answer) -> float:
     """The wait a 429 asks for (``Retry-After`` in seconds), within the bounds of one retry."""
-    asked = a.headers.get('retry-after', '')
-    return min(float(asked) if asked.isdigit() else RETRY_DEFAULT_S, RETRY_MAX_S)
+    asked = parse_retry_after(a.headers.get('retry-after', ''), http_date=False)
+    return min(RETRY_DEFAULT_S if asked is None else asked, RETRY_MAX_S)
 
 
 def redeem(

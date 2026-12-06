@@ -26,7 +26,6 @@ Run inside the evaluator container (Ultralytics + onnx + onnxruntime-gpu)::
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import random
@@ -35,6 +34,8 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from src.utils.http_download import sha256_file
 
 from .backends.yolo_post import letterbox, to_input_tensor
 
@@ -60,19 +61,11 @@ class QuantizeError(RuntimeError):
     """
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _artifact_entry(fmt: str, path: Path, **extra: Any) -> dict[str, Any]:
     return {
         'format': fmt,
         'path': path.name,
-        'sha256': _sha256(path),
+        'sha256': sha256_file(path),
         'size_bytes': path.stat().st_size,
         'size_mb': round(path.stat().st_size / (1024 * 1024), 3),
         'nms': 'external',
@@ -342,7 +335,7 @@ def run(
     manifest = {
         'model_id': model_id,
         'source_pt': str(pt_src),
-        'source_pt_sha256': _sha256(pt_local),
+        'source_pt_sha256': sha256_file(pt_local),
         'imgsz': imgsz,
         'created_at': datetime.now(UTC).isoformat(),
         'calibration': {

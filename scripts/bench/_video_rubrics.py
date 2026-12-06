@@ -23,6 +23,8 @@ import subprocess  # nosec B404  fixed argument lists, no shell
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.lib.ffmpeg_run import run_tool
+
 
 POSTER_WIDTH_PX = 360  # "the poster's 360 px rendition"
 POSTER_OFFSET_FRAMES = 1  # the engine stamps the shown frame's own time; +-1 is the slack of ffmpeg's -ss on a float32 second
@@ -44,9 +46,7 @@ class FfmpegError(RuntimeError):
 def run_ffmpeg(ffmpeg: str, argv: list[str], timeout_s: float = FFMPEG_TIMEOUT_S) -> None:
     """Run ``ffmpeg <base flags> <argv>`` and wait at most ``timeout_s``; a failure raises ``FfmpegError``."""
     try:
-        done = subprocess.run(  # nosec B603  fixed argument list, no shell, paths made by the kit
-            [ffmpeg, *_BASE, *argv], capture_output=True, text=True, timeout=timeout_s, check=False
-        )
+        done = run_tool([ffmpeg, *_BASE, *argv], timeout_s)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise FfmpegError(f'ffmpeg could not finish: {type(exc).__name__}') from exc
     if done.returncode != 0:

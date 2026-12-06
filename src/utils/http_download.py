@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -39,21 +40,34 @@ class MissingUpstreamError(FetchError):
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
+    """The SHA-256 of a file, streamed (https://docs.python.org/3/library/hashlib.html#hashlib.file_digest)."""
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
 
 
-def _retry_after(value: str) -> float | None:
-    """``Retry-After`` is delay-seconds or an HTTP-date (RFC 9110 section 10.2.3)."""
+def md5_file(path: Path) -> str:
+    """The MD5 of a file, for a checksum a publisher gives only as MD5 (never a security check)."""
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
+
+
+_DELAY = re.compile(r'\d+(?:\.\d+)?')
+
+
+def parse_retry_after(value: str | None, *, http_date: bool = True) -> float | None:
+    """The seconds a ``Retry-After`` header asks for, or ``None`` when it is missing or not usable.
+
+    RFC 9110 section 10.2.3: delay-seconds or an HTTP-date (a fraction is accepted too, the API writes
+    one). A caller that does not wait for a date passes ``http_date=False``; a caller keeps its own cap and
+    default for ``None``.
+    """
+    text = (value or '').strip()
+    if _DELAY.fullmatch(text):
+        return float(text)
+    if not http_date:
+        return None
     try:
-        return float(value)
-    except ValueError:
-        pass
-    try:
-        when = parsedate_to_datetime(value)
+        when = parsedate_to_datetime(text)
     except (TypeError, ValueError):
         return None
     if when.tzinfo is None:
@@ -65,7 +79,7 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
     """Seconds to wait before a retry: the server's ``Retry-After`` on 429/503 (RFC 6585
     section 4), else backoff."""
     if isinstance(exc, urllib.error.HTTPError) and exc.code in {429, 503}:
-        asked = _retry_after(exc.headers.get('Retry-After') or '')
+        asked = parse_retry_after(exc.headers.get('Retry-After'))
         return min(asked if asked is not None else 15.0 * attempt, 300.0)
     return float(min(2**attempt, 10))
 

@@ -41,7 +41,14 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.datasets import proxy_commons as pc
-from scripts.datasets._common import USER_AGENT, FetchError, download, write_csv, write_json
+from scripts.datasets._common import (
+    USER_AGENT,
+    FetchError,
+    download,
+    parse_retry_after,
+    write_csv,
+    write_json,
+)
 from scripts.datasets.fetch_hires_set import api_get
 from scripts.datasets.proxy_manifest import (
     Licence,
@@ -105,7 +112,8 @@ def run_sparql(query: str, attempts: int = 5) -> dict[str, Any]:
         except urllib.error.HTTPError as exc:
             if exc.code not in {429, 502, 503, 504} or attempt == attempts:
                 raise
-            time.sleep(float(exc.headers.get('Retry-After') or 30 * attempt))
+            asked = parse_retry_after(exc.headers.get('Retry-After'))
+            time.sleep(30 * attempt if asked is None else asked)
         except ValueError:  # the endpoint cut a slow answer short
             if attempt == attempts:
                 raise
