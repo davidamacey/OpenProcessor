@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.region_state import RegionStatus
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
+from src.services.curation.export_models import BoxReading
 from src.services.curation.export_negatives import negative_frames_from_rows
 
 
@@ -89,6 +90,25 @@ class _FrameRow:
     import_source_stem: str | None = None
     # The integer key of the frame's photo: the export records the photos it holds by it.
     photo_key: int | None = None
+    # The reading of the box on each label line, by the line's index in `boxes`; only for an export
+    # asked for them (`include_identity_text`), else empty.
+    readings: dict[int, BoxReading] = field(default_factory=dict)
+
+    def add_region_box(
+        self, box: tuple[float, float, float, float], source: dict[str, Any], *, with_reading: bool
+    ) -> None:
+        """A label line for the accepted region box ``source`` (a manifest box), and with
+        ``with_reading`` its reading."""
+        if with_reading:
+            reading = source.get('reading') or {}
+            self.readings[len(self.boxes)] = BoxReading(
+                box_id=str(source['box_id']),
+                text=reading.get('text'),
+                tier=reading.get('tier'),
+                reader=reading.get('reader'),
+                agreement=reading.get('agreement'),
+            )
+        self.boxes.append((0, *box))
 
     @property
     def is_positive(self) -> bool:
@@ -144,9 +164,10 @@ def _frame_row_for(per_frame: dict[str, _FrameRow], item: dict[str, Any]) -> _Fr
     return row
 
 
-def _accepted_boxes(item: dict[str, Any]) -> list[list[float]]:
-    """The boxes of the item a person or the verifier accepted, as ``[x1, y1, x2, y2]``."""
-    return [b['bbox'] for b in item.get('boxes') or () if b['state'] == 'accepted']
+def _accepted_boxes(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The manifest boxes of the item a person or the verifier accepted (``bbox`` is
+    ``[x1, y1, x2, y2]``)."""
+    return [b for b in item.get('boxes') or () if b['state'] == 'accepted']
 
 
 def _cluster_key(item: dict[str, Any], state: str) -> str:
@@ -175,6 +196,9 @@ class RowCollector:
     ) -> None:
         self.source = source
         self.profile = profile
+        self.include_identity_text = False
+        """Whether the last :meth:`collect` kept the reading of each exported region box (the
+        manifest asks the database for it)."""
         # The dataset's class names: an imported negative frame is a
         # background for this export when its ``negative_for`` names one.
         self.class_names = frozenset(class_names)
@@ -183,12 +207,19 @@ class RowCollector:
         records them)."""
 
     async def collect(
-        self, *, image_mode: ImageMode, empty_bg_ratio: float, seed: int
+        self,
+        *,
+        image_mode: ImageMode,
+        empty_bg_ratio: float,
+        seed: int,
+        include_identity_text: bool = False,
     ) -> list[_FrameRow]:
         """The export's rows. The manifest is written in one transaction and read whole from the
         file, so no transaction is open from here on; ``seed`` picks the empty-frame sample. The
         training-set choice (the profile's ``excluded_detectors``, else the saved one) is resolved
-        once here and applies to both box sources."""
+        once here and applies to both box sources. ``include_identity_text`` (region boxes only)
+        keeps each exported box's reading in its row."""
+        self.include_identity_text = include_identity_text
         choice = await self.source.resolve_choice(self.profile.excluded_detectors)
         self.excluded_detectors = choice.ids
         negatives = image_mode != 'item_crop'  # a frame-sized background has no place in a crop set
@@ -204,6 +235,7 @@ class RowCollector:
                     empty_bg_ratio=empty_bg_ratio,
                     sample_seed=seed,
                     negatives=negatives,
+                    with_identity_text=self.include_identity_text,
                 )
             else:
                 await self.source.write_manifest(
@@ -323,10 +355,10 @@ class RowCollector:
                 # An item can carry more than one accepted box: every
                 # accepted box on this item becomes its own label line on the frame.
                 any_box = False
-                for bbox in _accepted_boxes(item):
-                    box = xyxy_to_yolo(bbox)
+                for accepted in _accepted_boxes(item):
+                    box = xyxy_to_yolo(accepted['bbox'])
                     if box is not None:
-                        row.boxes.append((0, *box))
+                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
                         any_box = True
                 if any_box:
                     cluster_keys[frame_key].append(f'pos:{_cluster_key(item, "accepted")}')
@@ -376,10 +408,10 @@ class RowCollector:
                 # Every accepted box on this item that lands
                 # inside its own parent crop becomes a label line; if none
                 # do, this item is dropped entirely.
-                for bbox in _accepted_boxes(item):
-                    box = reproject_into_crop(bbox, parent)
+                for accepted in _accepted_boxes(item):
+                    box = reproject_into_crop(accepted['bbox'], parent)
                     if box is not None:
-                        row.boxes.append((0, *box))
+                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
                 if not row.boxes:
                     continue  # no accepted box landed inside its own parent crop
                 row.stratum = f'pos:{_cluster_key(item, "accepted")}'

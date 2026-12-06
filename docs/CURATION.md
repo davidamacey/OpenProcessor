@@ -2324,6 +2324,18 @@ labeled object belongs to a switched-off detector instead of asking for more lab
 choice that cannot be read refuses the export, the status and the counts; it never falls back to
 "every detector".
 
+An export carries no text on objects unless it is asked to. `POST /export/single_class` with
+`box_source` `region` takes `include_identity_text` (default `false`): the export then also writes
+`identity_text.jsonl` next to the labels, one JSON line per exported box with `box_id`, `label` (the
+label file in the export) and `line` (its 0-based line), `class` (the dataset class by name, never an
+index), `text`, `tier`, `reader` and `agreement` (`agree`, `disagree`, `single`, `single_line_reader`,
+or `null` for a typed or voted text). Label files, `data.yaml` and `dataset_sha` are the same with or
+without it; `manifest.json` records that the option was used (`include_identity_text`) and never the
+text. With the option off no reading is in any exported file. The option is refused while the
+project's effective mode of text on objects is `off` (`400 identity_text_off`), and with `box_source`
+`item` (`422`, an item's own box has no reading). The `/export/yolo` export has no such option and
+never carries a reading.
+
 ## Models you must supply
 
 Nothing here ships a pretrained region detector, VLM or trainer weights.

@@ -22,6 +22,7 @@ from src.services.curation.export_images import (
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
     CLASS_REGISTRY_FILENAME,
+    IDENTITY_TEXT_FILENAME,
     LABEL_STATS_FILENAME,
     SingleClassExportProfile,
     SplitCounts,
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 
     from src.services.classes.registry import RegistryDoc
     from src.services.curation.export_images import _ExportImage
+    from src.services.curation.export_single_class_rows import _FrameRow
 
 
 logger = get_logger(__name__)
@@ -224,6 +226,47 @@ def write_image_labels(
                     image_path=image.image_path,
                 )
     return written
+
+
+def render_identity_text_lines(
+    rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
+) -> str:
+    """The text of ``identity_text.jsonl``: one JSON line per exported box that has a reading
+    record, in label-file then line order. A line names the box (``box_id``), the label line it
+    belongs to (``label`` is the file's path in the export, ``line`` its 0-based line), the dataset
+    class by NAME (never its index), and the reading: ``text``, ``tier``, ``reader`` and
+    ``agreement`` (``null`` for a box with no reading)."""
+    entries = []
+    for row in rows:
+        label = f'labels/{splits[row.item_id]}/{row.item_id}.txt'
+        for line, reading in sorted(row.readings.items()):
+            entries.append(
+                (
+                    label,
+                    line,
+                    {
+                        'box_id': reading.box_id,
+                        'label': label,
+                        'line': line,
+                        'class': names[row.boxes[line][0]],
+                        'text': reading.text,
+                        'tier': reading.tier,
+                        'reader': reading.reader,
+                        'agreement': reading.agreement,
+                    },
+                )
+            )
+    entries.sort(key=lambda e: (e[0], e[1]))
+    return ''.join(json.dumps(e[2], separators=(',', ':')) + '\n' for e in entries)
+
+
+def write_identity_text(
+    export_dir: Path, rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
+) -> None:
+    """``identity_text.jsonl`` next to the labels (see :func:`render_identity_text_lines`)."""
+    atomic_write_text(
+        export_dir / IDENTITY_TEXT_FILENAME, render_identity_text_lines(rows, splits, names)
+    )
 
 
 def write_data_yaml(export_dir: Path, names: list[str]) -> Path:

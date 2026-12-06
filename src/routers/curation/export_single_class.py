@@ -27,7 +27,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.domain.training_choice import TrainingChoiceInvalidError
 from src.routers._errors import server_error
-from src.routers.curation._api_error import api_error
+from src.routers.curation._api_error import api_error, identity_text_off_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._export_models import (
     ExportSingleClassRequest,
@@ -43,6 +43,7 @@ from src.services.curation.export_single_class import (
     resolve_current_single_class_dir,
 )
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.identity_text_mode import IdentityTextOffError
 from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
 
@@ -103,7 +104,10 @@ async def export_single_class(
             image_mode=payload.image_mode,
             img_max_side=payload.img_max_side,
             copy_images=payload.copy_images,
+            include_identity_text=payload.include_identity_text,
         )
+    except IdentityTextOffError as exc:
+        raise identity_text_off_error(exc) from exc
     except NothingToExportError as exc:
         # Nothing matched: refused before any directory or symlink is written.
         logger.warning('single_class_export_refused_empty', reason=str(exc))

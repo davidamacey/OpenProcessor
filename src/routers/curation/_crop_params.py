@@ -14,6 +14,7 @@ from fastapi import Depends, HTTPException, Query
 from src.config.project_context import current_project_id
 from src.db.queries.item_filter import refuse_pending
 from src.domain.region_text import TextMatch
+from src.routers.curation._api_error import identity_text_off_error
 from src.routers.curation._review_params import UnsetIfEmpty
 from src.services.curation.crop_listing import merge_crop_filter
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
@@ -226,9 +227,7 @@ async def resolved_crop_filter(
         try:
             await require_search_allowed(session, current_project_id())
         except IdentityTextOffError as exc:
-            raise HTTPException(
-                status_code=400, detail={'error': exc.code, 'message': str(exc)}
-            ) from exc
+            raise identity_text_off_error(exc) from exc
     if p.same_text_as is not None:
         try:
             key = await same_text_key(session, current_project_id(), p.same_text_as)

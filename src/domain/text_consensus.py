@@ -99,6 +99,21 @@ AGREEMENT_DISAGREE = 'disagree'
 AGREEMENT_SINGLE = 'single'  # PP-OCR read alone
 AGREEMENT_SINGLE_LINE_READER = 'single_line_reader'  # the line reader read alone
 
+_AGREEMENT_OF_CHOICE = {
+    TEXT_CHOICE_AGREE: AGREEMENT_AGREE,
+    TEXT_CHOICE_READERS_DISAGREE: AGREEMENT_DISAGREE,
+    TEXT_CHOICE_OCR_ONLY: AGREEMENT_SINGLE,
+    TEXT_CHOICE_LINE_READER_ONLY: AGREEMENT_SINGLE_LINE_READER,
+}
+
+
+def agreement_of_choice(choice: str | None) -> str | None:
+    """How the two readers stood on a stored box, from its ``text_choice`` (the agreement itself is
+    not stored): the inverse of :func:`_pair_verdict`. ``None`` for a choice that is no verdict of
+    two readers (a typed or voted text, no text)."""
+    return _AGREEMENT_OF_CHOICE.get(choice) if choice else None
+
+
 # The reader name stored for a VLM reading (an OCR reading stores its Triton model name).
 VLM_READER = 'vlm'
 VOTE_READER = 'vote'

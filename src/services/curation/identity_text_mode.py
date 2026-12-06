@@ -37,8 +37,10 @@ class IdentityTextOffError(ValueError):
 
     code = 'identity_text_off'
 
-    def __init__(self) -> None:
-        super().__init__('Text on objects is not stored in this project, so it cannot be searched.')
+    def __init__(self, action: str = 'searched') -> None:
+        super().__init__(
+            f'Text on objects is not stored in this project, so it cannot be {action}.'
+        )
 
 
 async def project_mode(session: AsyncSession, project_id: uuid.UUID) -> IdentityTextMode:
@@ -97,12 +99,16 @@ def admitted_readings[Reading](
     return list(readings) if text_admitted(mode, marked=marked) else []
 
 
-def require_text_admitted(mode: IdentityTextMode, *, marked: bool) -> None:
-    """Raises:
-    IdentityTextOffError: the mode is ``off`` for identity text.
+def require_text_admitted(
+    mode: IdentityTextMode, *, marked: bool, action: str = 'searched'
+) -> None:
+    """``action`` is the verb the refusal's sentence ends with (``searched``, ``exported``).
+
+    Raises:
+        IdentityTextOffError: the mode is ``off`` for identity text.
     """
     if not text_admitted(mode, marked=marked):
-        raise IdentityTextOffError
+        raise IdentityTextOffError(action)
 
 
 async def require_search_allowed(session: AsyncSession, project_id: uuid.UUID) -> None:

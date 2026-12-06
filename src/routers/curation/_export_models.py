@@ -105,6 +105,11 @@ class ExportSingleClassRequest(BaseModel):
     # As on ExportYoloRequest: replaces the saved training-set choice for this export (region
     # exports follow it too).
     excluded_detectors: list[str] | None = None
+    # Write identity_text.jsonl next to the labels: one line per exported region box with its class
+    # name and its reading (text, tier, reader, agreement). Off by default; with it off no reading
+    # is in any exported file. Needs box_source='region' (422) and a project whose mode of text on
+    # objects is not off (400 `identity_text_off`). manifest.json records that it was used.
+    include_identity_text: bool = False
 
 
 class SingleClassSplitCounts(BaseModel):
