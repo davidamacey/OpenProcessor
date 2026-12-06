@@ -274,6 +274,26 @@ def test_a_red_exclusion_view_comparison_names_the_photos_that_differ(
     assert row['photos_extra'] == ['img_planted_extra']
 
 
+def test_a_red_others_changed_names_the_photos_and_the_columns_that_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sync_rows.read_until_back
+    planted: dict[str, Any] = {}
+
+    def alter_one_other(*args: Any, **kw: Any) -> Any:
+        held = dict(real(*args, **kw))
+        victim = next(i for i in sorted(held) if i not in args[3])
+        planted['id'] = victim
+        held[victim] = {**held[victim], 'title': 'changed by something else'}
+        return held
+
+    monkeypatch.setattr(sync_rows, 'read_until_back', alter_one_other)
+    verdicts = sync_rows.row_exclusion(make_kit(library(), tmp_path), relaxed('exclusion'))
+    row = next(v for v in verdicts if v['bar'] == 'exclusion_others_changed')
+    assert row['verdict'] == 'fail'
+    assert row['changed'] == {planted['id']: ['title']}
+
+
 def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
