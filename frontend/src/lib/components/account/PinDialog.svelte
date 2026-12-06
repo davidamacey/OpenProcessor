@@ -5,6 +5,7 @@
    */
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
 
   interface Props {
     changing: boolean;
@@ -34,17 +35,18 @@
     </h2>
     <div>
       <label class="mb-1 block text-control text-fg-1" for="pin-{id}">New PIN</label>
-      <input
+      <PasswordInput
         id="pin-{id}"
-        class="input w-full tracking-widest"
-        type="password"
+        class="tracking-widest"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="6"
+        maxlength={6}
         autocomplete="off"
+        showLabel="Show PIN"
         aria-describedby="pin-help-{id}"
         bind:value={pin}
         data-testid="pin-input"
+        toggleTestid="pin-input-toggle"
       />
       <p id="pin-help-{id}" class="mt-1 text-meta text-fg-2">Six digits.</p>
     </div>
@@ -52,16 +54,17 @@
       <label class="mb-1 block text-control text-fg-1" for="pin-again-{id}">
         Type it again
       </label>
-      <input
+      <PasswordInput
         id="pin-again-{id}"
-        class="input w-full tracking-widest"
-        type="password"
+        class="tracking-widest"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="6"
+        maxlength={6}
         autocomplete="off"
+        showLabel="Show re-entered PIN"
         bind:value={again}
         data-testid="pin-again"
+        toggleTestid="pin-again-toggle"
       />
     </div>
     <div class="flex justify-end gap-2">

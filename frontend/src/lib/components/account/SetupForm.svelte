@@ -6,6 +6,7 @@
    */
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import {
     setupPasskeyOptions,
     setupPasskeyVerify,
@@ -116,10 +117,8 @@
         <label class="mb-1 block text-control text-fg-1" for="setup-password">
           Password
         </label>
-        <input
+        <PasswordInput
           id="setup-password"
-          class="input w-full"
-          type="password"
           name="new-password"
           autocomplete="new-password"
           required
@@ -127,6 +126,7 @@
           aria-describedby="setup-password-hint"
           bind:value={password}
           data-testid="setup-password"
+          toggleTestid="setup-password-toggle"
         />
         <p id="setup-password-hint" class="mt-1 text-meta text-fg-2">
           {info.password_hint}

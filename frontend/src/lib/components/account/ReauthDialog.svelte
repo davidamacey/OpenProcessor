@@ -7,6 +7,7 @@
    */
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import {
     getSession,
@@ -100,14 +101,13 @@
               <label class="block text-control text-fg-1" for="reauth-password">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="reauth-password"
-                class="input w-full"
-                type="password"
                 autocomplete="current-password"
                 required
                 bind:value={password}
                 data-testid="reauth-password"
+                toggleTestid="reauth-password-toggle"
               />
               <Button
                 type="submit"

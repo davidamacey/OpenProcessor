@@ -10,6 +10,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -163,18 +164,19 @@
       {/if}
       <div>
         <label class="mb-1 block text-control text-fg-1" for="locked-pin-{id}">PIN</label>
-        <input
+        <PasswordInput
           id="locked-pin-{id}"
-          class="input w-full tracking-widest"
-          type="password"
+          class="tracking-widest"
           inputmode="numeric"
           pattern="[0-9]*"
-          maxlength="6"
+          maxlength={6}
           autocomplete="off"
+          showLabel="Show PIN"
           required
           aria-describedby="locked-pin-help-{id}"
           bind:value={pin}
           data-testid="locked-pin"
+          toggleTestid="locked-pin-toggle"
         />
         <p id="locked-pin-help-{id}" class="mt-1 text-meta text-fg-2">
           The PIN you set in your account.

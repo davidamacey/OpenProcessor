@@ -158,7 +158,7 @@ def test_sign_in_with_a_password_goes_back_to_where_the_person_was(
     stub.on('GET', r'/account/usage$', usage_view())
     _sign_in_page(stub, page, app_url)
     email = page.get_by_label('Email')
-    password = page.get_by_label('Password')
+    password = page.get_by_label('Password', exact=True)
     assert email.get_attribute('autocomplete') == 'username'
     assert password.get_attribute('autocomplete') == 'current-password'
     email.fill('sam@example.test')
@@ -173,6 +173,46 @@ def test_sign_in_with_a_password_goes_back_to_where_the_person_was(
     }
     page.get_by_role('heading', name='Account').wait_for(timeout=ACTION_TIMEOUT_MS)
     assert page.url.endswith('/account')
+
+
+@pytest.mark.parametrize('viewport', VIEWPORTS)
+def test_the_password_can_be_shown_while_typed_and_is_hidden_on_submit(
+    stub, page, app_url, viewport, shot
+):
+    """A long password typed on a phone (the phone app signs in through this page) must be
+    checkable: the toggle shows it, by keyboard too, and submitting hides it again."""
+    page.set_viewport_size(viewport)
+    state = SignedIn(stub)
+    stub.on('POST', r'/auth/login$', state.sign_in)
+    stub.on('GET', r'/account$', _account())
+    stub.on('GET', r'/account/usage$', usage_view())
+    _sign_in_page(stub, page, app_url)
+    password = page.get_by_label('Password', exact=True)
+    toggle = page.get_by_role('button', name='Show password')
+    expect(password).to_have_attribute('type', 'password')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    page.get_by_label('Email').fill('sam@example.test')
+    password.fill('a very long pass phrase typed on a phone')
+    toggle.focus()
+    page.keyboard.press('Space')
+    expect(password).to_have_attribute('type', 'text')
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(password).to_have_attribute('autocomplete', 'current-password')
+    expect(password).to_have_value('a very long pass phrase typed on a phone')
+    _no_sideways_scroll(page)
+    shot('login_password_shown')
+    # Read the type during the submit itself: the browser files the field at that moment.
+    page.evaluate(
+        """() => {
+          const el = document.getElementById('signin-password');
+          el.form.addEventListener('submit', () => { window.__typeOnSubmit = el.type; });
+        }"""
+    )
+    with expect_handled(page, lambda r: r.method == 'POST' and r.url.endswith('/auth/login')) as h:
+        password.press('Enter')
+    assert page.evaluate('window.__typeOnSubmit') == 'password'
+    assert json.loads(h.value.post_data)['password'] == 'a very long pass phrase typed on a phone'
+    page.get_by_role('heading', name='Account').wait_for(timeout=ACTION_TIMEOUT_MS)
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)
@@ -194,7 +234,7 @@ def test_a_refused_sign_in_shows_the_served_sentence(stub, page, app_url, viewpo
     )
     _sign_in_page(stub, page, app_url)
     page.get_by_label('Email').fill('sam@example.test')
-    page.get_by_label('Password').fill('x')
+    page.get_by_label('Password', exact=True).fill('x')
     page.get_by_role('button', name='Sign in', exact=True).click()
     expect(page.get_by_test_id('signin-error')).to_have_text(
         'Too many attempts. Try again in 60 seconds.', timeout=ACTION_TIMEOUT_MS
@@ -239,7 +279,7 @@ def test_a_server_not_set_up_shows_the_command_sentence_and_no_form(
     )
     _sign_in_page(stub, page, app_url, status)
     expect(page.get_by_test_id('setup-required')).to_contain_text('owner-link')
-    expect(page.get_by_label('Password')).to_have_count(0)
+    expect(page.get_by_label('Password', exact=True)).to_have_count(0)
     shot('login_setup_required')
 
 
@@ -272,7 +312,7 @@ def test_set_up_from_a_link_with_a_password(stub, page, app_url, viewport, shot)
     page.wait_for_url('**/setup', timeout=ACTION_TIMEOUT_MS)
     assert 'tok-abc' not in page.url
     assert page.locator('meta[name="referrer"]').get_attribute('content') == 'no-referrer'
-    password = page.get_by_label('Password')
+    password = page.get_by_label('Password', exact=True)
     assert password.get_attribute('autocomplete') == 'new-password'
     expect(page.get_by_text(_setup_info()['password_hint'])).to_be_visible()
     # Paste must work: a password manager and a pasted pass phrase both arrive this way.
@@ -392,7 +432,7 @@ def test_revoke_another_session_after_a_fresh_proof(stub, page, app_url, viewpor
     page.get_by_role('dialog').get_by_role('button', name='Sign out', exact=True).click()
     # The server asks for a fresh proof: the step-up dialog, then the same act runs again.
     dialog = page.get_by_role('dialog', name='Confirm it is you')
-    dialog.get_by_label('Password').fill('my password')
+    dialog.get_by_label('Password', exact=True).fill('my password')
     shot('step_up_dialog')
     dialog.get_by_role('button', name='Confirm').click()
     expect(page.get_by_test_id('session-phone')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
@@ -639,8 +679,8 @@ def test_the_profile_and_sign_in_tabs(stub, page, app_url, viewport, shot):
     expect(page.get_by_test_id('passkey-p1')).to_contain_text('Synced across your devices')
     _no_sideways_scroll(page)
     shot('account_sign_in')
-    page.get_by_label('Current password').fill('the old pass phrase')
-    page.get_by_label('New password').fill('a brand new long pass phrase')
+    page.get_by_label('Current password', exact=True).fill('the old pass phrase')
+    page.get_by_label('New password', exact=True).fill('a brand new long pass phrase')
     page.get_by_role('button', name='Change password').click()
     expect(page.get_by_text('Password changed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 

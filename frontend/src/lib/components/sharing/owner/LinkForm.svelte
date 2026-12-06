@@ -6,6 +6,7 @@
    * taken, a link that cannot be reached from outside) is shown as the server worded it.
    */
   import Button from '$components/ui/Button.svelte';
+  import PasswordInput from '$components/ui/PasswordInput.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { ShareChoices, ShareLinkCreated } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
@@ -37,7 +38,6 @@
   );
   let title = $state('');
   let password = $state('');
-  let showPassword = $state(false);
   let slug = $state('');
   let allowDownload = $state(true);
   let includePlateText = $state(false);
@@ -120,23 +120,13 @@
 
   <div class="block text-body">
     <label for="link-password" class="mb-1 block text-meta text-fg-2">Password</label>
-    <div class="flex gap-2">
-      <input
-        id="link-password"
-        class="input min-w-0 flex-1"
-        type={showPassword ? 'text' : 'password'}
-        bind:value={password}
-        autocomplete="new-password"
-        data-testid="link-password"
-      />
-      <Button
-        icon={showPassword ? 'eye-off' : 'eye'}
-        aria-label={showPassword ? 'Hide the password' : 'Show the password'}
-        aria-pressed={showPassword}
-        data-testid="link-password-toggle"
-        onclick={() => (showPassword = !showPassword)}
-      />
-    </div>
+    <PasswordInput
+      id="link-password"
+      bind:value={password}
+      autocomplete="new-password"
+      data-testid="link-password"
+      toggleTestid="link-password-toggle"
+    />
     <span class="mt-1 block text-caption text-fg-3">
       Optional. Visitors are asked for it before they see anything.
     </span>
