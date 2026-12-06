@@ -76,10 +76,14 @@ INDEX_LISTS_SQL = (
 _ITEM_FROM = 'item_state s'
 _BOX_FROM = 'box_state bs JOIN item_state s ON s.item_key = bs.item_key'
 _FRAME_FROM = 'photo_state s'
-# a face is searched where its photo is not in the trash; ``ps`` is a photo_state alias a filter may use
+# a face is searched where its photo is not in the trash; ``ps`` is a photo_state alias a filter may use. The
+# face and the photo are the subject's project's (row security admits no other), said in the join so the
+# planner carries ``:search_project`` to them (an implied equality): a hash join then reads the project's
+# ``faces`` by ``ix_faces_project_key`` instead of every library's faces in sequence
 _FACE_FROM = (
-    'face_state s JOIN faces fc ON fc.face_key = s.face_key '
-    'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.trashed_at IS NULL'
+    'face_state s JOIN faces fc ON fc.face_key = s.face_key AND fc.project_id = s.project_id '
+    'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.project_id = s.project_id '
+    'AND ps.trashed_at IS NULL'
 )
 # a video frame is searched where its video is not in the trash; ``ps`` is the video's ``photo_state`` row
 _VIDEO_FRAME_FROM = (
