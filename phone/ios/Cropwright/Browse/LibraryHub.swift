@@ -66,6 +66,8 @@ final class LibraryHub {
   let browse: Browse
   let reader: LibraryReading
   let loader: ImageLoader
+  /// The person's own copy of a photo, for the viewer's HDR source order.
+  let ownCopy: any OwnCopyReading
   private(set) var version: UInt64
   private(set) var syncState: SyncState = .idle
   private(set) var attempted = false
@@ -75,7 +77,7 @@ final class LibraryHub {
   @ObservationIgnored private var relay: ChangeRelay?
 
   init(
-    core: Core, reader: LibraryReading? = nil, pictures: PictureSource? = nil,
+    core: Core, reader: LibraryReading? = nil, pictures: PictureSource? = nil, ownCopy: (any OwnCopyReading)? = nil,
     pause: @escaping () async -> Void = {}
   ) {
     let browse = core.browse()
@@ -83,6 +85,10 @@ final class LibraryHub {
     self.browse = browse
     self.reader = source
     loader = ImageLoader(reader: source, pictures: pictures ?? core.cache())
+    self.ownCopy =
+      ownCopy
+      ?? OwnCopy.current(
+        backup: core.backup(), references: ReferenceIndex(scanner: LibraryScanner(reader: PhotoKitLibrary())))
     engine = core.syncEngine()
     version = browse.version()
     self.pause = pause

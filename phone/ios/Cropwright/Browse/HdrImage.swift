@@ -50,6 +50,8 @@ struct SystemLink: LinkReading {
 enum HdrOriginalPlan: Equatable {
   /// Not an HDR photo: the preview stays, the original on request, as before.
   case standard
+  /// An HDR photo the phone holds its own copy of: that copy shows in HDR, with no network and nothing to ask.
+  case own
   /// An HDR photo on a free network: the stored original loads by itself and shows in HDR.
   case load
   /// An HDR photo on a metered network: the person asks first.
@@ -57,9 +59,12 @@ enum HdrOriginalPlan: Equatable {
 }
 
 enum HdrPolicy {
-  /// The server's `hdr_kind` and the network decide; the phone decides nothing else about HDR.
-  static func plan(for kind: PhotoHdr?, link: LinkCost) -> HdrOriginalPlan {
+  /// The server's `hdr_kind`, the phone's own copy and the network decide; the phone decides nothing else about
+  /// HDR. The source order is the person's own copy, then the stored original (by itself on a free network, on
+  /// request on a metered one).
+  static func plan(for kind: PhotoHdr?, link: LinkCost, ownCopy: Bool) -> HdrOriginalPlan {
     guard let kind, kind.isHdr else { return .standard }
+    if ownCopy { return .own }
     return link == .unmetered ? .load : .askFirst
   }
 }
@@ -71,6 +76,12 @@ enum HdrDecoding {
   @concurrent
   static func decode(path: String, maxPixel: CGFloat = 4096) async -> UIImage? {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
+    return await decode(data: data, maxPixel: maxPixel)
+  }
+
+  /// The same from data in memory (the phone's own copy arrives as data, not as a file).
+  @concurrent
+  static func decode(data: Data, maxPixel: CGFloat = 4096) async -> UIImage? {
     var configuration = UIImageReader.Configuration()
     configuration.prefersHighDynamicRange = true
     // A thumbnail is made by ImageIO's scaler, which drops a gain map: only a file too large to hold whole is cut.
