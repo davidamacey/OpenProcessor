@@ -1804,8 +1804,10 @@ marks without sound, leaves the music as it is.
 - **The render.** Job `library_render` starts from the timeline and preset saved on the render row. It drops
   every shot whose photo a rule now hides, trashes or erases, records the photos that stay as the render's
   members and their count, builds the filter graph and encodes: NVENC when the worker's own self-test proved
-  it, libx264 otherwise (and once more on libx264 when NVENC cannot open a session). The encoder that ran is
-  in the job's progress counters and is served as `encoder` on the render. The file is written next to its
+  it, libx264 otherwise (and once more on libx264 when NVENC cannot open a session); a video clip is decoded on
+  NVDEC when the worker proved it and the card takes the stream. The encoder and decoder that ran (`hardware` or
+  `cpu`) and the reason of each CPU fallback (`encoder_fallback`, `decoder_fallback`) are in the job's progress
+  counters; the render serves the `encoder`. The file is written next to its
   final name and renamed, to `projects/<slug>/library/renders/<render id>.mp4`; a render that does not finish
   is marked `failed` and leaves no file. The job fails with a stable code: `no_photos`, `engine_busy`,
   `photo_unreadable`, `music_missing`, `filter_failed` (the filter graph of the render would not build or
