@@ -14,7 +14,7 @@ use crate::hints::UploadedPage;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
     DeviceInfo, DeviceStatus, FailurePage, FileHashes, HeldPage, ListSummary, LocalResource,
-    ResourceKind, UploadAnswer, UploadPlan, UploadRequest, UploadResult, VerifySummary,
+    ResourceKind, UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -110,6 +110,15 @@ impl Backup {
     /// The shell's own upload session started sending this resource.
     pub fn upload_started(&self, local_ref: String, kind: ResourceKind) -> Result<(), PhoneError> {
         Ok(self.inner.started(&key_of(local_ref, kind))?)
+    }
+
+    /// After a launch: uploads the core holds as in flight that the shell's session no longer has
+    /// (a force-quit makes the system cancel its tasks and tells nobody) go back to the queue, due
+    /// at once and not counted as failures. `live` are the resources the session still sends.
+    /// Returns how many.
+    pub fn reset_stale_uploads(&self, live: Vec<UploadKey>) -> Result<u64, PhoneError> {
+        let live: Vec<AssetKey> = live.into_iter().map(Into::into).collect();
+        Ok(self.inner.reset_stale_uploads(&live)?)
     }
 
     /// The creation request of the shell's own upload session for one resource in the queue: `POST`

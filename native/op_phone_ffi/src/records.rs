@@ -640,6 +640,24 @@ impl From<CoreVerify> for VerifySummary {
     }
 }
 
+/// One resource of the upload queue.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UploadKey {
+    /// The resource's reference.
+    pub local_ref: String,
+    /// Which resource.
+    pub kind: ResourceKind,
+}
+
+impl From<UploadKey> for op_phone_core::store::assets::AssetKey {
+    fn from(k: UploadKey) -> Self {
+        Self {
+            local_ref: k.local_ref,
+            kind: k.kind.into(),
+        }
+    }
+}
+
 /// An upload that may start now.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct UploadPlan {

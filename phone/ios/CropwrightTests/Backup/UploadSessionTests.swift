@@ -67,6 +67,27 @@ import Testing
     #expect(rig.uploader.keys.count == 2)
   }
 
+  @Test func aForceQuitLeavesNoUploadStuckInFlight() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.controller.run(.appOpen)
+    let key = try #require(rig.uploader.keys.first)
+    #expect(try rig.queued().isEmpty)
+
+    // The system cancelled the session's tasks and nobody told the core: the next launch holds none.
+    rig.uploader.forceQuit()
+    #expect(try rig.queued().isEmpty, "the core still calls it in flight")
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys == [key])
+    #expect(try rig.backup.failures(after: nil, limit: 10).items.isEmpty)
+  }
+
+  @Test func anUploadTheSessionStillHoldsIsNotResetByAPass() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.controller.run(.appOpen)
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys.count == 1)
+  }
+
   @Test func theSessionIsTheSameAfterARelaunch() {
     let configuration = UploadSession.configuration()
     #expect(configuration.identifier == UploadSession.identifier)

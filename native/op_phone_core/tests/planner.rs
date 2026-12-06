@@ -3,7 +3,8 @@
 use op_phone_core::content_key::FileHashes;
 use op_phone_core::planner::{
     apply_check, apply_verify, check_batch, item_ref, list_assets, needs_hashing, parse_item_ref,
-    plan_uploads, record_failure, record_hashes, record_started, record_uploaded, verify_batch,
+    plan_uploads, record_failure, record_hashes, record_started, record_uploaded,
+    reset_stale_in_flight, verify_batch,
 };
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{
@@ -499,4 +500,98 @@ fn listing_a_phone_deleted_resource_clears_the_mark() {
         [("L1".into(), None), ("L2".into(), Some(5))],
         "the photo that came back is unmarked, the one still gone stays marked"
     );
+}
+
+fn upload_state(store: &Store, key: &AssetKey) -> UploadState {
+    uploads::get(store.conn(), key)
+        .expect("test store")
+        .expect("the resource is queued")
+        .state
+}
+
+#[test]
+fn after_a_force_quit_the_uploads_the_session_lost_are_planned_again() {
+    let mut store = Store::open_in_memory().unwrap();
+    queued(
+        &mut store,
+        &[
+            asset("L1", ResourceKind::Photo, 1),
+            asset("L2", ResourceKind::Photo, 2),
+            asset("L3", ResourceKind::Photo, 3),
+        ],
+        &[],
+    );
+    let (one, two, three) = (
+        key("L1", ResourceKind::Photo),
+        key("L2", ResourceKind::Photo),
+        key("L3", ResourceKind::Photo),
+    );
+    for k in [&one, &two, &three] {
+        record_started(&mut store, k).unwrap();
+    }
+    // Nothing is due: all three look as if a session is sending them.
+    assert!(plan_uploads(&store, 0, 10).unwrap().is_empty());
+
+    // The system cancelled the session's tasks; only the second is still held.
+    let reset = reset_stale_in_flight(&mut store, std::slice::from_ref(&two)).unwrap();
+    assert_eq!(reset, 2);
+    assert_eq!(upload_state(&store, &two), UploadState::InFlight);
+    let due: Vec<AssetKey> = plan_uploads(&store, 0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.key)
+        .collect();
+    assert_eq!(due, vec![one.clone(), three.clone()]);
+    // Not a failure: no attempt is counted and nothing waits.
+    let row = uploads::get(store.conn(), &one).unwrap().unwrap();
+    assert_eq!((row.attempts, row.next_attempt_at), (0, 0));
+    // Asking again changes nothing.
+    assert_eq!(
+        reset_stale_in_flight(&mut store, std::slice::from_ref(&two)).unwrap(),
+        0
+    );
+}
+
+#[test]
+fn a_member_in_flight_is_kept_apart_from_its_original_by_kind() {
+    let mut store = Store::open_in_memory().unwrap();
+    queued(
+        &mut store,
+        &[
+            asset("L1", ResourceKind::Photo, 1),
+            asset("L1", ResourceKind::PairedVideo, 1),
+        ],
+        &[],
+    );
+    let photo = key("L1", ResourceKind::Photo);
+    let video = key("L1", ResourceKind::PairedVideo);
+    record_started(&mut store, &photo).unwrap();
+    record_started(&mut store, &video).unwrap();
+    assert_eq!(
+        reset_stale_in_flight(&mut store, std::slice::from_ref(&photo)).unwrap(),
+        1
+    );
+    assert_eq!(upload_state(&store, &photo), UploadState::InFlight);
+    assert_eq!(upload_state(&store, &video), UploadState::Queued);
+}
+
+#[test]
+fn the_reset_of_a_lost_session_reads_the_in_flight_rows_through_the_index() {
+    let store = Store::open_in_memory().unwrap();
+    let list = std::rc::Rc::new(vec![rusqlite::types::Value::from("photo:L1".to_owned())]);
+    let mut stmt = store
+        .conn()
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN {}",
+            uploads::RESET_STALE_IN_FLIGHT_SQL
+        ))
+        .unwrap();
+    let details: Vec<String> = stmt
+        .query_map([list], |row| row.get::<_, String>(3))
+        .unwrap()
+        .map(|d| d.unwrap())
+        .collect();
+    let plan = details.join("\n");
+    assert!(plan.contains("uploads_due"), "{plan}");
+    assert!(!plan.contains("SCAN uploads"), "{plan}");
 }

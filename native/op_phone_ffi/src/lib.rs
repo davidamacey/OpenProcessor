@@ -65,8 +65,8 @@ pub use records::{
     CoreConfig, DeletedAsset, DeletedPage, DeletionVerdict, DescribeSummary, DeviceInfo,
     DevicePlatform, DeviceStatus, FailurePage, FailureStage, FileHashes, HeldAsset, HeldPage,
     Library, ListSummary, LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue,
-    StubScenario, SyncSummary, UploadAnswer, UploadPlan, UploadRequest, UploadResult, UploadRole,
-    VerifySummary,
+    StubScenario, SyncSummary, UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult,
+    UploadRole, VerifySummary,
 };
 pub use shared::{
     ShareDetails, SharedAlbum, SharedAlbumPage, SharedAlbums, SharedPhoto, SharedPhotoPage,

@@ -15,7 +15,7 @@ use crate::content_key::{FileHashes, hash_file};
 use crate::planner::{
     apply_check, apply_verify, check_batch, list_assets, needs_hashing, plan_uploads,
     record_changed_under, record_failure, record_hashes, record_started, record_uploaded,
-    verify_batch,
+    reset_stale_in_flight, verify_batch,
 };
 use crate::store::assets::{
     self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
@@ -303,6 +303,17 @@ impl Backup {
     /// [`BackupError::Store`].
     pub fn started(&self, key: &AssetKey) -> Result<(), BackupError> {
         Ok(record_started(&mut self.store(), key)?)
+    }
+
+    /// Uploads the store holds as in flight that the shell's session no longer has (the app was
+    /// force-quit and the system cancelled them) go back to the queue, due at once, without a
+    /// failure. `live` are the resources the session still sends. Returns how many.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn reset_stale_uploads(&self, live: &[AssetKey]) -> Result<u64, BackupError> {
+        Ok(reset_stale_in_flight(&mut self.store(), live)?)
     }
 
     /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.

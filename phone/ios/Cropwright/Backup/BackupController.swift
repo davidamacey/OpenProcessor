@@ -292,6 +292,9 @@ final class BackupController {
     guard policy.mayUpload(on: path) else { return }
     let backup = parts.backup
     let inFlight = await parts.uploader.inFlight()
+    // A force-quit makes the system cancel the session's tasks without telling the core: what the core
+    // holds as in flight and the session no longer has goes back to the queue (and is planned below).
+    _ = try backup.resetStaleUploads(live: inFlight.map { UploadKey(localRef: $0.localRef, kind: $0.kind) })
     for plan in try backup.dueUploads(now: nowSeconds, limit: Self.uploadWindow) where !cancel.isCancelled() {
       let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
       guard !inFlight.contains(key) else { continue }
