@@ -25,7 +25,7 @@ final class HdrScreenshotTests: CropwrightUITestCase {
   func testTheHdrViewerInEveryState() throws {
     // Only `scripts/screens.sh` takes the pictures; the ordinary UI run leaves them to it.
     guard ProcessInfo.processInfo.environment["OP_SHOT_DIR"] != nil else { return }
-    let sample = try HdrUITests.sample("gainmap_hevc_16x16", "heic")
+    let sample = try HdrUITests.sample("apple_gainmap_v1", "jpg")
     let sizes: [(String, [String])] = [
       ("text-default", []),
       ("text-xxxl", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]),

@@ -80,7 +80,7 @@ targets:
         OTHER_LDFLAGS: "$(inherited) -lc++ -lresolv"
       configs:
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "gainmap_hevc_16x16.heic jpeg_image.jpg text_sample.png NOTICE.txt"
+          EXCLUDED_SOURCE_FILE_NAMES: "apple_gainmap_v1.jpg jpeg_image.jpg text_sample.png NOTICE.txt"
     dependencies:
       - target: OPPhoneCore
       - framework: Generated/OPPhoneCore.xcframework

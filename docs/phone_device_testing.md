@@ -189,10 +189,10 @@ Open items for a session with the owner's iPhone on a cable (an iPhone 14 Pro on
    after). Developer Mode stays on. The Mac's login keychain must have been unlocked once (see above).
 2. Device UI rows, from the repository root:
    `tools/mac_build.sh c-device phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests`.
-   Last result: the standard-range test passes; the three HDR badge tests fail (the original loads, the badge does not
-   show for the 16x16 `gainmap_hevc_16x16.heic`); the Live Text test was fixed after its last run and has not run since.
-   First find out whether the sample or the app is at fault (decode the real gain-map samples of the HDR set with
-   `UIImageReader` on the phone and read `isHighDynamicRange`), then fix the cause, never the assertion.
+   Last result (6 Dec, iPhone 14 Pro, iOS 27.2): the Live Text test passes. The HDR badge failures were the sample: a probe
+   with `UIImageReader` (`prefersHighDynamicRange`, the app's own setting) read the real gain-map files as HDR
+   (`apple_gainmap_v1.jpg`, `seine_sdr_gainmap_srgb.jpg`, both AVIFs) and the 16x16 `gainmap_hevc_16x16.heic` as standard
+   range, so the tests now use `apple_gainmap_v1.jpg`. If a badge test fails again, repeat that probe before touching the app.
 3. The Foundation Models availability probe and the PhotoKit upload-extension spike (RN17 step 2) live as a throwaway
    project in the working tree's `.claude/tmp/rn17/` (not tracked): `spike_run.sh testProbe` reads the availability and
    decodes the samples; then start the throwaway tusd (`-enable-experimental-protocol`) and its logging proxy on the
