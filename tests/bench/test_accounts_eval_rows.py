@@ -473,6 +473,7 @@ def limit_run(ok: bool = True) -> list[tuple[int, str | None, str | None]]:
 
 LIMITS_OK: dict[str, Any] = {
     'known': limit_run(), 'unknown': limit_run(), 'pin_locked_after': 5,
+    'pin_cumulative': {'wrong': [403] * 15, 'right_refused': [403, 'pin_wrong'], 'right_after_step_up': 200},
     'valkey_down': {'status': 503, 'error': wire.LIMITER_DOWN, 'cookie': False}, 'valkey_back': True,
 }  # fmt: skip
 

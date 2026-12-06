@@ -84,6 +84,15 @@ def judge_limits(o: Mapping[str, Any]) -> dict[str, Any]:
             failed.append(f'{who}: the sixth is not 429 with Retry-After')
     if o.get('pin_locked_after') != FAILED_BEFORE_LIMIT:
         failed.append('pin does not lock after 5 wrong tries')
+    cap = o.get('pin_cumulative') or {}
+    if (
+        cap.get('wrong') != [403] * 3 * FAILED_BEFORE_LIMIT
+        or cap.get('right_refused') != [403, 'pin_wrong']
+        or cap.get('right_after_step_up') != 200
+    ):
+        failed.append(
+            'pin: 15 wrong tries over three windows do not refuse the right PIN until a step-up'
+        )
     down = o.get('valkey_down') or {}
     if (down.get('status'), down.get('error')) != (503, wire.LIMITER_DOWN) or down.get('cookie'):
         failed.append('valkey stopped: not 503 rate_limiter_unavailable without a cookie')
@@ -177,6 +186,28 @@ def judge_oidc(o: Mapping[str, Any]) -> dict[str, Any]:
     return verdict(
         BARS['oidc'], dict(o) | {'failed': failed, 'owed': owed}, not failed, judged=bool(o)
     )
+
+
+OIDC_CLAIMS_REQUIRED = (
+    'quota_on_auto_create',
+    'quota_changes_with_the_claim',
+    'quota_kept_when_absent',
+    'quota_kept_when_negative',
+    'quota_kept_when_boolean',
+    'quota_kept_when_text',
+    'quota_audited_once_per_change',
+    'foreign_issuer_refused',
+    'foreign_audience_refused',
+    'several_audiences_without_azp_refused',
+    'another_azp_refused',
+    'expired_token_refused',
+)
+
+
+def judge_oidc_claims(o: Mapping[str, Any]) -> dict[str, Any]:
+    """Every case of the claims walk must hold; a case the row did not record is a miss, not a pass."""
+    failed = [c for c in OIDC_CLAIMS_REQUIRED if o.get(c) is not True]
+    return verdict(BARS['oidc_claims'], dict(o) | {'failed': failed}, not failed, judged=bool(o))
 
 
 def judge_passkeys(counts: Mapping[str, int]) -> dict[str, Any]:

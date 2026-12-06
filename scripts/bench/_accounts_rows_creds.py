@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from scripts.bench._accounts_ctx import Ctx
 
-LOCALHOST_URL = 'http://localhost:4603'  # the front on loopback: plain HTTP, a secure context
+LOCALHOST_URL = 'http://localhost:4603'  # default: the front on loopback, plain HTTP, a secure context (``--localhost-url``)
 SIGN_INS = 100
 CONCURRENT_SIGN_INS = 20
 TIMELINE_READS = 60
@@ -39,6 +39,9 @@ TOO_MANY_REQUESTS = 429
 RETRY_AFTER_BOUND_S = 120.0  # the longest the kit waits out a 429 before the next row
 LIMIT_TRIES = 6
 PIN_TRIES = 5
+PIN_WINDOWS = (
+    3  # 5 wrong tries per 15 minutes, 15 in all: the third window ends at the cumulative cap
+)
 POLL_SECONDS = 3.0
 
 
@@ -118,9 +121,15 @@ def revoke_latency(ctx: Ctx) -> float | None:
     return float(max(0.0, poll['t'] - t_revoked))
 
 
+def localhost_url(ctx: Ctx) -> str:
+    """The plain-http loopback address of the app (``--localhost-url``), else the installed front's."""
+    return str(ctx.options.extra.get('localhost_url') or LOCALHOST_URL)
+
+
 def row_sessions(ctx: Ctx) -> dict[str, Any]:
     a = ctx.session('a')
-    local = Client(LOCALHOST_URL, origin=LOCALHOST_URL)
+    local_url = localhost_url(ctx)
+    local = Client(local_url, origin=local_url)
     o: dict[str, Any] = {
         'cookie_https': _cookie_problems(ctx.new_client(), ctx),
         'cookie_localhost': _cookie_problems(local, ctx),
@@ -350,6 +359,41 @@ def _reset_pin_window(client: Client, ctx: Ctx, name: str, pin: str) -> None:
     client.send('PUT', wire.ACCOUNT_PIN, json={'pin': pin})
 
 
+def pin_cumulative(ctx: Ctx, client: Client, name: str, pin: str) -> dict[str, Any]:
+    """Fifteen wrong PINs over three windows, then the right one: refused until the person steps up again.
+
+    The product's clock is the limiter's moving window and the session's ``reauth_at``; both are read from stores
+    the kit can reach (Valkey and the database), so the 15-minute windows pass by deleting the window's key and the
+    step-up grows stale by moving ``reauth_at`` back an hour. No route of the product knows a test clock."""
+    person = ctx.people[name]
+    user_key = int(
+        ctx.stack.query('select user_key from users where email = {e}', e=person.email)[0][0]
+    )
+    window = f'*LIMITER/{user_key}/5/15/minute'
+    _reset_pin_window(client, ctx, name, pin)
+    ctx.stack.query(
+        "update user_sessions set reauth_at = now() - interval '1 hour' where user_key = {k} and revoked_at is null returning 1",
+        k=user_key,
+    )
+    wrong: list[int] = []
+    for i in range(PIN_WINDOWS):
+        if i:
+            ctx.stack.valkey_forget(window)
+        wrong.extend(
+            client.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': '000000'}).status
+            for _ in range(PIN_TRIES)
+        )
+    ctx.stack.valkey_forget(window)
+    capped = client.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
+    reauth(client, person)
+    reopened = client.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
+    return {
+        'wrong': wrong,
+        'right_refused': [capped.status, capped.error],
+        'right_after_step_up': reopened.status,
+    }
+
+
 def row_limits(ctx: Ctx) -> dict[str, Any]:
     """Failed sign-ins, the PIN, then Valkey stopped; the service is started and healthy again before this returns."""
     person = add_person(ctx, 'l1')
@@ -374,6 +418,7 @@ def row_limits(ctx: Ctx) -> dict[str, Any]:
         'pin_locked_after': pin_locked,
         'api_containers': len(ctx.stack.compose('ps', '-q', ctx.options.py_service).stdout.split()),
     }
+    o['pin_cumulative'] = pin_cumulative(ctx, client, 'l1', pin)
     ctx.stack.compose('stop', 'valkey')
     try:
         r = ctx.new_client().anonymous().send('POST', wire.LOGIN, json=creds(ctx, 'a'))
@@ -385,5 +430,4 @@ def row_limits(ctx: Ctx) -> dict[str, Any]:
     finally:
         ctx.stack.start_and_wait('valkey')
     o['valkey_back'] = True
-    o['pin_cumulative_cap'] = 'owed: three 15-minute locks, no test clock route'
     return judge.judge_limits(o)
