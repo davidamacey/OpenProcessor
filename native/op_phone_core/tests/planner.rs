@@ -553,6 +553,30 @@ fn after_a_force_quit_the_uploads_the_session_lost_are_planned_again() {
 }
 
 #[test]
+fn an_empty_live_list_queues_every_in_flight_upload_again_without_a_failure() {
+    let mut store = Store::open_in_memory().unwrap();
+    queued(
+        &mut store,
+        &[
+            asset("L1", ResourceKind::Photo, 1),
+            asset("L2", ResourceKind::Photo, 2),
+        ],
+        &[],
+    );
+    let (one, two) = (
+        key("L1", ResourceKind::Photo),
+        key("L2", ResourceKind::Photo),
+    );
+    record_started(&mut store, &one).unwrap();
+    record_started(&mut store, &two).unwrap();
+
+    assert_eq!(reset_stale_in_flight(&mut store, &[]).unwrap(), 2);
+    assert_eq!(plan_uploads(&store, 0, 10).unwrap().len(), 2);
+    let row = uploads::get(store.conn(), &one).unwrap().unwrap();
+    assert_eq!((row.attempts, row.next_attempt_at), (0, 0));
+}
+
+#[test]
 fn a_member_in_flight_is_kept_apart_from_its_original_by_kind() {
     let mut store = Store::open_in_memory().unwrap();
     queued(
