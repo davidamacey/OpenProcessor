@@ -256,7 +256,7 @@ def test_local_s3_is_not_a_tier(shimmed: Shimmed) -> None:
     bad = dry(shimmed, tiers='s3local')
     assert bad.returncode != 0
     text = SCRIPT.read_text()
-    tier_list = next(ln for ln in text.splitlines() if ln.startswith('TIER_LIST='))
+    tier_list = next(ln for ln in text.splitlines() if ln.lstrip().startswith('TIER_LIST='))
     assert 's3local' not in tier_list
 
 
