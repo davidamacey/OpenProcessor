@@ -541,8 +541,10 @@ repos:
         files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
 
   # The Android app (chapter 17): ktlint through the Gradle plugin, the version pinned in
-  # phone/android/gradle/libs.versions.toml. detekt waits for a release built for Kotlin 2.4 (RN17 note,
-  # part B section 10); until then the compiler's warnings-as-errors and Android Lint (scripts/test.sh) stand in.
+  # phone/android/gradle/libs.versions.toml. detekt waits for a stable release built for Kotlin 2.4 (RN17 note,
+  # part B section 10). Checked 6 December 2026 (github.com/detekt/detekt/releases): the latest stable is 1.23.8,
+  # built for Kotlin 2.0.21, and 2.0.0 is still alpha (alpha.7, built for Kotlin 2.4.10). Until 2.0.0 is stable the
+  # compiler's warnings-as-errors and Android Lint (scripts/test.sh) stand in.
   - repo: local
     hooks:
       - id: ktlint-android
