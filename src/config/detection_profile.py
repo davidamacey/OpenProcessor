@@ -30,8 +30,11 @@ from src.config.env import (
 
 #: The ``text_recognizer`` values: ``ocr`` is the text detector plus recogniser of the engine's
 #: ``ocr`` branch (today's reader); ``line_reader`` reads the whole region cut as one line with the
-#: model ``text_line_reader_model``.
-TEXT_RECOGNIZERS: tuple[str, ...] = ('ocr', 'line_reader')
+#: model ``text_line_reader_model``; ``pair`` reads the cut with both, PP-OCR and the line reader, and
+#: folds the two readings into one text with an agreement (``resolve_reader_pair``). Unlike
+#: ``line_reader``, a ``pair`` profile still works when the line reader is not installed: it reads
+#: with PP-OCR alone.
+TEXT_RECOGNIZERS: tuple[str, ...] = ('ocr', 'line_reader', 'pair')
 
 #: The ``text_vote_method`` values: ``off`` writes no vote; ``best_frame`` gives every frame of a group
 #: the reading with the highest weakest-character confidence; ``aligned_vote`` is the
@@ -101,8 +104,9 @@ class DetectionProfile:
     # OCR wiring.
     ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
-    # Which recogniser reads a region cut (``TEXT_RECOGNIZERS``). ``line_reader`` needs a model and
-    # a version below; both stay empty otherwise.
+    # Which recogniser reads a region cut (``TEXT_RECOGNIZERS``). ``line_reader`` and ``pair`` need a
+    # model and a version below; both stay empty otherwise. ``pair`` ignores ``text_confident_char_min``
+    # (the tier comes from the two readers' agreement).
     text_recognizer: str = 'ocr'
     text_line_reader_model: str = ''
     text_line_reader_version: str = ''

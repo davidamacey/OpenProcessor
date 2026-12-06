@@ -198,18 +198,21 @@ def _check_recogniser(profile: DetectionProfile) -> list[ValidationIssue]:
     named = [
         f for f in ('text_line_reader_model', 'text_line_reader_version') if getattr(profile, f)
     ]
-    if profile.text_recognizer == 'line_reader':
-        return [
+    if profile.text_recognizer in ('line_reader', 'pair'):
+        issues = [
             _issue(
                 'profile_field_range',
                 'error',
-                f'text_recognizer is line_reader, so {f} is required',
+                f'text_recognizer is {profile.text_recognizer}, so {f} is required',
                 field=f,
                 detail={'value': ''},
             )
             for f in ('text_line_reader_model', 'text_line_reader_version')
             if f not in named
         ]
+        if profile.text_recognizer == 'pair':
+            issues += _check_pair(profile)
+        return issues
     if named:
         return [
             _issue(
@@ -220,6 +223,33 @@ def _check_recogniser(profile: DetectionProfile) -> list[ValidationIssue]:
             )
         ]
     return []
+
+
+def _check_pair(profile: DetectionProfile) -> list[ValidationIssue]:
+    """A ``pair`` profile reads with the two readers only (a VLM reading has no place in the pair's
+    agreement, so ``text_reader`` is ``ocr``), and its tier comes from their agreement."""
+    issues = []
+    if profile.text_reader != 'ocr':
+        issues.append(
+            _issue(
+                'profile_field_range',
+                'error',
+                f'text_recognizer is pair, so text_reader must be ocr, not {profile.text_reader}',
+                field='text_reader',
+                detail={'allowed': ['ocr'], 'value': profile.text_reader},
+            )
+        )
+    if profile.text_confident_char_min:
+        issues.append(
+            _issue(
+                'text_fields_ignored',
+                'warning',
+                'text_recognizer is pair; text_confident_char_min has no effect '
+                '(the tier comes from the two readers agreeing)',
+                detail={'fields': ['text_confident_char_min']},
+            )
+        )
+    return issues
 
 
 def _check_vote(profile: DetectionProfile) -> list[ValidationIssue]:

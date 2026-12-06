@@ -362,6 +362,21 @@ A region profile can read each region cut with one dedicated model instead of th
 
 The profile picks it with `text_recognizer: line_reader`, `text_line_reader_model` and `text_line_reader_version` (all three are served by `GET /config/vocabulary` and checked on validation: the model must be in the Triton repository and READY on activation). A profile with `text_recognizer: ocr`, the default, reads as described above.
 
+### Two readers on one cut (`text_recognizer: pair`)
+
+With `text_recognizer: pair` the region worker reads each cut twice, with PP-OCR and with the line reader, and folds the two readings into one text (`resolve_reader_pair` in `src/domain/text_consensus.py`). The profile names the line reader as above; `text_reader` must be `ocr`.
+
+| The two readers | Stored and shown |
+|---|---|
+| Both read, the texts equal after the profile's normaliser | That text, tier `confident`, choice `readers_agree` |
+| Both read, the texts differ | The line reader's text, tier `partial`, `text_disagreement` true, choice `readers_disagree`; PP-OCR's text is kept beside it |
+| One read, the other read nothing valid | The one text, tier `partial`, choice `ocr_only` or `line_reader_only` |
+| Neither | No text |
+
+The tier comes from the agreement, never from a character probability, so `text_confident_char_min` has no effect (validation warns). The two readers see the same pixels and their errors are correlated, so the agreement is a measured tier, not a proof. A valid vote still ranks above both. The fold reads the line reader's `box_texts` row (`reader` `line_reader`) and PP-OCR's (`ocr`) and applies the same rule. `GET .../identity_text/words` serves the words of each agreement.
+
+Unlike `line_reader`, a `pair` profile activates when the line reader is not installed: validation answers the warning `reader_missing` (never an error), and a run that asks `line_reader_installed` first reads with PP-OCR alone. Every other missing model, PP-OCR's included, still refuses the profile.
+
 In the engine the plan carries `ocr.line_reader` (model, input height and width, the characters of the model's classes and the pad character). With it the `ocr` branch makes no detector call: the whole frame is stretched to the reader's input by the same resampler, the reader answers the best class and its probability for each of its character slots, and the answer is one row of the same six `ocr_*` tensors. Empty slots (the pad class) are dropped wherever they are; `ocr_scores` is the mean and `ocr_char_min` the lowest probability of the kept slots; the box is the whole picture and `ocr_det_scores` is 1.0, because no detector scored it. A picture whose slots are all empty has no row. The model is built by `export/export_identity_text_reader.py` (uint8 input, the arg-max over the classes in the graph) and its tracked `models/identity_text_reader/config.pbtxt` batches concurrent calls (`max_batch_size: 32`).
 
 ---
