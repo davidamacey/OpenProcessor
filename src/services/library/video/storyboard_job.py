@@ -14,12 +14,13 @@ key, so a reader sees a whole sheet or none.
 The grid (tile size, interval, count) is :func:`storyboard_files.layout`; the value recorded is that grid and the
 keys the job wrote, and the track a client reads is built from the value (``storyboard_files.recorded``), so a job
 that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard is
-left alone. The key frames are decoded in software. An HDR video's tiles are tone-mapped to SDR on the CPU
-(:func:`sheet_filter`): this job runs on the remux worker, which has no GPU, so the card's ``tonemap_cuda`` of the
-transcode is not available; ``tonemapx`` is jellyfin-ffmpeg's SIMD tone map, in the image the worker runs
-(``Dockerfile`` ``ffmpeg-fetch``; ``tests/docker/test_render_image_licence.py`` fails when a build lacks it). A build
-without ``tonemapx`` would use ``zscale`` + ``tonemap=mobius`` or ``hable`` (FFmpeg's software tone map example; it has no
-``bt2390`` curve).
+left alone. The key frames are decoded on NVDEC (this job runs on the remux worker, which holds the media card
+for it: compose `MEDIA_GPU_ID`, and its start-up self-test says whether NVDEC works) with the transcode's CUDA chain: rotation, ``tonemap_cuda`` for HDR and ``scale_cuda`` to the tile,
+and the frames are copied back once, at tile size, for the ``tile`` filter and ffmpeg's ``mjpeg`` encoder (ffmpeg has no
+JPEG encoder on the card). A stream the card cannot decode (ProRes, 4:2:2) or a worker with no proven NVDEC takes the
+software chain (:func:`sheet_filter`: ``tonemapx``, jellyfin-ffmpeg's SIMD tone map, in the image the worker runs;
+``Dockerfile`` ``ffmpeg-fetch``; ``tests/docker/test_render_image_licence.py`` fails when a build lacks it), and the
+job's result records ``decoder: cpu`` with the reason (:func:`gpu_media.record`).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
+from src.config.queue import TaskQueues
 from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads
 from src.db.repos.library_videos import set_storyboard
@@ -39,9 +41,8 @@ from src.domain.video_analysis import STORYBOARD_SHEET_COLUMNS, STORYBOARD_SHEET
 from src.domain.video_codec import facts_of_row
 from src.services.jobs.bound import bound_job_project
 from src.services.library.job_scratch import STORE_ERRORS
-from src.services.library.video import ffmpeg, job_common
+from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
 from src.services.library.video.storyboard_files import Layout, layout, recorded
-from src.services.library.video.transcode import TONEMAP_OPTIONS, hdr_params
 
 
 if TYPE_CHECKING:
@@ -65,35 +66,60 @@ JPEG_QUALITY: Final = '5'
 _PART: Final = '.part'
 
 
-def sheet_filter(grid: Layout, facts: VideoFacts) -> str:
-    """The ``-vf`` chain of one sheet: one frame per tile slot, a tile, ten by ten to a sheet.
-
-    An HDR source is tagged first, and tone-mapped after the scale (``tonemapx`` maps 160 px tiles, not the decoded
-    key frame), so a tile looks SDR; an SDR source's chain has no colour step."""
-    hdr = hdr_params(facts)
-    tone_map = f'tonemapx=format=yuv420p:{TONEMAP_OPTIONS},' if hdr else ''
+def _slots(grid: Layout) -> str:
+    """One frame per tile slot, the last key frame held to the video's end."""
     return (
-        f'{hdr + "," if hdr else ""}tpad=stop_mode=clone:stop_duration={TAIL_HOLD_S},'
-        f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass,scale={grid.tile_w}:{grid.tile_h},{tone_map}setsar=1,'
-        f'tile={STORYBOARD_SHEET_COLUMNS}x{STORYBOARD_SHEET_ROWS}'
+        f'tpad=stop_mode=clone:stop_duration={TAIL_HOLD_S},'
+        f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass'
     )
 
 
-def storyboard_argv(facts: VideoFacts, grid: Layout, src: Path, out_dir: Path) -> list[str]:
+_TILE: Final = f'setsar=1,tile={STORYBOARD_SHEET_COLUMNS}x{STORYBOARD_SHEET_ROWS}'
+
+
+def sheet_filter(grid: Layout, facts: VideoFacts, *, hardware: bool) -> str:
+    """The ``-vf`` chain of one sheet.
+
+    ``hardware``: NVDEC's frames stay on the card through the transcode's chain (colour tags, rotation, the HDR tone
+    map to SDR with ``tonemap_cuda``, ``scale_cuda`` to the tile) and are copied back once, at tile size, for the CPU's
+    ``tile`` filter (no ffmpeg filter tiles on the card).
+
+    Otherwise (the recorded software decode): an HDR source is tagged first, and tone-mapped after the scale
+    (``tonemapx`` maps 160 px tiles, not the decoded key frame), so a tile looks SDR; an SDR source's chain has no
+    colour step."""
+    if hardware:
+        on_card = transcode.video_filter(
+            facts, hardware_decode=True, size_of=lambda _f: (grid.tile_w, grid.tile_h)
+        )
+        return f'{on_card},hwdownload,format=yuv420p,{_slots(grid)},{_TILE}'
+    hdr = transcode.hdr_params(facts)
+    tone_map = f'tonemapx=format=yuv420p:{transcode.TONEMAP_OPTIONS},' if hdr else ''
+    return f'{hdr + "," if hdr else ""}{_slots(grid)},scale={grid.tile_w}:{grid.tile_h},{tone_map}{_TILE}'
+
+
+def storyboard_argv(
+    facts: VideoFacts, grid: Layout, src: Path, out_dir: Path, *, nvdec: bool
+) -> list[str]:
     """The ffmpeg argv that writes ``grid.sheets`` sheets to ``out_dir/<n>.jpg.part`` (``n`` from 0).
 
+    The key frames are decoded on NVDEC when this worker proved it and the card takes the stream
+    (:func:`gpu_media.plan_decode`); the JPEG is written by ffmpeg's ``mjpeg`` encoder on the CPU, because ffmpeg has
+    no JPEG encoder on the card (``mjpeg_nvenc`` does not exist), and a sheet is one small picture per ten by ten tiles.
     ``-frames:v`` bounds the output to the sheets the grid needs; ``-fps_mode passthrough`` keeps the muxer from
     duplicating sheets to a frame rate (the tile filter's documented example).
 
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
+    decode, source = transcode.source_options(facts, nvdec)
     return [
         '-y',
+        *(source if decode.hardware else []),
         '-skip_frame', 'nokey',
         *ffmpeg.input_args(facts.container, src),
         '-map', '0:v:0', '-an', '-sn', '-dn',
-        '-vf', sheet_filter(grid, facts),
+        *(['-noautoscale'] if decode.hardware else []),
+        '-vf', sheet_filter(grid, facts, hardware=decode.hardware),
         '-fps_mode', 'passthrough', '-frames:v', str(grid.sheets),
         '-c:v', 'mjpeg', '-q:v', JPEG_QUALITY,
         '-f', 'image2', '-start_number', '0',
@@ -120,6 +146,7 @@ async def _write_sheets(
     *,
     project_key: int,
     image_id: uuid.UUID,
+    nvdec: bool,
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
 ) -> list[str]:
     store = build_rooted_store(storage_root_paths())
@@ -130,7 +157,7 @@ async def _write_sheets(
         async with job_common.source_file(store, video['path'], video['source_state']) as src:
             result = await asyncio.to_thread(
                 lambda: run_ffmpeg(
-                    storyboard_argv(facts, grid, src, out_dir),
+                    storyboard_argv(facts, grid, src, out_dir, nvdec=nvdec),
                     timeout_s=SOFT_LIMIT_S - LIMIT_MARGIN_S,
                     cancelled=ctx.cancelled,
                 )
@@ -183,6 +210,7 @@ async def execute(
         grid = layout(facts)
         if grid is None:
             raise job_common.failure('unsupported_input')
+        nvdec = await transcode.nvdec_proven(ctx, TaskQueues.MEDIA_REMUX)
         try:
             keys = await _write_sheets(
                 ctx,
@@ -191,6 +219,7 @@ async def execute(
                 grid,
                 project_key=current_project_key(),
                 image_id=image_id,
+                nvdec=nvdec,
                 run_ffmpeg=run_ffmpeg,
             )
         except ffmpeg.InputRefusedError as refused:
@@ -205,7 +234,8 @@ async def execute(
             raise job_common.failure('store_unavailable') from None
         async with ctx.session() as session:
             await set_storyboard(session, project, video['video_key'], stored_value(grid, keys))
-        return {'sheets': len(keys), 'tiles': grid.tiles}
+        media = gpu_media.record('storyboard', decode=gpu_media.plan_decode(facts, nvdec))
+        return {'sheets': len(keys), 'tiles': grid.tiles, **media}
 
 
 async def run(ctx: JobContext) -> dict[str, Any]:

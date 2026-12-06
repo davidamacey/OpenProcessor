@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.domain.memory_timeline import Music, Timeline
+    from src.services.library.video.gpu_media import Decode
 
 
 @dataclass(frozen=True)
@@ -61,9 +62,11 @@ def shot_inputs(
     files: Sequence[Path],
     captions: Sequence[Path | None],
     aspects: Sequence[float],
+    decodes: Sequence[Decode | None],
 ) -> list[ShotInput]:
     """One :class:`ShotInput` per item, from its file, caption overlay and photo aspect. The file of a
-    clip shot is the video; the engine cuts nothing for it, so it has no crop and no motion."""
+    clip shot is the video; the engine cuts nothing for it, so it has no crop and no motion, and ``decodes``
+    says how it is decoded (``None`` for a shot that is no clip)."""
     return [
         ShotInput(
             image=str(file),
@@ -80,10 +83,15 @@ def shot_inputs(
             overlay=None if caption is None else str(caption),
             clip=None
             if shot.clip is None
-            else ClipInput(shot.clip.start_s, shot.clip.end_s, shot.clip.with_sound),
+            else ClipInput(
+                shot.clip.start_s,
+                shot.clip.end_s,
+                shot.clip.with_sound,
+                decode=() if decode is None else decode.options,
+            ),
         )
-        for shot, file, caption, aspect in zip(
-            timeline.items, files, captions, aspects, strict=True
+        for shot, file, caption, aspect, decode in zip(
+            timeline.items, files, captions, aspects, decodes, strict=True
         )
     ]
 

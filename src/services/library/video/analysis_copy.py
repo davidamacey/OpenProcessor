@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.domain import video_keys
 from src.domain.video_analysis import COPY_FAILED, COPY_FAILED_PARAM
 from src.domain.video_codec import TRANSCODE_BITRATE, VideoFacts
-from src.services.library.video import ffmpeg, job_common, mp4_copy, transcode
+from src.services.library.video import ffmpeg, gpu_media, job_common, mp4_copy, transcode
 from src.services.periodic.runner import start_job_or_busy
 
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 MODE: Final = 'analysis'
 #: The copy is for the machine: a lower quality than the one a person watches, with a key frame every two seconds
 #: of a 30 frame video so the engine's seek lands near any resume point.
-CQ: Final = '30'
+CQ: Final = 30
 GOP: Final = '60'
 
 
@@ -45,7 +45,8 @@ def analysis_argv(facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool) -> li
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
-    hardware, source = transcode.source_options(facts, nvdec)
+    decode, source = transcode.source_options(facts, nvdec)
+    hardware = decode.hardware
     return [
         '-y',
         *source,
@@ -53,8 +54,7 @@ def analysis_argv(facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool) -> li
         '-map', '0:v:0', '-map_chapters', '-1', '-an', '-sn', '-dn',
         *(['-noautoscale'] if hardware else []),
         '-vf', transcode.video_filter(facts, hardware_decode=hardware),
-        '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
-        '-rc', 'vbr', '-cq', CQ, '-maxrate', str(TRANSCODE_BITRATE), '-bufsize', str(2 * TRANSCODE_BITRATE),
+        *gpu_media.nvenc_args(cq=CQ, maxrate=TRANSCODE_BITRATE, bufsize=2 * TRANSCODE_BITRATE),
         '-g', GOP, '-movflags', '+faststart', '-f', 'mp4', str(dst),
     ]  # fmt: skip
 
@@ -77,7 +77,15 @@ async def _convert(
         timeout_s=transcode.SOFT_LIMIT_S - transcode.LIMIT_MARGIN_S,
         label='analysis_copy',
     )
-    return {'bytes': size, 'ready_s': playable.facts.duration_s or 0.0}
+    return {
+        'bytes': size,
+        'ready_s': playable.facts.duration_s or 0.0,
+        **gpu_media.record(
+            MODE,
+            encoder=gpu_media.NVENC_ONLY,
+            decode=gpu_media.plan_decode(playable.facts, nvdec),
+        ),
+    }
 
 
 async def _analyse_again(ctx: JobContext, *, copy_failed: bool) -> None:

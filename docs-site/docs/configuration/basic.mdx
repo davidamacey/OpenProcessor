@@ -87,7 +87,7 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 | `API_GPU_ID` | `0` | `api` (torch fallbacks, CUDA-side preprocessing) |
 | `EVALUATOR_GPU_ID` | `0` | `curation-evaluator` |
 | `SEGMENTER_GPU_ID` | `0` | `segmenter` |
-| `MEDIA_GPU_ID` | `0` | `media-transcode-worker` (video transcode) and `library-render` (slideshow renders); 0 or 2 on the development host |
+| `MEDIA_GPU_ID` | `0` | `media-transcode-worker` (video transcode), `media-remux-worker` (storyboard key frames on NVDEC) and `library-render` (slideshow renders); 0 or 2 on the development host |
 | `VLM_GPU_ID` | `0` | `vlm` |
 | `OP_TRAIN_GPU_ORDER` | `0` | `curation-trainer` (drives both its `device_ids` and its host-to-local id mapping) |
 

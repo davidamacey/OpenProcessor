@@ -1734,14 +1734,20 @@ services:
       - triton_net
 
   # The `media_remux` queue's consumer (a browser-incompatible container or audio is remuxed to MP4,
-  # the video stream copied): CPU only, from the openprocessor-media image (jellyfin-ffmpeg runs as a
-  # child process). A remux never waits behind a transcode: the two queues have their own workers
-  # (a Celery worker's -c is one pool for every queue it consumes,
-  # https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency).
+  # the video stream copied; the storyboard job decodes a video's key frames on NVDEC), from the
+  # openprocessor-media image (jellyfin-ffmpeg runs as a child process). Every video decode is NVDEC
+  # and every encode NVENC, so this worker holds the media card (MEDIA_GPU_ID) like the transcode
+  # worker; its start-up self-test says whether NVDEC works, and a storyboard that cannot use it
+  # decodes in software and records why (`src/services/library/video/gpu_media.py`). A remux never
+  # waits behind a transcode: the two queues have their own workers (a Celery worker's -c is one
+  # pool for every queue it consumes,
+  # https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency). The `video` driver
+  # capability and the reservation form are the transcode worker's
+  # (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html,
+  # https://docs.docker.com/compose/how-tos/gpu-support/).
   media-remux-worker:
     init: true
     <<: *media-worker
-    mem_reservation: 1g
     # The transcript job sends the sound to the person's OpenTranscribe with the token the sweep keeps in Valkey;
     # it gets the address and user name but never the password (a worker that parses untrusted files has none): the
     # library worker's sweep signs in.
@@ -1749,13 +1755,36 @@ services:
       <<: *media-env
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
       OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      # The storyboard's CUDA filters compile like the transcode's (see media-transcode-worker): the same
+      # named cache, shared, so whichever worker starts first warms it for the other.
+      CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
+      CUDA_CACHE_MAXSIZE: "1073741824"
     command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
+    # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_remux"]
       interval: 30s
       timeout: 15s
       start_period: 60s
       retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 1g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
 
   # The `media_transcode` queue's consumer: NVDEC, the CUDA tone map and NVENC on MEDIA_GPU_ID (0 or 2
   # on the development host, never 1). The `video` driver capability is what exposes NVENC/NVDEC to the
@@ -1781,7 +1810,7 @@ services:
     # The anchor's mounts again (a key here replaces the list, it does not extend it) plus the cache.
     # The media image creates the path owned by appuser, so the new volume inherits that ownership
     # (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container); only
-    # this service mounts it, so no volumes-init step is needed.
+    # the two media workers mount it, both from this image, so no volumes-init step is needed.
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -3446,7 +3475,7 @@ volumes:
   openprocessor-store:
   # The front's local copy of bucket objects (OP_STORAGE_CACHE_ROOT); empty with a local store.
   openprocessor-store-cache:
-  # The driver's compiled CUDA filter kernels of the transcode worker (see media-transcode-worker).
+  # The driver's compiled CUDA filter kernels of the two media workers (see media-transcode-worker).
   openprocessor-cuda-cache:
   # The video engine's TensorRT engines, one folder per engine key (card, TensorRT, batch, precision, models).
   openprocessor-video-engines:

@@ -37,6 +37,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.domain.framing import ASPECT_TOLERANCE, PRESET_ASPECT, fits_preset
+from src.services.library.video import gpu_media
 from src.services.library.video.ffmpeg import INPUT_FORMAT
 
 
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.domain.memory_timeline import Preset, Rect
+    from src.services.library.video.gpu_media import Encoder
 
 PRESET_SIZE: Final[dict[str, tuple[int, int]]] = {
     'landscape_1080p': (1920, 1080),
@@ -59,30 +61,6 @@ BLUR_SIGMA: Final = 40
 _BOX_DECIMALS: Final = 4
 """The derived-file key writes a box with four decimals (chapter 1 ``INTERFACE.md`` section 7)."""
 AUDIO_BITRATE: Final = '192k'
-CPU_ARGS: Final = ('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20')
-HARDWARE_ARGS: Final = (
-    '-c:v',
-    'h264_nvenc',
-    '-preset',
-    'p5',
-    '-profile:v',
-    'high',
-    '-rc',
-    'vbr',
-    '-cq',
-    '21',
-    '-maxrate',
-    '20M',
-    '-bufsize',
-    '40M',
-)
-"""The transcode's working combination (``video.transcode``: vbr with a constant-quality target and a bounded
-rate) at a quality for a render's own 1080p. ``-b:v 0`` with no rate bound is left out: a render with it failed
-to open ``h264_nvenc`` ("Could not open encoder before EOF") where the transcode's arguments opened. Presets
-``p1`` to ``p7`` and ``-rc vbr``/``-cq`` are the options of ``ffmpeg -h encoder=h264_nvenc`` and the FFmpeg
-codecs manual, "NVENC"; NVIDIA's "Using FFmpeg with NVIDIA GPU Hardware Acceleration" gives
-``-rc vbr -cq`` for constant quality. ``video.encoder_check`` encodes with these same arguments at start-up."""
-Encoder = Literal['hardware', 'cpu']
 DUCK_THRESHOLD: Final = 0.01
 """``sidechaincompress`` threshold (a linear amplitude, 0.001 to 1): the music is pulled down whenever the
 clips' sound is above about -40 dBFS, so even a quiet voice ducks it."""
@@ -107,11 +85,13 @@ class CardInput:
 
 @dataclass(frozen=True)
 class ClipInput:
-    """The span of a video a shot plays (seconds in the video) and whether its own sound plays."""
+    """The span of a video a shot plays (seconds in the video), whether its own sound plays and the options that
+    decode it (``gpu_media.plan_decode``: NVDEC for a stream the card takes, none for a recorded software decode)."""
 
     start_s: float
     end_s: float
     with_sound: bool
+    decode: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -419,7 +399,19 @@ class _Inputs:
         the input is transcoded (ffmpeg's "Main options"), and the demuxer is forced as every other
         video input of the product is (``video/ffmpeg.py``)."""
         self.words.append(
-            ('-ss', _n(clip.start_s), '-t', _n(length_s), '-f', INPUT_FORMAT, '-i', shot.image)
+            (
+                *clip.decode,
+                *(
+                    '-ss',
+                    _n(clip.start_s),
+                    '-t',
+                    _n(length_s),
+                    '-f',
+                    INPUT_FORMAT,
+                    '-i',
+                    shot.image,
+                ),
+            )
         )
         return len(self.words) - 1
 
@@ -528,7 +520,7 @@ def ffmpeg_arguments(
     command += ['-/filter_complex', graph_file, '-map', f'[{graph.video_label}]']
     if graph.audio_label is not None:
         command += ['-map', f'[{graph.audio_label}]', '-c:a', 'aac', '-b:a', AUDIO_BITRATE]
-    command += list(HARDWARE_ARGS if encoder == 'hardware' else CPU_ARGS)
+    command += gpu_media.render_args(encoder)
     command += ['-pix_fmt', 'yuv420p', '-r', str(graph.fps), '-t', _n(graph.total_s)]
     command += ['-movflags', '+faststart', output]
     return command

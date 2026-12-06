@@ -35,8 +35,6 @@ from src.domain import video_keys
 from src.domain.storage_keys import STORE_ROOT
 from src.domain.video_codec import (
     DEFAULT_FRAME_RATE,
-    H264_FOURCCS,
-    HEVC_FOURCCS,
     PREVIEW_BITRATE,
     PREVIEW_SECONDS,
     TRANSCODE_BITRATE,
@@ -44,7 +42,7 @@ from src.domain.video_codec import (
     preview_size,
     transcode_size,
 )
-from src.services.library.video import ffmpeg, job_common
+from src.services.library.video import ffmpeg, gpu_media, job_common
 from src.services.library.video.hls_publish import (
     INDEX_NAME,
     INIT_NAME,
@@ -67,11 +65,6 @@ MODE: Final = 'transcode'
 SOFT_LIMIT_S: Final = 7_200
 LIMIT_MARGIN_S: Final = 120
 SEGMENT_S: Final = 6
-_NVDEC_FOURCCS: Final = frozenset({'vp09', 'av01'}) | H264_FOURCCS | HEVC_FOURCCS
-#: The H.264 profile_idc values NVDEC decodes (8-bit 4:2:0): Baseline, Main, Extended, High.
-_NVDEC_H264_PROFILES: Final = frozenset({66, 77, 88, 100})
-#: HEVC general_profile_idc: Main and Main 10 (4:2:0). Range extensions (4) carry 4:2:2 and 4:4:4.
-_NVDEC_HEVC_PROFILES: Final = frozenset({1, 2})
 #: ``-force_key_frames`` expression: an IDR at every segment boundary on a constant frame rate.
 _KEYFRAMES: Final = f'expr:gte(t,n_forced*{SEGMENT_S})'
 #: transpose_cuda ``dir`` for the clockwise rotation a display matrix asks for (Jellyfin's
@@ -89,35 +82,6 @@ _TONEMAP: Final = f'tonemap_cuda=format=yuv420p:{TONEMAP_OPTIONS}'
 
 
 # --- the pure parts --------------------------------------------------------------------------
-
-
-def hardware_decodable(facts: VideoFacts) -> bool:
-    """Whether NVDEC takes this stream: H.264 8-bit 4:2:0, HEVC Main and Main 10, VP9 profile 0 and 2,
-    AV1 Main. Never ProRes and never 4:2:2 (the Ampere NVDEC has neither: NVIDIA's video
-    encode and decode support matrix). The codec string stores the profile; no string means no."""
-    if facts.codec not in _NVDEC_FOURCCS or not facts.codec_string:
-        return False
-    parts = facts.codec_string.split('.')
-    profile = parts[1] if len(parts) > 1 else ''
-    if facts.codec in H264_FOURCCS:
-        # avc1.PPCCLL: the profile_idc is the first hex byte
-        return (
-            facts.bit_depth in (None, 8)
-            and len(profile) >= 2
-            and _hex(profile[:2]) in _NVDEC_H264_PROFILES
-        )
-    if facts.codec in HEVC_FOURCCS:
-        return profile.isdigit() and int(profile) in _NVDEC_HEVC_PROFILES
-    if facts.codec == 'vp09':
-        return profile.isdigit() and int(profile) in (0, 2)
-    return profile == '0'  # av01.0.<level><tier>.<depth>
-
-
-def _hex(text: str) -> int:
-    try:
-        return int(text, 16)
-    except ValueError:
-        return -1
 
 
 def hdr_params(facts: VideoFacts) -> str | None:
@@ -158,24 +122,24 @@ def video_filter(
     return ','.join(chain)
 
 
-def source_options(facts: VideoFacts, nvdec: bool) -> tuple[bool, list[str]]:
-    """``(hardware, options)``: whether NVDEC decodes this stream, and the input options before ``-i``.
+def source_options(facts: VideoFacts, nvdec: bool) -> tuple[gpu_media.Decode, list[str]]:
+    """``(decode, options)``: how this stream is decoded (:func:`gpu_media.plan_decode`) and the input options
+    before ``-i``.
 
     The display matrix is neutralised on input (``-noautorotate``, ``-display_rotation 0``) because
     ``transpose_cuda`` rotates the pixels: leaving the matrix in the output would rotate the picture twice.
     """
-    hardware = nvdec and hardware_decodable(facts)
-    decode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] if hardware else []
+    decode = gpu_media.plan_decode(facts, nvdec)
     rotated = (facts.rotation_deg or 0) in _TRANSPOSE
     orient = ['-noautorotate', *(['-display_rotation', '0'] if rotated else [])]
-    return hardware, [*decode, *orient]
+    return decode, [*decode.options, *orient]
 
 
 def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[str]:
     """The ffmpeg argv that writes ``out_dir``'s ``ffmpeg.m3u8``, ``init.mp4`` and ``seg_NNNNN.m4s``.
 
     ``nvdec`` is the worker's proven hardware decode; it applies only to streams
-    :func:`hardware_decodable` takes. The output starts at the original's time 0 (no ``-ss``), so a
+    :func:`gpu_media.hardware_decodable` takes. The output starts at the original's time 0 (no ``-ss``), so a
     GPS marker's ``t_s`` and the player's ``currentTime`` agree. The display matrix is neutralised
     on input (``-noautorotate``, ``-display_rotation 0``) because ``transpose_cuda`` rotates the
     pixels: leaving the matrix in the fMP4 header would rotate the picture twice.
@@ -183,7 +147,8 @@ def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[s
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
-    hardware, source = source_options(facts, nvdec)
+    decode, source = source_options(facts, nvdec)
+    hardware = decode.hardware
     return [
         '-y',
         *source,
@@ -192,9 +157,7 @@ def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[s
         '-fps_mode', 'cfr', '-r', _frame_rate(facts),
         *(['-noautoscale'] if hardware else []),
         '-vf', video_filter(facts, hardware_decode=hardware),
-        '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
-        '-rc', 'vbr', '-cq', '23',
-        '-maxrate', str(TRANSCODE_BITRATE), '-bufsize', str(2 * TRANSCODE_BITRATE),
+        *gpu_media.nvenc_args(cq=23, maxrate=TRANSCODE_BITRATE, bufsize=2 * TRANSCODE_BITRATE),
         '-force_key_frames', _KEYFRAMES, '-forced-idr', '1',
         '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
         '-f', 'hls', '-hls_time', str(SEGMENT_S), '-hls_playlist_type', 'event',
@@ -217,7 +180,8 @@ def preview_argv(
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
-    hardware, source = source_options(facts, nvdec)
+    decode, source = source_options(facts, nvdec)
+    hardware = decode.hardware
     return [
         '-y',
         *source,
@@ -227,9 +191,7 @@ def preview_argv(
         '-t', str(PREVIEW_SECONDS),
         *(['-noautoscale'] if hardware else []),
         '-vf', video_filter(facts, hardware_decode=hardware, size_of=preview_size),
-        '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
-        '-rc', 'vbr', '-cq', '30',
-        '-maxrate', str(PREVIEW_BITRATE), '-bufsize', str(2 * PREVIEW_BITRATE),
+        *gpu_media.nvenc_args(cq=30, maxrate=PREVIEW_BITRATE, bufsize=2 * PREVIEW_BITRATE),
         '-movflags', '+faststart', '-f', 'mp4', str(dst),
     ]  # fmt: skip
 
@@ -332,9 +294,11 @@ def _attempt(store: job_common.Store, folder: str, playlist: bytes) -> _Attempt:
     )
 
 
-async def nvdec_proven(ctx: JobContext) -> bool:
+async def nvdec_proven(ctx: JobContext, queue: str = TaskQueues.MEDIA_TRANSCODE) -> bool:
+    """Whether the worker of ``queue`` proved NVDEC (its start-up self-test, ``encoder_check``): the transcode worker
+    for the preparation jobs, the remux worker for the storyboard's key frames."""
     async with ctx.session() as session:
-        return await worker_liveness.live_capable(session, TaskQueues.MEDIA_TRANSCODE, 'nvdec')
+        return await worker_liveness.live_capable(session, queue, 'nvdec')
 
 
 def _timeout_s(started: float) -> float:
@@ -432,6 +396,7 @@ async def _hls(
     playlist = vod_playlist(duration).encode()
     started = time.monotonic()
     hardware = await nvdec_proven(ctx) if nvdec is None else nvdec
+    decode = gpu_media.plan_decode(playable.facts, hardware)
     attempt: _Attempt | None = None
     try:
         while True:
@@ -443,13 +408,18 @@ async def _hls(
                 ctx, playable, run_ffmpeg, src, attempt, hardware=hardware, started=started
             )
             if result.ok:
-                return await _complete(store, index_key, attempt)
+                done = await _complete(store, index_key, attempt)
+                return {
+                    **done,
+                    **gpu_media.record(MODE, encoder=gpu_media.NVENC_ONLY, decode=decode),
+                }
             _log_failure(ctx, result)
             reason = ffmpeg.classify(
                 result.returncode, result.stderr_tail, result.timed_out, result.cancelled
             )
-            if hardware and reason == 'unsupported_input' and not attempt.started():
+            if decode.hardware and reason == 'unsupported_input' and not attempt.started():
                 hardware = False  # a decode error before any output: once more with software decode
+                decode = gpu_media.DECODE_REFUSED
                 await asyncio.to_thread(store.delete_prefix, folder)
                 await asyncio.to_thread(job_common.drop_scratch_file, store, attempt.out_dir)
                 continue

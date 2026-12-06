@@ -38,8 +38,12 @@ def test_the_analysis_queue_is_gated_without_stating_a_capability() -> None:
     assert TaskQueues.MEDIA_ANALYSE not in queue_liveness.CAPABILITY_PROVIDERS
 
 
-def test_only_the_transcode_queue_states_a_capability() -> None:
-    assert set(queue_liveness.CAPABILITY_PROVIDERS) == {TaskQueues.MEDIA_TRANSCODE}
+def test_only_the_two_queues_that_hold_the_card_state_a_capability() -> None:
+    """The transcode worker encodes and decodes on it; the remux worker decodes the storyboard's key frames on it."""
+    assert set(queue_liveness.CAPABILITY_PROVIDERS) == {
+        TaskQueues.MEDIA_TRANSCODE,
+        TaskQueues.MEDIA_REMUX,
+    }
 
 
 def test_the_beat_asks_the_provider_once_and_writes_it_on_every_touch(
@@ -54,6 +58,7 @@ def test_the_beat_asks_the_provider_once_and_writes_it_on_every_touch(
         return answer
 
     monkeypatch.setitem(queue_liveness.CAPABILITY_PROVIDERS, TaskQueues.MEDIA_TRANSCODE, provider)
+    monkeypatch.setitem(queue_liveness.CAPABILITY_PROVIDERS, TaskQueues.MEDIA_REMUX, dict)
     monkeypatch.setattr(
         queue_liveness,
         'touch',

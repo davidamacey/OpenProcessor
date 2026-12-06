@@ -191,7 +191,14 @@ async def test_the_job_writes_the_preview_file_from_the_highlight_and_reports_it
 
     got = await preview_copy._convert(ctx, playable, folder, object(), ffmpeg.run)  # type: ignore[arg-type]
 
-    assert got == {'bytes': 123_456, 'ready_s': 6}
+    assert got == {
+        'bytes': 123_456,
+        'ready_s': 6,
+        'encoder': 'hardware',
+        'decoder': 'hardware',
+        'encoder_fallback': None,
+        'decoder_fallback': None,
+    }
     assert seen['photo_key'] == 9
     assert seen['final_key'] == f'{folder}/preview.mp4'
     assert value(seen['argv'], '-ss') == '70.000'

@@ -47,7 +47,8 @@ KINDS: tuple[JobKind, ...] = (
         maintenance=True,
         writes_store=True,
     ),
-    # The sheets of a video's scrubbing previews: one ffmpeg child reading key frames, on the CPU.
+    # The sheets of a video's scrubbing previews: one ffmpeg child decoding key frames on NVDEC. The remux worker
+    # holds the media card for it (compose `MEDIA_GPU_ID`), so it never waits behind a transcode.
     JobKind(
         name='library_video_storyboard',
         task_name='op.library_video.storyboard',

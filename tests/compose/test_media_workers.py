@@ -1,5 +1,5 @@
-"""The two media workers (video remux on the CPU, GPU transcode): one consumer per queue, the media
-image, the GPU only on the transcode worker, no profile, no env_file, the store read-write and every
+"""The two media workers (video remux and the storyboard's NVDEC key frames, GPU transcode): one consumer per
+queue, the media image, the media card on both workers (``MEDIA_GPU_ID``), no profile, no env_file, the store read-write and every
 source read-only (INTERFACE.md section 15.4).
 
 Docs: https://docs.docker.com/compose/how-tos/gpu-support/ (device reservations),
@@ -89,15 +89,16 @@ def test_a_media_worker_parses_untrusted_files_without_the_env_file(name: str) -
     assert 'no-new-privileges:true' in svc['security_opt']
 
 
-def test_the_transcode_worker_keeps_the_cuda_jit_cache_in_a_named_volume() -> None:
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_a_media_worker_keeps_the_cuda_jit_cache_in_a_named_volume(name: str) -> None:
     """The cache path sits in the container's writable layer, so a create, recreate or upgrade
     started cold and the first HDR clip after it paid the 4 s driver compile. A named volume at the
-    cache path survives the container (https://docs.docker.com/engine/storage/volumes/)."""
-    cache = env(_services()[TRANSCODE])['CUDA_CACHE_PATH']
-    found = mounts(_services()[TRANSCODE])
+    cache path survives the container (https://docs.docker.com/engine/storage/volumes/). Both
+    workers run the CUDA filters (the transcode's chain and the storyboard's), so both mount it."""
+    cache = env(_services()[name])['CUDA_CACHE_PATH']
+    found = mounts(_services()[name])
     assert found[cache] == {'source': CUDA_CACHE_VOLUME, 'read_only': False, 'subpath': None}
     assert CUDA_CACHE_VOLUME in _load_yaml(REPO_ROOT / 'docker-compose.yml')['volumes']
-    assert cache not in mounts(_services()[REMUX])  # the remux worker has no GPU and no kernels
 
 
 @pytest.mark.parametrize('name', sorted(WORKERS))
@@ -110,19 +111,14 @@ def test_every_mount_but_the_store_and_the_state_is_read_only(name: str) -> None
     }
     assert found['/data/source']['read_only']
     open_targets = {t for t, m in found.items() if not m['read_only']}
-    cache = {CUDA_CACHE_PATH} if name == TRANSCODE else set()
-    assert open_targets == WRITABLE_TARGETS | cache
+    assert open_targets == WRITABLE_TARGETS | {CUDA_CACHE_PATH}
 
 
-def test_the_remux_worker_has_no_gpu() -> None:
-    svc = _services()[REMUX]
-    assert 'devices' not in str(svc.get('deploy', {}))
-    assert 'NVIDIA_DRIVER_CAPABILITIES' not in env(svc)
-    assert 'runtime' not in svc
-
-
-def test_the_transcode_worker_reserves_the_media_card_with_the_video_capability() -> None:
-    svc = _services()[TRANSCODE]
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_a_media_worker_reserves_the_media_card_with_the_video_capability(name: str) -> None:
+    """Every video decode is NVDEC and every encode NVENC (``video/gpu_media.py``); the remux queue's storyboard
+    job decodes key frames on the card, so its worker holds the same card as the transcode worker."""
+    svc = _services()[name]
     devices = svc['deploy']['resources']['reservations']['devices']
     assert len(devices) == 1
     assert devices[0]['driver'] == 'nvidia'
@@ -131,10 +127,11 @@ def test_the_transcode_worker_reserves_the_media_card_with_the_video_capability(
     assert env(svc)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
 
 
-def test_the_transcode_worker_names_a_writable_cuda_jit_cache_the_child_inherits() -> None:
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_a_media_worker_names_a_writable_cuda_jit_cache_the_child_inherits(name: str) -> None:
     """ffmpeg runs with no HOME, so the driver's default cache (`~/.nv/ComputeCache`) is not usable;
     both names start with `CUDA_`, a prefix `ffmpeg.child_env` passes on (its own test)."""
-    svc_env = env(_services()[TRANSCODE])
+    svc_env = env(_services()[name])
     assert svc_env['CUDA_CACHE_PATH'].startswith('/home/appuser/')
     assert int(svc_env['CUDA_CACHE_MAXSIZE']) >= 1 << 30
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.repos import video_highlight_reads
 from src.domain import video_keys
 from src.domain.video_codec import PREVIEW_SECONDS, VideoFacts
-from src.services.library.video import ffmpeg, job_common, mp4_copy, transcode
+from src.services.library.video import ffmpeg, gpu_media, job_common, mp4_copy, transcode
 
 
 if TYPE_CHECKING:
@@ -63,7 +63,15 @@ async def _convert(
         timeout_s=TIMEOUT_S,
         label='preview',
     )
-    return {'bytes': size, 'ready_s': min(playable.facts.duration_s or 0.0, PREVIEW_SECONDS)}
+    return {
+        'bytes': size,
+        'ready_s': min(playable.facts.duration_s or 0.0, PREVIEW_SECONDS),
+        **gpu_media.record(
+            MODE,
+            encoder=gpu_media.NVENC_ONLY,
+            decode=gpu_media.plan_decode(playable.facts, nvdec),
+        ),
+    }
 
 
 async def run(ctx: JobContext) -> dict[str, Any]:

@@ -183,9 +183,9 @@ def test_a_picture_of_odd_size_that_needs_padding_to_the_preset_encodes(
 def test_the_hardware_arguments_are_the_working_nvenc_combination() -> None:
     """The transcode's combination (vbr, cq, a bounded rate) opens on the cards; ``-b:v 0`` with no rate bound made
     ``h264_nvenc`` fail with "Could not open encoder before EOF" on the render's 1080p graph."""
-    from src.services.library.render.ffmpeg_graph import HARDWARE_ARGS
+    from src.services.library.video.gpu_media import render_args
 
-    args = list(HARDWARE_ARGS)
+    args = render_args('hardware')
     assert '-b:v' not in args
     for flag in ('-maxrate', '-bufsize', '-profile:v'):
         assert flag in args

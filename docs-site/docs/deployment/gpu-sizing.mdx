@@ -281,6 +281,14 @@ and the encoder (NVENC) use the card's memory beside the TensorRT engines when i
 4K tone-mapped session takes gigabytes. Give the media worker its own card where there is one; on a host
 with one card it shares that card's memory with everything else.
 
+Every video the product decodes or encodes uses the card (the transcode worker and the remux worker, which
+runs the storyboard job, both hold `MEDIA_GPU_ID`): NVDEC for decoding, NVENC for encoding (the HLS
+version, the hover preview, the analysis copy, a saved clip, the storyboard's key frames and a memory's clips).
+The CPU does it only when the card cannot: the worker has no proven NVDEC or NVENC, the stream is one the card
+does not decode (ProRes, 4:2:2), or the encoder would not open. Each such run is recorded in the job's result
+(`decoder`, `encoder`, `decoder_fallback`, `encoder_fallback`), written to the log and counted in
+`op_media_cpu_fallback_total{stage,reason}`.
+
 The optional render service (`library-render`, compose profile `render`) turns a memory's slideshow into a
 video. It encodes with NVENC on the media card when its own start-up test proved the card can, and with
 libx264 on the CPU otherwise; it runs one render at a time.

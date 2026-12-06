@@ -5,6 +5,7 @@ Every function takes a session inside ``project_tx``; the list is paged by a ser
   and the photo's state by primary key (the content hashes of the photo row are the cache key of its poster url); a trashed video (its ``photo_state.trashed_at``) is not found. This is the
   one resolver of every video route: the locked-folder rule of chapter 13 is one more conjunct of
   :data:`_LIVE` (``NOT s.locked``);
+- the stream facts of several videos by photo key (the memory render's clips): ``uq_library_videos_photo``, one set read;
 - a video's embedded tracks: ``ix_media_tracks_video``;
 - the GPX tracks covering a video's time, read only when it has no embedded track: ``ix_media_tracks_start``;
 - the points of those tracks: ``ix_media_track_points_time`` (``track_key``, ``t_utc``);
@@ -21,6 +22,7 @@ from sqlalchemy import text
 from src.db.queries.keyset import SortKey, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+from src.domain.video_codec import FACT_COLUMNS, facts_of_row
 from src.domain.video_track_time import (
     GPX_TRACK_LOOKBACK_S,
     VIDEO_ALONG_LOOKBACK_S,
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.video_codec import VideoFacts
 
 ALONG_SORT = sort_spec(
     'library_track_videos',
@@ -48,6 +52,7 @@ _VIDEO = (
     "v.width, v.height, v.rotation_deg, v.frame_rate, v.storyboard, v.capture ->> 'taken_local' AS taken_local, "
     'ph.content_sha256, ph.imohash'
 )
+_FACTS = ', '.join(f'v.{name}' for name in FACT_COLUMNS)
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'
 
 
@@ -73,6 +78,23 @@ async def video_by_image_id(
         )
     ).first()
     return None if row is None else dict(row._mapping)
+
+
+async def facts_by_photo_keys(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, VideoFacts]:
+    """The stream facts of this library's videos among ``photo_keys``, by photo key; a key that is no video of the
+    library has no entry."""
+    rows = (
+        await session.execute(
+            text(
+                f'SELECT v.photo_key, {_FACTS} FROM library_videos v '  # nosec B608  fixed column list
+                'WHERE v.project_id = :project AND v.photo_key = ANY(:keys)'
+            ),
+            {'project': project_id, 'keys': list(photo_keys)},
+        )
+    ).all()
+    return {row.photo_key: facts_of_row(row._mapping) for row in rows}
 
 
 async def embedded_tracks(

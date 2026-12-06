@@ -1281,6 +1281,7 @@ recommend_plan() {
     fi
     allowed[cropwright]=1
     # The video engine decodes on the media card's NVDEC (MEDIA_GPU_ID); a card without NVDEC fails at its own start.
+    # The media workers (transcode, remux's storyboard) use the same card and record a CPU fallback when it cannot.
     allowed[video]=1
     [[ -n "$vid" ]] || vid=$seg
     # The render worker encodes on the media card (MEDIA_GPU_ID, libx264 when NVENC is absent): no VRAM floor.
