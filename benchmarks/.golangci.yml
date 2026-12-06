@@ -14,6 +14,7 @@ linters:
     - staticcheck    # Go static analysis
     - unused         # Checks for unused constants, variables, functions and types
     - gosimple       # Simplify code
+    - gofmt          # Formatting (gofmt -s is not needed: gosimple covers the simplifications)
     - typecheck      # Parse and type-check Go code
   disable:
     - depguard       # Not needed for standalone scripts
