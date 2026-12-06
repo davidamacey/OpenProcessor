@@ -597,7 +597,6 @@ def _stage_session() -> Any:
 async def test_run_for_missing_on_the_people_stage_is_refused_while_faces_are_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.schemas.curation.library_running import StageRunRequest
     from src.services.library import stage_runs
 
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
@@ -611,17 +610,13 @@ async def test_run_for_missing_on_the_people_stage_is_refused_while_faces_are_of
 
     monkeypatch.setattr(stage_runs, 'start_job', start)
     with pytest.raises(RequestRejectedError) as refused:
-        await stage_runs.run_stage(
-            _stage_session(), PROJECT, 'people', StageRunRequest(scope='missing')
-        )
+        await stage_runs.run_stage(_stage_session(), PROJECT, 'people')
     assert refused.value.status_code == 409
     assert refused.value.detail['error'] == 'faces_off'
     assert refused.value.detail['message'] == words.FACES_OFF_LIBRARY
     assert started == []  # nothing was started
     # another stage does not read the face switch
-    await stage_runs.run_stage(
-        _stage_session(), PROJECT, 'places', StageRunRequest(scope='missing')
-    )
+    await stage_runs.run_stage(_stage_session(), PROJECT, 'places')
     assert started == ['library_places']
 
 

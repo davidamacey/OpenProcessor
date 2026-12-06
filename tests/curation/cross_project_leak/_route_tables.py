@@ -783,7 +783,7 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('POST', '/library/search/save'): lambda _p: {
         'json': {'title': 'Sweep saved search', 'filter': {'favourite': True}}
     },
-    ('POST', '/library/stages/{stage}/run'): lambda _p: {'json': {'scope': 'missing'}},
+    ('POST', '/library/stages/{stage}/run'): lambda _p: {},
 }
 CALENDAR_ALBUM_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ('GET', '/library/smart_albums/{smart_album_id}/candidates'),

@@ -3881,9 +3881,7 @@ export interface QueueStage {
   stage: string;
   label: string;
   job_kind: string;
-  scopes: string[];
   n_missing: number;
-  n_all: number;
 }
 
 export interface QueueState {
@@ -4798,11 +4796,6 @@ export interface StacksQuery {
   identity_text: string | null;
   identity_text_match: string | null;
   identity_text_to_check: boolean | null;
-}
-
-export interface StageRunRequest {
-  scope: string;
-  confirm_count: number | null;
 }
 
 export interface StatisticsDay {

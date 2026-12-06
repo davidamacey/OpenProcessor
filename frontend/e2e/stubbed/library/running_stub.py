@@ -124,28 +124,17 @@ def make_queues(paused: bool = False, gpu_hold: bool = False) -> list[dict[str, 
     ]
 
 
-def make_stages(all_scope: bool = False) -> list[dict[str, Any]]:
-    """The stages as the server serves them: every one runs for the photos that miss it only, with
-    `n_all` 0 (`src/domain/queue_words.py` STAGES). `all_scope` offers "all" on Places with the
-    library's own total, to exercise the wire's other scope."""
-    scopes, n_all = (['missing', 'all'], LIBRARY_TOTAL) if all_scope else (['missing'], 0)
+def make_stages() -> list[dict[str, Any]]:
+    """The stages as the server serves them: every one runs for the photos that miss it
+    (`src/domain/queue_words.py` STAGES)."""
     return [
-        model(
-            'QueueStage',
-            stage='places',
-            label='Places',
-            scopes=scopes,
-            n_missing=120,
-            n_all=n_all,
-        ),
+        model('QueueStage', stage='places', label='Places', n_missing=120),
         model(
             'QueueStage',
             stage='meanings',
             label='Meanings',
             job_kind='library_meanings_build',
-            scopes=['missing'],
             n_missing=0,
-            n_all=0,
         ),
     ]
 
@@ -284,14 +273,13 @@ def serve_running(
     n_outbound: int = 5,
     paused: bool = False,
     gpu_hold: bool = False,
-    all_scope: bool = False,
 ) -> RunningData:
     """Serve a library with the running-it routes, and every write they take."""
     serve_library(stub, total=LIBRARY_TOTAL, n_months=6)
     data = RunningData(
         make_findings(n_findings),
         make_queues(paused, gpu_hold),
-        make_stages(all_scope),
+        make_stages(),
         make_failed(n_failed),
         make_stats(stats),
         make_outbound(n_outbound),

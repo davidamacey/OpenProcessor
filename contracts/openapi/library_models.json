@@ -35798,12 +35798,7 @@
           {
             "job_kind": "library_places",
             "label": "Places",
-            "n_all": 48000,
             "n_missing": 120,
-            "scopes": [
-              "missing",
-              "all"
-            ],
             "stage": "places"
           }
         ],
@@ -35816,29 +35811,11 @@
             "title": "Label",
             "type": "string"
           },
-          "n_all": {
-            "description": "The count `scope=all` would run on; confirm it. 0 where `all` is not offered.",
-            "minimum": 0,
-            "title": "N All",
-            "type": "integer"
-          },
           "n_missing": {
-            "description": "The count `scope=missing` would run on.",
+            "description": "The photos a run of the stage would take: those that miss it.",
             "minimum": 0,
             "title": "N Missing",
             "type": "integer"
-          },
-          "scopes": {
-            "description": "`all` is offered only where the kind takes it.",
-            "items": {
-              "enum": [
-                "missing",
-                "all"
-              ],
-              "type": "string"
-            },
-            "title": "Scopes",
-            "type": "array"
           },
           "stage": {
             "title": "Stage",
@@ -35849,9 +35826,7 @@
           "stage",
           "label",
           "job_kind",
-          "scopes",
-          "n_missing",
-          "n_all"
+          "n_missing"
         ],
         "title": "QueueStage",
         "type": "object"
@@ -35946,12 +35921,7 @@
               {
                 "job_kind": "library_places",
                 "label": "Places",
-                "n_all": 48000,
                 "n_missing": 120,
-                "scopes": [
-                  "missing",
-                  "all"
-                ],
                 "stage": "places"
               }
             ],
@@ -44150,44 +44120,6 @@
           }
         },
         "title": "StacksQuery",
-        "type": "object"
-      },
-      "StageRunRequest": {
-        "additionalProperties": false,
-        "description": "``POST {L}/stages/{stage}/run``: answers a job reference. ``all`` needs the count served.",
-        "examples": [
-          {
-            "confirm_count": 48000,
-            "scope": "all"
-          }
-        ],
-        "properties": {
-          "confirm_count": {
-            "anyOf": [
-              {
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Confirm Count"
-          },
-          "scope": {
-            "enum": [
-              "missing",
-              "all"
-            ],
-            "title": "Scope",
-            "type": "string"
-          }
-        },
-        "required": [
-          "scope"
-        ],
-        "title": "StageRunRequest",
         "type": "object"
       },
       "StatisticsDay": {

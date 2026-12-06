@@ -22,7 +22,6 @@ EXPECTED = {
     'QueueState',
     'GpuHold',
     'QueueStage',
-    'StageRunRequest',
     'ClearFailedRequest',
     'HealthDismissRequest',
     'LibraryStatistics',
@@ -89,12 +88,9 @@ def test_a_queue_carries_its_name_label_pause_and_counts_by_state() -> None:
     assert {'stage', 'job_kind'} <= set(wire.QueueStage.model_fields)
 
 
-def test_running_a_stage_for_all_needs_the_count_the_person_saw() -> None:
-    assert wire.StageRunRequest.model_validate({'scope': 'missing'}).confirm_count is None
-    assert wire.StageRunRequest.model_validate({'scope': 'all', 'confirm_count': 7})
-    for bad in ({'scope': 'all'}, {'scope': 'some'}, {'scope': 'all', 'confirm_count': -1}):
-        with pytest.raises(ValidationError):
-            wire.StageRunRequest.model_validate(bad)
+def test_a_stage_serves_only_what_a_run_would_take() -> None:
+    assert {'n_missing'} <= set(wire.QueueStage.model_fields)
+    assert not {'scopes', 'n_all'} & set(wire.QueueStage.model_fields)
 
 
 def test_statistics_serve_days_and_the_not_computed_state() -> None:

@@ -16,7 +16,7 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_running import ClearFailedRequest, Queues, StageRunRequest
+from src.schemas.curation.library_running import ClearFailedRequest, Queues
 from src.services.jobs import queue_controls
 from src.services.library import stage_runs
 from src.services.library.scope import require_library
@@ -71,9 +71,8 @@ async def clear_library_failed_jobs(
     dependencies=LIBRARY,
 )
 async def run_library_stage(
-    session: DbSessionDep, stage: str, body: StageRunRequest, _job_key: JobStartKey = None
+    session: DbSessionDep, stage: str, _job_key: JobStartKey = None
 ) -> JobRefWire:
-    """Run a stage again for the photos that miss it (`scope` `missing`). 409 `validation_failed` for a
-    scope the stage does not offer (see `scopes` of `GET {L}/queues`) or while its queue is paused,
+    """Run a stage again for the photos that miss it. 409 `validation_failed` while its queue is paused,
     409 `job_busy` while its job runs, 404 `not_found` for an unknown stage."""
-    return await stage_runs.run_stage(session, current_project_id(), stage, body)
+    return await stage_runs.run_stage(session, current_project_id(), stage)

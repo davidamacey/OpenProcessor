@@ -100,9 +100,7 @@ def _stages(waiting: dict[tuple[str, str], int]) -> list[QueueStage]:
             stage=s.stage,
             label=s.label,
             job_kind=s.job_kind,
-            scopes=list(s.scopes),
             n_missing=sum(waiting.get((s.ledger_kind, state), 0) for state in s.ledger_states),
-            n_all=0,
         )
         for s in STAGES
     ]
