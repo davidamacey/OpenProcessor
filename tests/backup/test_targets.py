@@ -446,6 +446,7 @@ def test_a_place_that_copies_the_uploaded_photos_has_no_warning() -> None:
 
 def test_a_verified_run_is_served_as_the_last_good_backup() -> None:
     done = _run(
+        finished_at=NOW - dt.timedelta(days=5),
         verified_at=NOW - dt.timedelta(days=2),
         verify={
             'passed': True,
@@ -464,7 +465,7 @@ def test_a_verified_run_is_served_as_the_last_good_backup() -> None:
         bucket=False,
         now=NOW,
     )
-    assert served.last_verified_at == '2026-11-28T12:00:00Z'
+    assert served.last_verified_at == '2026-11-25T12:00:00Z'
     assert served.last_run is not None
     assert served.last_run.verify is not None
     assert served.last_run.verify.passed is True

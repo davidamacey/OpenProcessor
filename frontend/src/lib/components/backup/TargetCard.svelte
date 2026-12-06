@@ -159,7 +159,7 @@
     <div>
       <dt
         class="text-meta text-fg-3"
-        title="The newest copy that was restored in a test and came out right"
+        title="When the newest copy that was restored in a test and came out right was made"
       >
         Last good backup
       </dt>
