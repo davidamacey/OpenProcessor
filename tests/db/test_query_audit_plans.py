@@ -51,8 +51,9 @@ def world(pg) -> Iterator[tuple[psycopg.Connection[Any], audit.AuditWorld]]:
 
 
 def _psycopg(statement: Any) -> str:
-    """A statement's ``:name`` binds as the driver's ``%(name)s`` style."""
-    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
+    """A statement's ``:name`` binds as the driver's ``%(name)s`` style, its literal ``%`` (a ``LIKE`` pattern,
+    a modulo) doubled as the driver's own escape."""
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement).replace('%', '%%'))
 
 
 def _plan(

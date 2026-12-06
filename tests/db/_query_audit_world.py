@@ -62,11 +62,11 @@ def _photo_state(conn: Any, project: uuid.UUID) -> None:
 def _places(conn: Any, project: uuid.UUID, det: int) -> None:
     """A place for every photo of the project: 500 distinct places (geonames ids 1000 to 1499) whose country
     and first-level code are the ones the gazetteer rows of those ids carry."""
-    place = '(1000 + photo_key % 500)'
+    place = '(1000 + photo_key %% 500)'
     conn.execute(
         'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, country_code, '
-        f'admin1) SELECT photo_key, project_id, %s, {place}, ({COUNTRIES})[{place} % 5 + 1], '
-        f"'A' || ({place} % 20) FROM photos WHERE project_id = %s ORDER BY photo_key",
+        f'admin1) SELECT photo_key, project_id, %s, {place}, ({COUNTRIES})[{place} %% 5 + 1], '
+        f"'A' || ({place} %% 20) FROM photos WHERE project_id = %s ORDER BY photo_key",
         (det, project),
     )
 
@@ -75,9 +75,9 @@ def _gazetteer(conn: Any) -> None:
     conn.execute(
         'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, admin1_name, '
         'lat, lon, population, dataset_version) '
-        f"SELECT g, 'place-' || g, 'place-' || g, ({COUNTRIES})[g % 5 + 1], 'A' || (g % 20), "
-        "'Region ' || (g % 20), -85 + (g % 425) * 0.4, -179.8 + ((g / 425) % 900) * 0.4, "
-        "1000 + g % 5000, '1' FROM generate_series(1, %s) g ON CONFLICT DO NOTHING",
+        f"SELECT g, 'place-' || g, 'place-' || g, ({COUNTRIES})[g %% 5 + 1], 'A' || (g %% 20), "
+        "'Region ' || (g %% 20), -85 + (g %% 425) * 0.4, -179.8 + ((g / 425) %% 900) * 0.4, "
+        "1000 + g %% 5000, '1' FROM generate_series(1, %s) g ON CONFLICT DO NOTHING",
         (GEO_PLACES,),
     )
 
@@ -100,13 +100,13 @@ def _jobs_and_events(conn: Any) -> None:
     finished one every five seconds back from now; and events, each pointing at one of the first jobs."""
     conn.execute(
         'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, queued_at, '
-        "finished_at, pause_reason) SELECT NULL, 'audit_kind_' || (g % 8), 'jobs', s.status, "
+        "finished_at, pause_reason) SELECT NULL, 'audit_kind_' || (g %% 8), 'jobs', s.status, "
         "interval '1 hour', 'audit', now() - g * interval '1 second', "
         "CASE WHEN s.status IN ('completed', 'failed') THEN now() - g * interval '5 seconds' END, "
         "CASE WHEN s.status = 'paused' THEN 'queue_paused' END "
         'FROM generate_series(1, %s) g CROSS JOIN LATERAL (SELECT CASE '
-        "WHEN g % 200 = 0 THEN 'queued' WHEN g % 200 = 1 THEN 'paused' "
-        "WHEN g % 200 = 2 THEN 'interrupted' WHEN g % 50 = 3 THEN 'failed' "
+        "WHEN g %% 200 = 0 THEN 'queued' WHEN g %% 200 = 1 THEN 'paused' "
+        "WHEN g %% 200 = 2 THEN 'interrupted' WHEN g %% 50 = 3 THEN 'failed' "
         "ELSE 'completed' END AS status) s",
         (JOBS,),
     )
