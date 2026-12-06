@@ -38,7 +38,14 @@ def planner(pg):
         project = make_project(conn, f'searchcopy-{uuid.uuid4().hex[:8]}')
         library(conn, project)
         neighbour(conn, photos=200_000)
-        boxes(conn, project, detections_and_results(conn, project))
+        det = detections_and_results(conn, project)
+        boxes(conn, project, det)
+        conn.execute(
+            'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+            "SELECT project_id, photo_key, %s, 0, 'abc', '{0.1,0.1,0.5,0.5}'::real[] FROM photos "
+            'WHERE project_id = %s',
+            (det, project),
+        )
         conn.execute(
             "UPDATE box_state SET text = 'AB12CD', text_fold = 'AB12CD' WHERE project_id = %s",
             (project,),

@@ -1,6 +1,8 @@
 """Text on objects in a library against PostgreSQL (pending the wave run).
 
-A library is marked as identity text by its kind, with no region profile at all. With the policy row
+A library is marked as identity text by its kind, whatever its region profile (the purge's scope needs
+none). A worker reads text only under an active region profile, and the fold refuses a reading with none,
+so the world has one. With the policy row
 ``off`` a worker's reading is never stored; with no row (``raw``, the default) it is. It holds a marker in every sink (the
 world of ``_identity_text_world``); the mode goes to ``off``, the purge's scope is every item of the
 library, and one chunk leaves sinks S1 to S5 at zero: ``box_texts``, the text columns of
@@ -16,7 +18,16 @@ from typing import Any
 
 import psycopg
 import pytest
-from _identity_text_world import MACHINE, SINKS, holders, marks, planted, seed_item, set_mode
+from _identity_text_world import (
+    MACHINE,
+    SINKS,
+    holders,
+    marked_profile,
+    marks,
+    planted,
+    seed_item,
+    set_mode,
+)
 
 from src.config.project_context import current_project
 from src.db.repos.erasure import set_guard
@@ -29,12 +40,15 @@ from src.services.record.context import fold_context
 
 pytest_plugins = ['_records_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'library')]
-__all__ = ['planted']
+__all__ = ['marked_profile', 'planted']
 
 
 @pytest.fixture
-def library(pg_env: Any, world: uuid.UUID, monkeypatch: pytest.MonkeyPatch) -> uuid.UUID:
-    """The world's project made a library, in its row and in the bound record; no region profile."""
+def library(
+    pg_env: Any, world: uuid.UUID, marked_profile: None, monkeypatch: pytest.MonkeyPatch
+) -> uuid.UUID:
+    """The world's project made a library, in its row and in the bound record, under the active region
+    profile a worker's readings need."""
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (world,))
     monkeypatch.setattr(current_project().record, 'kind', 'library', raising=False)

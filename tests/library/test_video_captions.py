@@ -749,7 +749,7 @@ def _track(world: Any, source: str, language: str | None, cues: int) -> uuid.UUI
 
 
 def _url(world: Any, caption_id: Any) -> str:
-    return f'/videos/{world.image_id}/captions/{caption_id}.vtt'
+    return f'/videos/{to_wire(world.image_id)}/captions/{caption_id}.vtt'
 
 
 @pytest.mark.db
