@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
         'getting-started/choose-your-path',
         'getting-started/quick-start',
         'getting-started/installer',
+        'getting-started/one-click',
         'getting-started/model-export',
         'getting-started/compose-profiles',
         'getting-started/second-stack',
@@ -106,6 +107,8 @@ const sidebars: SidebarsConfig = {
         'deployment/sizing-and-storage',
         'deployment/security',
         'deployment/local-network',
+        'deployment/kubernetes',
+        'deployment/cloud',
       ],
     },
     {

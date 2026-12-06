@@ -1,0 +1,45 @@
+---
+sidebar_position: 6
+title: Kubernetes (scale-out)
+---
+
+# Kubernetes (scale-out)
+
+For a home or a single machine use the [installer](../getting-started/installer.mdx). The Helm chart is for the case where one machine is not enough: many workers on many nodes, each kind of job scaled on its own queue. It lives in `deploy/helm/openprocessor` and is not published to a chart repository yet; install it from a checkout.
+
+:::note Status
+The chart is checked by rendering (`helm lint`, `helm template`, kubeconform) and by tests that compare it with the compose stack. It has not run on a cluster yet.
+:::
+
+## What you need first
+
+| Need | Why |
+|---|---|
+| KEDA 2.19 or newer | scales each worker on the length of its queue ([Redis Lists scaler](https://keda.sh/docs/2.21/scalers/redis-lists/)); without it set `keda.enabled=false` and every worker stays at its minimum |
+| NVIDIA device plugin or GPU Operator | advertises `nvidia.com/gpu`; Triton and the frame engine share one card in one pod |
+| A ReadWriteMany storage class | the state, store and model volumes are shared by many pods |
+| TensorRT engines in the `models` volume | engines are built for one GPU type; build them on a node of the same family (`./openprocessor models install`) and copy `models/` to the volume |
+
+## Install
+
+```bash
+helm install op deploy/helm/openprocessor --namespace openprocessor --create-namespace \
+  --set persistence.models.existingClaim=op-models \
+  --set ingress.enabled=true --set ingress.host=photos.example.com --set ingress.tlsSecretName=photos-tls
+```
+
+Open the host name; the install owner's setup link comes from `kubectl exec` into an API pod and `python -m scripts.admin.users setup-link`.
+
+## How it scales
+
+Each queue group has its own Deployment and, when its minimum and maximum differ, a KEDA scaler on that queue. The API scales on CPU. Triton is one pod per GPU node.
+
+A running task is invisible to the queue length, so scale-down is slow and soft: a worker gets at least the grace period of its compose service, finishes running tasks on shutdown, and the long kinds (`jobs`, `library`, `library_scan`) keep one replica. A task longer than six hours is redelivered by the broker.
+
+## Postgres
+
+The chart runs our PostgreSQL image (with the vector extension) as a StatefulSet, or uses a database you run (`postgresql.mode=external`). No managed database service is offered: none lists the extension. CloudNativePG on our image is the intended route and is not confirmed yet.
+
+## Not covered yet
+
+The backup queue, model export and training workers, the segmenter, the VLM, the video engine and the monitoring stack are not in the chart. See `deploy/helm/README.md` for the list and for the checks the first cluster run still owes.
