@@ -29,6 +29,7 @@ thumbhash = { workspace = true }
 tokio = { workspace = true, features = ["fs", "macros", "rt", "time"] }
 tokio-util = { workspace = true }
 tus-uploader = { workspace = true, features = ["source-file", "transport-reqwest"] }
+x509-cert = { workspace = true }
 
 [build-dependencies]
 serde_json = { workspace = true }
@@ -38,8 +39,11 @@ axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
 # Derived under `cfg(test)` only: the contract test compares each wire type's schema with the
 # generated contract (https://docs.rs/schemars/1.2.3/schemars/).
 schemars = { workspace = true, features = ["derive", "std"] }
+# A self-signed certificate and a TLS server for the pin tests (the same pair op_db's handshake tests use).
+rcgen = { workspace = true, features = ["crypto", "pem", "ring"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { workspace = true, features = ["ring", "tls12"] }
 tokio-stream = { workspace = true }
 
 [lints]

@@ -18,15 +18,18 @@ enum ServerAddress {
   }
 }
 
-/// What the Phones page's QR code carries: `JSON.stringify` of the served `PhoneConnect`,
-/// `{"server_url": ..., "library": ...}` (no credential in it).
+/// What the Phones page's QR code carries: `{"server_url": ..., "library": ...}` and, while the install signs its
+/// certificate with its own authority, `"pin"`: the base64 SHA-256 of the key of the certificate the server serves
+/// (no credential in it). The app trusts exactly that key for this server (`ServerTrust`).
 struct ConnectPayload: Equatable {
   let server: URL
   let library: String?
+  let pin: ServerPin?
 
   private struct Wire: Decodable {
     let serverUrl: String
     let library: String?
+    let pin: String?
   }
 
   static func parse(_ text: String) -> ConnectPayload? {
@@ -35,6 +38,9 @@ struct ConnectPayload: Equatable {
     guard let wire = try? decoder.decode(Wire.self, from: Data(text.utf8)),
       let server = ServerAddress.normalise(wire.serverUrl)
     else { return nil }
-    return ConnectPayload(server: server, library: wire.library)
+    guard let text = wire.pin else { return ConnectPayload(server: server, library: wire.library, pin: nil) }
+    // A key is only a way to trust a server over https: anything else is not a code of ours.
+    guard server.scheme == "https", let pin = ServerPin(base64: text) else { return nil }
+    return ConnectPayload(server: server, library: wire.library, pin: pin)
   }
 }

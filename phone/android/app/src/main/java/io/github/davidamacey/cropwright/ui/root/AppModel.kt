@@ -87,6 +87,7 @@ private data class PendingSignIn(
   val verifier: String,
   val state: String,
   val library: String?,
+  val pin: String?,
 )
 
 /**
@@ -105,6 +106,10 @@ class AppModel(
     private set
 
   private var libraryHint: String? = null
+
+  /** The certificate key the scanned code carried for the server in use (null: the system's trust). */
+  private var serverPin: String? = null
+  private var scannedServer: String? = null
   private var lastOffered: ConnectState.Offered? = null
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -130,6 +135,7 @@ class AppModel(
       mutableState.update { it.copy(phase = Phase.Connect) }
       return
     }
+    serverPin = env.stored.get(Stored.SERVER_PIN)
     val slug = env.stored.get(Stored.LIBRARY)
     val name = env.stored.get(Stored.LIBRARY_NAME)
     mutableState.update { it.copy(server = server, address = server, libraryName = name, librarySlug = slug) }
@@ -151,7 +157,7 @@ class AppModel(
     env.secrets.remove(SecretAccount.DEVICE_KEY)
     env.secrets.remove(SecretAccount.DEVICE_ID)
     env.secrets.remove(SecretAccount.PENDING_SIGN_IN)
-    listOf(Stored.SERVER, Stored.LIBRARY, Stored.LIBRARY_NAME).forEach { env.stored.remove(it) }
+    listOf(Stored.SERVER, Stored.SERVER_PIN, Stored.LIBRARY, Stored.LIBRARY_NAME).forEach { env.stored.remove(it) }
     env.settings.forget()
     withContext(env.io) { env.paths.removeAll() }
   }
@@ -161,6 +167,8 @@ class AppModel(
   // region connect
 
   fun setAddress(text: String) {
+    // A typed address is the system's trust: only the scanned address keeps the key its code carried.
+    if (ServerAddress.normalise(text) != scannedServer) serverPin = null
     mutableState.update { it.copy(address = text) }
   }
 
@@ -177,7 +185,7 @@ class AppModel(
     mutableState.update { it.copy(connect = ConnectState.Checking) }
     try {
       env.pause()
-      val status = env.directory(server, null).authStatus(env.newCancel())
+      val status = env.directory(server, null, serverPin).authStatus(env.newCancel())
       val next =
         if (status.offersSignIn()) {
           ConnectState.Offered(
@@ -201,6 +209,8 @@ class AppModel(
       return
     }
     libraryHint = payload.library
+    serverPin = payload.pin
+    scannedServer = payload.server
     mutableState.update { it.copy(address = payload.server) }
     checkServer()
   }
@@ -222,7 +232,7 @@ class AppModel(
       )
     env.secrets.write(
       SecretAccount.PENDING_SIGN_IN,
-      json.encodeToString(PendingSignIn(server, proof.verifier, request.state, libraryHint)),
+      json.encodeToString(PendingSignIn(server, proof.verifier, request.state, libraryHint, serverPin)),
     )
     mutableState.update { it.copy(connect = ConnectState.SigningIn) }
     env.signIn.begin(request)?.let { redirect -> onRedirectNow(redirect) }
@@ -251,11 +261,13 @@ class AppModel(
     }
     try {
       env.pause()
+      serverPin = pending.pin
       val connector = openCore(library = null, secret = null, server = pending.server)
       val secret = connector.exchangeCode(result.code, pending.verifier, env.newCancel())
       env.secrets.write(SecretAccount.DEVICE_KEY, secret)
       env.secrets.remove(SecretAccount.PENDING_SIGN_IN)
       env.stored.put(Stored.SERVER, pending.server)
+      pending.pin?.let { env.stored.put(Stored.SERVER_PIN, it) } ?: env.stored.remove(Stored.SERVER_PIN)
       withContext(env.io) { env.paths.data(null).deleteRecursively() }
       libraryHint = pending.library
       mutableState.update {
@@ -300,7 +312,7 @@ class AppModel(
     mutableState.update { it.copy(libraries = LibrariesState.Loading) }
     try {
       env.pause()
-      val found = env.directory(server, secret).listLibraries(env.newCancel())
+      val found = env.directory(server, secret, serverPin).listLibraries(env.newCancel())
       mutableState.update { it.copy(libraries = LibrariesState.Loaded(found)) }
       val hint = libraryHint
       val match = found.firstOrNull { it.slug == hint }
@@ -407,7 +419,7 @@ class AppModel(
     val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
     if (!force && now.server.isNotEmpty() && now.librarySlug != null && secret != null) {
       try {
-        env.directory(now.server, secret).forgetDevice(now.librarySlug, deviceId(), env.newCancel())
+        env.directory(now.server, secret, serverPin).forgetDevice(now.librarySlug, deviceId(), env.newCancel())
       } catch (error: PhoneException.Refused) {
         // 401 and 404: the server already forgot this device or the key; anything else stays signed in
         if (error.status.toInt() !in FORGOTTEN_STATUSES) {
@@ -447,6 +459,7 @@ class AppModel(
         deviceId = deviceId(),
         credential = secret,
         cacheCapBytes = env.settings.current().capBytes,
+        serverPin = serverPin,
       )
     return withContext(env.io) { env.openCore(config) }
   }
@@ -457,6 +470,7 @@ class AppModel(
 
   private object Stored {
     const val SERVER = "server_url"
+    const val SERVER_PIN = "server_pin"
     const val LIBRARY = "library_slug"
     const val LIBRARY_NAME = "library_name"
   }

@@ -32,6 +32,10 @@ address `network status` prints; a plain `http://` request to the port is redire
 
 ## Trust the certificate once
 
+A phone running the Cropwright app needs nothing here: the connect code on the Phones page carries the key of the
+certificate and the app trusts that key. The web app also serves the public certificate at `/trust/ca.pem`, for a
+phone browser that should stop warning.
+
 The certificate is signed by a local authority made by the install: `secrets/tls-ca/ca.pem`. Copy that file to each
 device and add it as a trusted certificate authority; its browser then stops warning, and a later certificate
 (a new address) needs nothing more on the device. The authority's key `ca.key` stays in the folder, mode 600.

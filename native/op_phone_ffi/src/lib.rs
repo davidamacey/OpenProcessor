@@ -187,12 +187,22 @@ fn open_shared(
     }))
 }
 
+/// The transport to a server: by the system's trust, or, when the connect code carried a pin, by that
+/// key alone.
+fn http_transport(server_url: &str, pin: Option<&str>) -> Result<HttpTransport, PhoneError> {
+    match pin {
+        Some(pin) => HttpTransport::pinned(server_url, pin),
+        None => HttpTransport::new(server_url),
+    }
+    .map_err(|e| records::failed(e.0))
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl Core {
     /// Open the core against a server.
     #[uniffi::constructor]
     pub fn open(config: CoreConfig) -> Result<Arc<Self>, PhoneError> {
-        let transport = HttpTransport::new(&config.server_url).map_err(|e| records::failed(e.0))?;
+        let transport = http_transport(&config.server_url, config.server_pin.as_deref())?;
         let client = ApiClient::new(
             Transport::Http(transport),
             &config.library,
@@ -340,10 +350,15 @@ pub struct Directory {
 #[uniffi::export(async_runtime = "tokio")]
 impl Directory {
     /// A directory of the server at `server_url`; `credential` is the device key's secret when
-    /// there is one (the libraries and the forgetting need it, the sign-in status does not).
+    /// there is one (the libraries and the forgetting need it, the sign-in status does not);
+    /// `server_pin` is the key the connect code carried (see `CoreConfig::server_pin`).
     #[uniffi::constructor]
-    pub fn open(server_url: String, credential: Option<String>) -> Result<Arc<Self>, PhoneError> {
-        let transport = HttpTransport::new(&server_url).map_err(|e| records::failed(e.0))?;
+    pub fn open(
+        server_url: String,
+        credential: Option<String>,
+        server_pin: Option<String>,
+    ) -> Result<Arc<Self>, PhoneError> {
+        let transport = http_transport(&server_url, server_pin.as_deref())?;
         Ok(Arc::new(Self {
             client: ApiClient::new(
                 Transport::Http(transport),

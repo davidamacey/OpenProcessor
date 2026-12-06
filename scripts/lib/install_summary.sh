@@ -45,7 +45,8 @@ print_summary() {
             [[ "$lan" == 0.0.0.0 ]] && lan="$(lan_ipv4_addresses | head -n1)"
             echo "    Cropwright on your LAN: ${scheme}://${lan:-<this-computer-ip>}:${OP_CROPWRIGHT_PORT}"
             if [[ "$scheme" == https ]]; then
-                log_warn "Cropwright is reachable from your LAN over https: sign in with an account. A browser warns until it trusts the certificate: copy ${OP_DIR}/secrets/tls-ca/ca.pem to each device and trust it once (INSTALLATION.md)."
+                log_warn "Cropwright is reachable from your LAN over https: sign in with an account. A computer's browser warns until it trusts ${OP_DIR}/secrets/tls-ca/ca.pem (INSTALLATION.md)."
+                echo "    Phones      open the library, then Phones > Connect a phone, and scan the code with the Cropwright app"
             else
                 log_warn "Cropwright is reachable from your LAN over plain http: sign in with an account, but a browser keeps no sign-in over http from another computer. Add a certificate (INSTALLATION.md)."
             fi

@@ -73,6 +73,10 @@ pub struct CoreConfig {
     /// The picture cache's cap in bytes; `None` takes the server's default once known (and 2 GB
     /// until then).
     pub cache_cap_bytes: Option<u64>,
+    /// The base64 SHA-256 of the server certificate's public key that the connect code carried, when
+    /// the install signs its certificate with its own authority: the core then trusts exactly that
+    /// key and nothing is installed on the phone. `None` uses the system's trust.
+    pub server_pin: Option<String>,
 }
 
 /// What a sync run did.

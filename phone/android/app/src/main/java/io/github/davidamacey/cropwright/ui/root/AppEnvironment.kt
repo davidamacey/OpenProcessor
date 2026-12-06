@@ -20,8 +20,11 @@ data class AppEnvironment(
   val settings: DeviceSettings,
   val paths: AppPaths,
   val device: DeviceFacts,
-  /** The calls that need no library, for the server at `server` (and its key, once there is one). */
-  val directory: (server: String, credential: String?) -> DirectoryInterface,
+  /**
+   * The calls that need no library, for the server at `server` (and its key, once there is one); `pin` is the
+   * certificate key the connect code carried, or null for the system's trust.
+   */
+  val directory: (server: String, credential: String?, pin: String?) -> DirectoryInterface,
   /** Opens the core of one library; blocking (a database is opened), so the model calls it off the main thread. */
   val openCore: (CoreConfig) -> CoreInterface,
   val newCancel: () -> CancelToken,

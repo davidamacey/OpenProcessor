@@ -2,7 +2,8 @@
   /**
    * "Connect a phone": the QR code of the server address and the library (the served
    * `PhoneConnect`; never a credential), the same text to copy, and one line of help. The app
-   * reads the code, then signs in through the connect page.
+   * reads the code, then signs in through the connect page. While the install uses its own
+   * certificate authority, the optional steps that remove the browser's warning follow (`LocalCaSteps`).
    */
   import { onMount } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -11,6 +12,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PhoneConnect, PhoneScreenWords } from '$contracts/ts/libraryWire';
   import { getPhoneConnect } from '$lib/api_libraryPhones';
+  import LocalCaSteps from '$lib/components/library/phones/LocalCaSteps.svelte';
   import { qrDrawing } from '$lib/library/qrMatrix';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -25,8 +27,18 @@
   let failure = $state<unknown>(null);
   const ctrl = new AbortController();
 
-  /** What the code carries and what Copy copies: exactly the served payload. */
-  const text = $derived(connect ? JSON.stringify(connect) : '');
+  /** What the code carries and what Copy copies: the server address, the library and, when the install
+   * signs its certificate with its own authority, the key the app trusts for it. `local_ca` is for this
+   * page only. */
+  const text = $derived(
+    connect
+      ? JSON.stringify({
+          server_url: connect.server_url,
+          library: connect.library,
+          ...(connect.pin ? { pin: connect.pin } : {}),
+        })
+      : '',
+  );
   const drawing = $derived(connect ? qrDrawing(text) : null);
 
   async function load(): Promise<void> {
@@ -55,7 +67,7 @@
 <Modal
   label="Connect a phone"
   {onclose}
-  panelClass="w-full max-w-md rounded-lg border border-line bg-surface-0 p-5 shadow-2xl"
+  panelClass="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg border border-line bg-surface-0 p-5 shadow-2xl"
   data-testid="connect-phone-dialog"
 >
   <h3 class="mb-3 text-title font-semibold text-fg-1">Connect a phone</h3>
@@ -102,6 +114,9 @@
       </div>
     </dl>
     <p class="mb-3 text-meta text-fg-3">{words.connect_copy_help}</p>
+    {#if connect.local_ca}
+      <LocalCaSteps help={connect.local_ca} />
+    {/if}
   {/if}
   <div class="flex justify-end gap-2">
     {#if connect}

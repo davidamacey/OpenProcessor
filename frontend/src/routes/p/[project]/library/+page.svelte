@@ -11,6 +11,7 @@
   import FilterChip from '$components/library/FilterChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+  import ConnectPhoneEntry from '$lib/components/library/phones/ConnectPhoneEntry.svelte';
   import TodayCard from '$components/library/today/TodayCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import { filterTerms, termText } from '$lib/library/facets';
@@ -61,6 +62,7 @@
           <a class="btn btn-primary" href={resolve(projectHref('/ingest'))}>Add photos</a>
         {/snippet}
       </EmptyState>
+      <ConnectPhoneEntry />
     {/if}
   {/snippet}
 </LibraryPhotoList>

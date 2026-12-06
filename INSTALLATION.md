@@ -328,7 +328,11 @@ choose another, for example a host name your router resolves). Cropwright's ngin
 published port and turns a plain `http://` request to it into a redirect to `https://`; it has one certificate, so a
 browser that opens a bare IP address (it sends no server name) gets it too. Open the **https** address.
 
-**Trust the certificate once.** The certificate is signed by a local authority this install made
+**Phones need nothing installed.** The Cropwright phone app trusts this server by the key of its certificate, which the
+connect code on the library's Phones page carries (`OP_TLS_PIN_SHA256`, set by the installer); the web app also serves
+the public certificate at `/trust/ca.pem` for a phone browser that should stop warning.
+
+**Trust the certificate once (computers).** The certificate is signed by a local authority this install made
 (`secrets/tls-ca/ca.pem`; its key `ca.key` is mode 600 and never leaves the folder). Until a device trusts
 `ca.pem` its browser warns. Copy `ca.pem` to each device (for example `scp server:/path/to/install/secrets/tls-ca/ca.pem .`)
 and add it as a trusted certificate authority: Windows, double-click it and install it in "Trusted Root Certification

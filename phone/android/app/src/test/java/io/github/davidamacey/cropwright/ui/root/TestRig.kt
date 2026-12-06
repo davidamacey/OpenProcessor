@@ -148,6 +148,7 @@ class ModelRig(
   val requests = mutableListOf<ConnectRequest>()
   val verifiers = mutableListOf<String>()
   val directoriesOpened = mutableListOf<Pair<String, String?>>()
+  val pinsUsed = mutableListOf<String?>()
   val settings = DeviceSettings(InMemoryPreferences())
 
   /** What the browser step does: the redirect it returns at once (a stub), or null (the real browser). */
@@ -183,8 +184,9 @@ class ModelRig(
       settings = settings,
       paths = FakePaths(File(folder, "app")),
       device = DeviceFacts("Pixel", "16", "0.1.0"),
-      directory = { server, credential ->
+      directory = { server, credential, pin ->
         directoriesOpened += server to credential
+        pinsUsed += pin
         directory
       },
       openCore = { config ->

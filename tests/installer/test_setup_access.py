@@ -3,6 +3,8 @@ HSTS setting, and the install owner's one-time setup link (printed only while th
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import subprocess
 from typing import TYPE_CHECKING
@@ -88,6 +90,89 @@ def test_a_self_signed_certificate_keeps_hsts_off_and_says_why(shimmed: Shimmed)
     assert done.returncode == 0, done.stderr
     assert env_file(shimmed)['OP_TLS_HSTS'] == 'false'
     assert 'browsers warn once and passkeys will not work' in done.stderr
+
+
+def spki_pin(certificate: Path) -> str:
+    """The base64 SHA-256 of the certificate's public key (SubjectPublicKeyInfo), the pin apps compare."""
+    pubkey = subprocess.run(
+        ['openssl', 'x509', '-in', str(certificate), '-noout', '-pubkey'],
+        check=True,
+        capture_output=True,
+    ).stdout
+    der = subprocess.run(
+        ['openssl', 'pkey', '-pubin', '-outform', 'DER'],
+        input=pubkey,
+        check=True,
+        capture_output=True,
+    ).stdout
+    return base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+
+def _self_signed(shimmed: Shimmed) -> Path:
+    """An install whose certificate the local authority made: the pair, the marker and the authority's files."""
+    inst = shimmed.root / 'inst'
+    _tls(shimmed).mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            'openssl',
+            'req',
+            '-x509',
+            '-newkey',
+            'ec',
+            '-pkeyopt',
+            'ec_paramgen_curve:prime256v1',
+            '-nodes',
+            '-days',
+            '2',
+            '-subj',
+            '/CN=test',
+            '-keyout',
+            str(_tls(shimmed) / 'privkey.pem'),
+            '-out',
+            str(_tls(shimmed) / 'fullchain.pem'),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    (inst / '.install').mkdir(parents=True, exist_ok=True)
+    (inst / '.install' / 'self_signed_tls').write_text('')
+    (inst / 'secrets' / 'tls-ca').mkdir(parents=True, exist_ok=True)
+    (inst / 'secrets' / 'tls-ca' / 'ca.pem').write_text('PUBLIC-CA\n')
+    (inst / 'secrets' / 'tls-ca' / 'ca.key').write_text('SECRET-CA-KEY\n')
+    return inst
+
+
+def test_a_local_authority_certificate_publishes_only_the_public_ca_next_to_it(
+    shimmed: Shimmed,
+) -> None:
+    assert _bind(shimmed).returncode == 0
+    _self_signed(shimmed)
+    done = _bind(shimmed)
+    assert done.returncode == 0, done.stderr
+    assert env_file(shimmed)['OP_TLS_LOCAL_CA'] == 'true'
+    assert env_file(shimmed)['OP_TLS_PIN_SHA256'] == spki_pin(_tls(shimmed) / 'fullchain.pem')
+    served = _tls(shimmed) / 'ca.pem'
+    assert served.read_text() == 'PUBLIC-CA\n'
+    assert served.stat().st_mode & 0o777 == 0o644
+    assert not (_tls(shimmed) / 'ca.key').exists()
+
+
+def test_a_supplied_certificate_retires_the_published_authority(shimmed: Shimmed) -> None:
+    assert _bind(shimmed).returncode == 0
+    inst = _self_signed(shimmed)
+    assert _bind(shimmed).returncode == 0
+    (inst / '.install' / 'self_signed_tls').unlink()
+    done = _bind(shimmed)
+    assert done.returncode == 0, done.stderr
+    assert env_file(shimmed)['OP_TLS_LOCAL_CA'] == 'false'
+    assert env_file(shimmed).get('OP_TLS_PIN_SHA256', '') == ''
+    assert not (_tls(shimmed) / 'ca.pem').exists()
+
+
+def test_no_certificate_means_no_local_authority(shimmed: Shimmed) -> None:
+    done = _bind(shimmed)
+    assert done.returncode == 0, done.stderr
+    assert env_file(shimmed)['OP_TLS_LOCAL_CA'] == 'false'
 
 
 def _link_step(tmp_path: Path, status: str) -> subprocess.CompletedProcess[str]:

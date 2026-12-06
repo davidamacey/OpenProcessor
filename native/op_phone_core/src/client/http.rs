@@ -8,6 +8,7 @@
 
 use std::sync::Once;
 
+use super::pin::{CHANGED_SENTENCE, ServerPin, is_pin_mismatch, pinned_config};
 use super::{
     ByteStream, CALL_TIMEOUT, CONNECT_TIMEOUT, IDLE_TIMEOUT, MAX_ANSWER_BYTES, Request, Response,
     TransportError,
@@ -36,6 +37,21 @@ impl HttpTransport {
     ///
     /// [`TransportError`] when the client cannot be built.
     pub fn new(server_url: &str) -> Result<Self, TransportError> {
+        Self::build(server_url, None)
+    }
+
+    /// A transport for the https server at `server_url` that trusts exactly the key `pin` names (the
+    /// base64 SHA-256 the connect code carries), whatever authority signed its certificate.
+    ///
+    /// # Errors
+    ///
+    /// [`TransportError`] when the pin is not a base64 SHA-256, the address is not https, or the
+    /// client cannot be built.
+    pub fn pinned(server_url: &str, pin: &str) -> Result<Self, TransportError> {
+        Self::build(server_url, Some(ServerPin::parse(pin)?))
+    }
+
+    fn build(server_url: &str, pin: Option<ServerPin>) -> Result<Self, TransportError> {
         install_tls_provider();
         let address = reqwest::Url::parse(server_url)
             .map_err(|e| TransportError(format!("the server address is not valid: {e}")))?;
@@ -44,13 +60,20 @@ impl HttpTransport {
                 "the server address must start with http:// or https://".into(),
             ));
         }
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(IDLE_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("op-phone-core/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| TransportError(e.to_string()))?;
+            .user_agent(concat!("op-phone-core/", env!("CARGO_PKG_VERSION")));
+        if let Some(pin) = pin {
+            if address.scheme() != "https" {
+                return Err(TransportError(
+                    "a certificate pin needs an https server address".into(),
+                ));
+            }
+            builder = builder.tls_backend_preconfigured(pinned_config(pin)?);
+        }
+        let client = builder.build().map_err(|e| TransportError(e.to_string()))?;
         Ok(Self {
             client,
             server: server_url.trim_end_matches('/').to_owned(),
@@ -182,6 +205,9 @@ impl HttpTransport {
 }
 
 fn failed(error: reqwest::Error) -> TransportError {
+    if is_pin_mismatch(&error) {
+        return TransportError(CHANGED_SENTENCE.into());
+    }
     TransportError(error.without_url().to_string())
 }
 

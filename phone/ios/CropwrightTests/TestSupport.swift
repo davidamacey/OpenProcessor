@@ -64,7 +64,7 @@ final class ModelRig {
     folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
     let environment = AppEnvironment(
       stub: StubLaunch(arguments: ["-stub", "full"]), defaults: defaults, secrets: secrets,
-      directory: directory, signIn: FakeSignIn(),
+      trust: ServerTrust(defaults: defaults), directory: directory, signIn: FakeSignIn(),
       paths: AppPaths(
         support: folder.appendingPathComponent("support"), caches: folder.appendingPathComponent("caches")),
       deviceName: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0")

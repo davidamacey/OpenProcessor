@@ -206,7 +206,22 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
 
 #[test]
 fn a_directory_for_a_server_address_that_is_not_one_is_a_local_failure() {
-    assert!(Directory::open("not a url".into(), None).is_err());
+    assert!(Directory::open("not a url".into(), None, None).is_err());
+}
+
+#[test]
+fn a_directory_with_a_pin_that_is_not_a_sha256_or_for_a_plain_address_is_a_local_failure() {
+    assert!(
+        Directory::open(
+            "https://photos.example.org".into(),
+            None,
+            Some("AAAA".into())
+        )
+        .is_err()
+    );
+    let pin = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=".to_owned();
+    assert!(Directory::open("http://photos.example.org".into(), None, Some(pin.clone())).is_err());
+    assert!(Directory::open("https://photos.example.org".into(), None, Some(pin)).is_ok());
 }
 
 fn labels(image_id: &str) -> HintReading {

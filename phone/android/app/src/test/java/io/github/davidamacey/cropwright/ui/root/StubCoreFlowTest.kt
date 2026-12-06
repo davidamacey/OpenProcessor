@@ -67,7 +67,7 @@ class StubCoreFlowTest {
         settings = DeviceSettings(InMemoryPreferences()),
         paths = FakePaths(folder),
         device = DeviceFacts("Pixel", "16", "0.1.0"),
-        directory = { _, _ -> directory },
+        directory = { _, _, _ -> directory },
         openCore = { config ->
           Core.openStub(config.dataDir, config.cacheDir, config.deviceId, core) as CoreInterface
         },

@@ -21,6 +21,7 @@ vi.mock('$lib/library/qrMatrix', () => ({
 
 import ConnectDevicePage from './ConnectDevicePage.svelte';
 import ConnectPhoneDialog from './ConnectPhoneDialog.svelte';
+import ConnectPhoneEntry from './ConnectPhoneEntry.svelte';
 import ForgetPhoneDialog from './ForgetPhoneDialog.svelte';
 import PhoneRow from './PhoneRow.svelte';
 import PhonesPage from '../../../../routes/p/[project]/library/phones/+page.svelte';
@@ -218,7 +219,7 @@ describe('ForgetPhoneDialog', () => {
 describe('ConnectPhoneDialog', () => {
   it('draws the code of the served payload and shows the same text', async () => {
     const payload = { server_url: 'https://photos.example.org', library: 'holiday' };
-    getPhoneConnect.mockResolvedValue(payload);
+    getPhoneConnect.mockResolvedValue({ ...payload, local_ca: null, pin: null });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -232,11 +233,50 @@ describe('ConnectPhoneDialog', () => {
     );
     expect(document.body.textContent).toContain(words.connect_help);
     expect(document.body.textContent).toContain(words.connect_copy_help);
+    expect(document.querySelector('[data-testid="local-ca"]')).toBeNull();
     const success = vi.spyOn(toastStore, 'success');
     click(document.querySelector('[data-testid="connect-copy"]'));
     await settle();
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
     expect(success).toHaveBeenCalled();
+  });
+
+  it('with a local authority shows the served steps and the certificate code, and the connect code carries the key', async () => {
+    const payload = {
+      server_url: 'https://192.0.2.20:5185',
+      library: 'holiday',
+      pin: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=',
+    };
+    const local_ca = {
+      ca_url: 'https://192.0.2.20:5185/trust/ca.pem',
+      title: 'Served: trust this server first',
+      intro: 'Served: the app cannot connect until you trust it',
+      ios_steps: ['Served ios one', 'Served ios two'],
+      android_steps: ['Served android one'],
+    };
+    getPhoneConnect.mockResolvedValue({ ...payload, local_ca });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    mountUi(ConnectPhoneDialog, { words, onclose: vi.fn() });
+    await settle();
+    const section = document.querySelector('[data-testid="local-ca"]')!;
+    expect(section.textContent).toContain(local_ca.title);
+    expect(section.textContent).toContain(local_ca.intro);
+    expect(section.querySelectorAll('[data-testid="local-ca-ios"] li')).toHaveLength(2);
+    expect(section.querySelectorAll('[data-testid="local-ca-android"] li')).toHaveLength(
+      1,
+    );
+    expect(section.textContent).toContain('Served ios two');
+    const link = section.querySelector('a[data-testid="local-ca-link"]');
+    expect(link?.getAttribute('href')).toBe(local_ca.ca_url);
+    expect(section.querySelector('[data-testid="local-ca-qr"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="connect-qr"]')).not.toBeNull();
+    click(document.querySelector('[data-testid="connect-copy"]'));
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(payload));
   });
 
   it('shows the served failure instead of a code', async () => {
@@ -245,6 +285,34 @@ describe('ConnectPhoneDialog', () => {
     await settle();
     expect(document.querySelector('[data-testid="connect-qr"]')).toBeNull();
     expect(document.body.textContent).toContain('No public address is set');
+  });
+});
+
+describe('ConnectPhoneEntry', () => {
+  it('opens the same connect dialog, with the served words of the Phones list', async () => {
+    getPhoneDevices.mockResolvedValue(devices([]));
+    getPhoneConnect.mockResolvedValue({
+      server_url: 'https://photos.example.org',
+      library: 'holiday',
+      local_ca: null,
+      pin: null,
+    });
+    mountUi(ConnectPhoneEntry, {});
+    expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
+    click(document.querySelector('[data-testid="connect-phone-open"]'));
+    await settle();
+    expect(document.querySelector('[data-testid="connect-phone-dialog"]')).not.toBeNull();
+    expect(document.body.textContent).toContain(words.connect_help);
+  });
+
+  it('says so when the words did not load', async () => {
+    getPhoneDevices.mockRejectedValue(new Error('down'));
+    const error = vi.spyOn(toastStore, 'error');
+    mountUi(ConnectPhoneEntry, {});
+    click(document.querySelector('[data-testid="connect-phone-open"]'));
+    await settle();
+    expect(error).toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
   });
 });
 

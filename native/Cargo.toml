@@ -108,6 +108,8 @@ unicode-general-category = "=1.1.0"
 # `cargo-metadata` lets the bindgen find uniffi.toml; `tokio` is set by the one member that exports async.
 uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
+# The certificate parser the phone core reads a pinned key with (already in the lock through other crates).
+x509-cert = { version = "=0.2.5", default-features = false }
 xmp-writer = "=0.3.3"
 # The JPEG decoder krilla and `image` already use: `op_print ground` reads the pixels under a caption with it.
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std", "x86", "neon"] }

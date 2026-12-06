@@ -14,6 +14,7 @@ import pytest
 from _setup_dry_run_helpers import configure, env_file
 from installer_harness import PROJECT, RELEASE, REPO_ROOT
 from test_cli_project import cli
+from test_setup_access import spki_pin
 from test_tty_prompts import run_with_tty
 
 from src.config.accounts import AccountSettings
@@ -136,9 +137,11 @@ def test_lan_writes_the_key_and_force_recreates_only_the_web_app_and_api(
     assert after['OP_CROPWRIGHT_BIND_ADDRESS'] == '0.0.0.0'
     ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in ln]
     assert len(ups) == 1, ups
-    assert ups[0].rstrip().endswith('up -d --no-deps --force-recreate cropwright api api-py'), ups[
-        0
-    ]
+    assert (
+        ups[0]
+        .rstrip()
+        .endswith('up -d --no-deps --force-recreate cropwright phone-upload api api-py')
+    ), ups[0]
     assert after['OP_PUBLIC_URL'] == f'https://{LAN_ADDRESS}:{_port(local_inst)}'
     assert f'https://{LAN_ADDRESS}:{_port(local_inst)}' in done.stdout
 
@@ -218,7 +221,26 @@ def test_local_puts_the_key_and_the_sign_in_address_back_to_loopback(
     assert (lan_inst / 'secrets' / 'tls-ca' / 'ca.pem').is_file()
     assert after['OP_BIND_ADDRESS'] == '127.0.0.1'
     ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in ln]
-    assert ups[-1].rstrip().endswith('up -d --no-deps --force-recreate cropwright api api-py')
+    assert (
+        ups[-1]
+        .rstrip()
+        .endswith('up -d --no-deps --force-recreate cropwright phone-upload api api-py')
+    )
+
+
+def test_lan_publishes_the_public_authority_for_the_phones_and_local_takes_it_back(
+    shimmed: Shimmed, local_inst: Path
+) -> None:
+    assert _network(shimmed, local_inst, 'lan').returncode == 0
+    assert _env(local_inst)['OP_TLS_LOCAL_CA'] == 'true'
+    assert _env(local_inst)['OP_TLS_PIN_SHA256'] == spki_pin(_tls(local_inst, 'fullchain.pem'))
+    served = _tls(local_inst, 'ca.pem')
+    assert served.read_bytes() == (local_inst / 'secrets' / 'tls-ca' / 'ca.pem').read_bytes()
+    assert not _tls(local_inst, 'ca.key').exists()
+    assert _network(shimmed, local_inst, 'local').returncode == 0
+    assert _env(local_inst)['OP_TLS_LOCAL_CA'] == 'false'
+    assert _env(local_inst).get('OP_TLS_PIN_SHA256', '') == ''
+    assert not served.exists()
 
 
 def test_a_failed_health_check_fails_the_command(shimmed: Shimmed, local_inst: Path) -> None:

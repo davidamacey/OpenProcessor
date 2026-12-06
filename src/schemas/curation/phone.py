@@ -468,13 +468,47 @@ class PhoneConfig(LibraryResponse):
     )
 
 
-class PhoneConnect(LibraryResponse):
-    """``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it."""
+class LocalCaHelp(LibraryResponse):
+    """What a phone needs when this install signs its certificate with its own authority: the address of
+    the public certificate and the steps to trust it, in the server's words."""
 
-    model_config = example(server_url='https://photos.example.org', library='holiday')
+    model_config = example(
+        ca_url='https://photos.example.org/trust/ca.pem',
+        title=phone_words.LOCAL_CA_TITLE,
+        intro=phone_words.LOCAL_CA_INTRO,
+        ios_steps=list(phone_words.LOCAL_CA_IOS_STEPS),
+        android_steps=list(phone_words.LOCAL_CA_ANDROID_STEPS),
+    )
+
+    ca_url: str = Field(
+        description='Where the web app serves the public certificate (never a key).'
+    )
+    title: str
+    intro: str
+    ios_steps: list[str]
+    android_steps: list[str]
+
+
+class PhoneConnect(LibraryResponse):
+    """``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it. The code
+    carries ``server_url``, ``library`` and, when set, ``pin``; ``local_ca`` is for the page."""
+
+    model_config = example(
+        server_url='https://photos.example.org', library='holiday', local_ca=None, pin=None
+    )
 
     server_url: str
     library: str = Field(description='The library slug.')
+    local_ca: LocalCaHelp | None = Field(
+        description="Set when the install's certificate is signed by its own authority, which a phone "
+        'must trust once (`OP_TLS_LOCAL_CA`); null otherwise.'
+    )
+    pin: str | None = Field(
+        description='The base64 SHA-256 of the public key of the certificate the web app serves '
+        '(`OP_TLS_PIN_SHA256`), set while the install uses its own authority: the app that scans the '
+        "code trusts exactly this key for this server. Null when the phone's system trusts the "
+        'certificate.'
+    )
 
 
 class DeviceConnectRequest(LibraryWire):

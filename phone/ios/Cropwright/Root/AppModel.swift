@@ -49,6 +49,8 @@ final class AppModel {
   let settings: DeviceSettings
   let environment: AppEnvironment
   private var server: URL?
+  /// The address a scanned code named: only it keeps the pin the code carried; a typed address is the system's trust.
+  private var scannedServer: URL?
   private var libraryHint: String?
   private var librarySlug: String?
   private let cancel = CancelToken()
@@ -110,6 +112,7 @@ final class AppModel {
     environment.secrets.remove(SecretAccount.deviceKey)
     environment.secrets.remove(SecretAccount.deviceID)
     for key in [Stored.server, Stored.library, Stored.libraryName] { environment.defaults.removeObject(forKey: key) }
+    environment.trust.forget()
     settings.forget()
     environment.paths.removeAll()
   }
@@ -127,6 +130,7 @@ final class AppModel {
       return
     }
     connect = .checking
+    if url != scannedServer { environment.trust.use(nil) }
     do {
       let status = try await environment.directory.authStatus(server: url)
       server = url
@@ -144,6 +148,8 @@ final class AppModel {
     }
     address = payload.server.absoluteString
     libraryHint = payload.library
+    scannedServer = payload.server
+    environment.trust.use(payload.pin)
     await checkServer()
   }
 
@@ -163,6 +169,7 @@ final class AppModel {
         code: result.code, codeVerifier: proof.verifier, cancel: cancel)
       try environment.secrets.write(secret, account: SecretAccount.deviceKey)
       environment.defaults.set(server.absoluteString, forKey: Stored.server)
+      environment.trust.keep()
       try? FileManager.default.removeItem(at: environment.paths.data(for: nil))
       phase = .chooseLibrary
       libraries = .loading
@@ -290,7 +297,8 @@ final class AppModel {
     return try Core.open(
       config: CoreConfig(
         dataDir: data, cacheDir: cache, serverUrl: server.absoluteString, library: library ?? "",
-        deviceId: deviceID, credential: secret, cacheCapBytes: settings.capBytes))
+        deviceId: deviceID, credential: secret, cacheCapBytes: settings.capBytes,
+        serverPin: environment.trust.pin?.base64))
   }
 
   /// The sentence to show for a failure: the server's own for a refusal, the core's for the rest.

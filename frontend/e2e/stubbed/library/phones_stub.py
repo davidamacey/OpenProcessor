@@ -19,7 +19,20 @@ from stub_data import serve_library
 REDIRECT = (
     'io.github.davidamacey.cropwright://connect?code=Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG&state=k3j9x'
 )
-CONNECT = {'server_url': 'https://photos.example.org', 'library': 'holiday'}
+CONNECT = {
+    'server_url': 'https://photos.example.org',
+    'library': 'holiday',
+    'local_ca': None,
+    'pin': None,
+}
+PIN = 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc='
+LOCAL_CA = {
+    'ca_url': 'https://192.0.2.20:5185/trust/ca.pem',
+    'title': 'Remove the certificate warning on the phone (optional)',
+    'intro': 'Scanning the connect code is all the app needs.',
+    'ios_steps': ['Open the certificate link in Safari.', 'Tap Allow to download the profile.'],
+    'android_steps': ['Download the certificate from the link.'],
+}
 STATE_WORDS = {
     'backed_up': 'Backed up',
     'waiting': 'Waiting',
@@ -45,7 +58,11 @@ class PhonesData:
     writes: list[tuple[str, Any]] = field(default_factory=list)
 
 
-def serve_phones(stub: Any, devices: list[dict[str, Any]] | None = None) -> PhonesData:
+def serve_phones(
+    stub: Any,
+    devices: list[dict[str, Any]] | None = None,
+    connect_answer: dict[str, Any] | None = None,
+) -> PhonesData:
     serve_library(stub, total=240, n_months=6)
     data = PhonesData(
         devices
@@ -71,7 +88,7 @@ def serve_phones(stub: Any, devices: list[dict[str, Any]] | None = None) -> Phon
         return gone
 
     stub.on('DELETE', r'/library/phone/devices/([^/?]+)$', forget)
-    stub.on('GET', r'/library/phone/connect$', model('PhoneConnect', **CONNECT))
+    stub.on('GET', r'/library/phone/connect$', model('PhoneConnect', **(connect_answer or CONNECT)))
 
     def connect(request: Any, _match: Any) -> Any:
         data.writes.append(('connect', request.post_data_json))

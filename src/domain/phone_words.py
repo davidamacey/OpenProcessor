@@ -58,6 +58,35 @@ FORGET_BODY: Final = (
 )
 CONNECT_HELP: Final = 'Open the Cropwright app on your iPhone and scan this code'
 CONNECT_COPY_HELP: Final = 'Or type the address and library in the app'
+LOCAL_CA_TITLE: Final = 'Remove the certificate warning on the phone (optional)'
+LOCAL_CA_INTRO: Final = (
+    'Scanning the connect code is all the app needs. The phone browser that opens for sign-in does not '
+    "know this server's certificate and warns once: choose to continue to the page. To stop the "
+    'warning, trust the certificate on the phone: scan this code with the phone camera or open the link.'
+)
+# iPhone: the profile download and the separate full-trust switch of Apple's "Trust manually installed
+# certificate profiles" (https://support.apple.com/en-us/102390).
+LOCAL_CA_IOS_STEPS: Final[tuple[str, ...]] = (
+    (
+        'Open the certificate link in Safari. Safari warns about the connection because the certificate '
+        'is not trusted yet: tap Show Details, then visit this website.'
+    ),
+    'Tap Allow to download the profile, then tap Close.',
+    'Open Settings, tap Profile Downloaded, then tap Install and enter the passcode.',
+    (
+        'Open Settings > General > About > Certificate Trust Settings and turn on Enable full trust for '
+        'this certificate.'
+    ),
+    'Open the Cropwright app and scan the connect code.',
+)
+LOCAL_CA_ANDROID_STEPS: Final[tuple[str, ...]] = (
+    'Download the certificate from the link.',
+    (
+        'Open Settings > Security > Encryption and credentials > Install a certificate > CA certificate '
+        '(the menu names differ by maker) and choose the file.'
+    ),
+    'Use the debug build of the app: a release build trusts only public authorities.',
+)
 FEED_HELD: Final = (
     'New changes are reaching phones late: the server has had a transaction open for {seconds} seconds. '
     'It clears when that transaction ends.'

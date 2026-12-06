@@ -35,7 +35,7 @@ fun liveEnvironment(context: Context): LiveEnvironment {
       settings = DeviceSettings(app.settingsStore),
       paths = ContextPaths(app),
       device = DeviceFacts(name, Build.VERSION.RELEASE, BuildConfig.VERSION_NAME),
-      directory = { server, credential -> Directory.open(server, credential) },
+      directory = { server, credential, pin -> Directory.open(server, credential, pin) },
       openCore = { Core.open(it) },
       newCancel = { CancelToken() },
       signIn =

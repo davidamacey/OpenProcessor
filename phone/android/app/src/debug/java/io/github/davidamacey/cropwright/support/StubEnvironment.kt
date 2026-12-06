@@ -23,7 +23,7 @@ fun stubEnvironment(
   val real = liveEnvironment(context).environment
   val environment =
     real.copy(
-      directory = { _, _ -> StubDirectory(stub) },
+      directory = { _, _, _ -> StubDirectory(stub) },
       openCore = { config ->
         // the opened library's core fails only at the register step; the connect core never does
         val scenario =

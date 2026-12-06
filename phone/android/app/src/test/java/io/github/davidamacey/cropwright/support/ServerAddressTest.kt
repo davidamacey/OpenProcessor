@@ -32,6 +32,22 @@ class ServerAddressTest {
   }
 
   @Test
+  fun qrCodeMayCarryTheKeyOfTheServersCertificate() {
+    val pin = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+    val payload =
+      ConnectPayload.parse(
+        """{"server_url": "https://10.0.0.5:5185", "library": "family", "pin": "$pin"}""",
+      )
+    assertEquals(ConnectPayload("https://10.0.0.5:5185", "family", pin), payload)
+    assertNull(ConnectPayload.parse("""{"server_url": "https://10.0.0.5:5185"}""")?.pin)
+  }
+
+  @Test
+  fun aKeyBesideAPlainAddressIsNotACodeOfOurs() {
+    assertNull(ConnectPayload.parse("""{"server_url": "http://10.0.0.5:4603", "pin": "BwcH"}"""))
+  }
+
+  @Test
   fun qrCodeThatIsNotAPhoneConnectIsRefused() {
     assertNull(ConnectPayload.parse("hello"))
     assertNull(ConnectPayload.parse("""{"server_url": "nonsense"}"""))

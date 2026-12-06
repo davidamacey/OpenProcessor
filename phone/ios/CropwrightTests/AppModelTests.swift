@@ -1,3 +1,4 @@
+import Foundation
 import OPPhoneCore
 import Testing
 
@@ -25,6 +26,44 @@ import Testing
     await rig.model.choose(FakeDirectory.library)
     #expect(rig.model.phase == .ready)
     #expect(rig.defaults.string(forKey: "library_slug") == "family")
+  }
+
+  @Test func aScannedCodeThatNamesTheLibraryLandsOnItAfterSignIn() async {
+    let rig = ModelRig()
+    await rig.model.useScanned(#"{"server_url": "https://photos.example.org", "library": "family"}"#)
+    await rig.model.signIn()
+    #expect(rig.model.phase == .ready)
+    #expect(rig.model.libraryText == "Family photos")
+    #expect(rig.defaults.string(forKey: "library_slug") == "family")
+  }
+
+  @Test func aScannedKeyIsHeldForTheSignInAndKeptOnceItSucceeds() async throws {
+    let rig = ModelRig()
+    let pin = Data(repeating: 7, count: 32).base64EncodedString()
+    await rig.model.useScanned(#"{"server_url": "https://10.0.0.5:5185", "library": "family", "pin": "\#(pin)"}"#)
+    #expect(rig.model.environment.trust.pin?.base64 == pin)
+    #expect(rig.defaults.string(forKey: "server_pin") == nil)
+    await rig.model.signIn()
+    #expect(rig.defaults.string(forKey: "server_pin") == pin)
+  }
+
+  @Test func anAddressTypedAfterAScanUsesTheSystemsTrust() async {
+    let rig = ModelRig()
+    let pin = Data(repeating: 7, count: 32).base64EncodedString()
+    await rig.model.useScanned(#"{"server_url": "https://10.0.0.5:5185", "pin": "\#(pin)"}"#)
+    rig.model.address = "photos.example.org"
+    await rig.model.checkServer()
+    #expect(rig.model.environment.trust.pin == nil)
+  }
+
+  @Test func signingOutForgetsTheKey() async {
+    let rig = ModelRig()
+    let pin = Data(repeating: 7, count: 32).base64EncodedString()
+    await rig.model.useScanned(#"{"server_url": "https://10.0.0.5:5185", "library": "family", "pin": "\#(pin)"}"#)
+    await rig.model.signIn()
+    await rig.model.signOut(force: true)
+    #expect(rig.model.environment.trust.pin == nil)
+    #expect(rig.defaults.string(forKey: "server_pin") == nil)
   }
 
   @Test func badAddressIsRefusedBeforeAnyCall() async {

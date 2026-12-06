@@ -2236,6 +2236,14 @@ export interface LinkView {
   sentence: string;
 }
 
+export interface LocalCaHelp {
+  ca_url: string;
+  title: string;
+  intro: string;
+  ios_steps: string[];
+  android_steps: string[];
+}
+
 export interface LocationRequest {
   selection: MediaSelection;
   lat: number;
@@ -3002,6 +3010,8 @@ export interface PhoneConfig {
 export interface PhoneConnect {
   server_url: string;
   library: string;
+  local_ca: LocalCaHelp | null;
+  pin: string | null;
 }
 
 export interface PhoneDevice {
