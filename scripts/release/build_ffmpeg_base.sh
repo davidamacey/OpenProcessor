@@ -129,7 +129,9 @@ package() {
         die "the built ffmpeg still names fdk-aac or nonfree in its configuration"
     fi
     grep -q -- '--enable-gpl' <<< "$conf" || die "the built ffmpeg is not a GPL build"
-    if "$pkg/ffmpeg" -hide_banner -encoders | grep -q libfdk_aac; then
+    local encoders
+    encoders="$("$pkg/ffmpeg" -hide_banner -encoders)" || die "the built ffmpeg cannot list its encoders"
+    if grep -q libfdk_aac <<< "$encoders"; then
         die "the built ffmpeg lists the libfdk_aac encoder"
     fi
 
