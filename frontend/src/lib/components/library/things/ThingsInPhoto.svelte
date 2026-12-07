@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * "Things in this photo", the last section of the photo info panel (mounted through the
+   * "Things in this photo" ("video" for a video), the last section of the photo info panel (mounted through the
    * `info.panel` slot): what the server recognised the photo as, each with a link to that
    * thing's photos and "Not this". Not this takes the match away at once and for good (it stays
    * after every re-run) and the message offers Undo. Labels are served; no score is shown.
@@ -13,9 +13,11 @@
   import { getPhotoThings, removeThingFromPhoto } from '$lib/api_libraryThings';
   import { runAct } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { mediaNoun } from '$lib/library/mediaKind';
   import { SvelteSet } from 'svelte/reactivity';
 
   let { photo }: { photo: PhotoDetail } = $props();
+  const noun = $derived(mediaNoun(photo));
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let failure = $state('');
@@ -64,7 +66,7 @@
 
 <section class="px-4 py-3" aria-labelledby="info-things" data-testid="things-in-photo">
   <h2 id="info-things" class="mb-1 text-body font-semibold text-fg-1">
-    Things in this photo
+    Things in this {noun}
   </h2>
   {#if status === 'loading'}
     <Skeleton lines={2} class="w-40" />

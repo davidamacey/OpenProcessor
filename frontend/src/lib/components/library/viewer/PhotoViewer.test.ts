@@ -2,7 +2,7 @@
  * The viewer toolbar of a 360 photo: the zoom, faces and text layers act on a flat picture, so
  * they are not offered while a sphere is shown, and they come back on the flat fallback.
  */
-import { flushSync } from 'svelte';
+import { createRawSnippet, flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PhotoDetail } from '$contracts/ts/libraryWire';
 import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
@@ -191,6 +191,25 @@ describe('the viewer of a video', () => {
   it('keeps the favorite act and the information button of the item', () => {
     mount(video());
     expect(document.querySelector('[data-testid=viewer-favourite]')).not.toBeNull();
+  });
+
+  it('names the item a video in the information button', async () => {
+    const info = createRawSnippet(() => ({ render: () => '<p>info</p>' }));
+    const toggle = () => document.querySelector('[data-testid=viewer-info-toggle]');
+    mountUi(PhotoViewer, {
+      viewer: viewerOf(video()),
+      onclose: vi.fn(),
+      onstep: vi.fn(),
+      onact: vi.fn(),
+      busy: null,
+      onretry: vi.fn(),
+      info,
+    });
+    await vi.waitFor(() => expect(toggle()).not.toBeNull());
+    expect(toggle()!.getAttribute('aria-label')).toMatch(/the video information$/);
+    expect(
+      document.querySelector('[data-testid=viewer-info]')?.getAttribute('aria-label'),
+    ).toBe('Video information');
   });
 
   it('shows a photo as before', () => {

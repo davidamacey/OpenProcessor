@@ -40,7 +40,7 @@
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
   import { preloadPictures } from '$lib/library/preloadPictures';
-  import { isVideoDetail } from '$lib/library/mediaKind';
+  import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import { hasReadings } from '$lib/library/plateView';
   import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
@@ -143,6 +143,9 @@
   // A video is shown by its pane; what the zoom, the faces and the text act on is a flat picture.
   const video = $derived(viewer.status === 'ready' && !!detail && isVideoDetail(detail));
   const flat = $derived(!sphere && !video);
+  // The word for the opened item; "photo" until the detail says what it is.
+  const noun = $derived(detail ? mediaNoun(detail) : 'photo');
+  const infoLabel = $derived(`${noun === 'video' ? 'Video' : 'Photo'} information`);
   // The words of the search the video was opened from: its moments are listed and opened at.
   const searchWords = $derived(
     page.url.searchParams.get('context') === 'search'
@@ -496,11 +499,11 @@
         variant="ghost"
         icon="info"
         aria-label={infoShown
-          ? 'Hide the photo information'
-          : 'Show the photo information'}
+          ? `Hide the ${noun} information`
+          : `Show the ${noun} information`}
         aria-pressed={infoShown}
         title={noPhoto ??
-          (infoShown ? 'Hide the photo information' : 'Show the photo information')}
+          (infoShown ? `Hide the ${noun} information` : `Show the ${noun} information`)}
         disabled={!detail}
         class={BAR}
         data-testid="viewer-info-toggle"
@@ -692,7 +695,7 @@
     {#if info && infoShown && infoBeside.current}
       <aside
         class="w-96 shrink-0 overflow-y-auto border-l border-line bg-surface-1"
-        aria-label="Photo information"
+        aria-label={infoLabel}
         data-testid="viewer-info"
       >
         {@render info()}
@@ -744,7 +747,7 @@
 
 {#if info && infoShown && !infoBeside.current}
   <Drawer
-    label="Photo information"
+    label={infoLabel}
     side="right"
     widthClass="w-full"
     onclose={() => (infoOpen = false)}
