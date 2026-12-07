@@ -4,10 +4,11 @@ import type { LibraryEncoder } from '$contracts/ts/libraryWire';
 import { ApiError } from '$lib/api_errors';
 import { mountUi } from '$lib/test/mountUi';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), start: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), start: vi.fn(), choose: vi.fn() }));
 vi.mock('$lib/api_libraryEncoder', () => ({
   getLibraryEncoder: api.get,
   reEmbedLibrary: api.start,
+  chooseLibraryEncoder: api.choose,
 }));
 import LibraryEncoderRow from './LibraryEncoderRow.svelte';
 
@@ -15,8 +16,15 @@ const served = (over: Partial<LibraryEncoder>): LibraryEncoder => ({
   encoder: 'pe',
   label: 'PE-Core L/14-336',
   model: 'pe_core_l14_336@1',
+  chosen_encoder: 'pe',
+  chosen_label: 'PE-Core L/14-336',
   install_encoder: 'mobileclip',
   install_label: 'MobileCLIP2-S2',
+  options: [
+    { encoder: 'pe', label: 'PE-Core L/14-336', built: true },
+    { encoder: 'mobileclip', label: 'MobileCLIP2-S2', built: true },
+  ],
+  revision: 3,
   state: 'ready',
   reason: 'Served sentence.',
   progress: null,
@@ -32,7 +40,12 @@ const q = (root: HTMLElement, id: string) => root.querySelector(`[data-testid="$
 beforeEach(() => {
   api.get.mockReset();
   api.start.mockReset();
+  api.choose.mockReset();
 });
+const radio = (root: HTMLElement, value: string) =>
+  root.querySelector<HTMLButtonElement>(
+    `[data-testid="encoder-choice"] [data-value="${value}"]`,
+  );
 afterEach(() => vi.useRealTimers());
 
 describe('LibraryEncoderRow', () => {
@@ -130,5 +143,83 @@ describe('LibraryEncoderRow', () => {
     const root = mountUi(LibraryEncoderRow);
     await settle();
     expect(q(root, 'encoder-failed')).not.toBeNull();
+  });
+
+  it('picking the other model asks to confirm; the confirm sends the choice and the revision', async () => {
+    api.get.mockResolvedValue(served({}));
+    api.choose.mockResolvedValue(
+      served({
+        chosen_encoder: 'mobileclip',
+        chosen_label: 'MobileCLIP2-S2',
+        state: 're_embedding',
+        progress: { done: 0, total: 10 },
+      }),
+    );
+    const root = mountUi(LibraryEncoderRow);
+    await settle();
+    expect(q(root, 'encoder-confirm')).toBeNull();
+    radio(root, 'mobileclip')!.click();
+    flushSync();
+    expect(q(root, 'encoder-confirm')?.textContent).toContain(
+      'Switching to MobileCLIP2-S2',
+    );
+    expect(api.choose).not.toHaveBeenCalled();
+    (q(root, 'encoder-confirm-switch') as HTMLButtonElement).click();
+    await settle();
+    expect(api.choose).toHaveBeenCalledTimes(1);
+    expect(api.choose.mock.calls[0][0]).toEqual({
+      encoder: 'mobileclip',
+      expected_revision: 3,
+    });
+    expect(typeof api.choose.mock.calls[0][1]).toBe('string');
+    expect(q(root, 'encoder-confirm')).toBeNull();
+    expect(q(root, 'encoder-progress')).not.toBeNull();
+  });
+
+  it('cancel drops the pick without a write', async () => {
+    api.get.mockResolvedValue(served({}));
+    const root = mountUi(LibraryEncoderRow);
+    await settle();
+    radio(root, 'mobileclip')!.click();
+    flushSync();
+    (q(root, 'encoder-confirm-cancel') as HTMLButtonElement).click();
+    flushSync();
+    expect(q(root, 'encoder-confirm')).toBeNull();
+    expect(api.choose).not.toHaveBeenCalled();
+  });
+
+  it('a model this server has not installed cannot be picked', async () => {
+    api.get.mockResolvedValue(
+      served({
+        options: [
+          { encoder: 'pe', label: 'PE-Core L/14-336', built: true },
+          { encoder: 'mobileclip', label: 'MobileCLIP2-S2', built: false },
+        ],
+      }),
+    );
+    const root = mountUi(LibraryEncoderRow);
+    await settle();
+    const mobile = radio(root, 'mobileclip')!;
+    expect(mobile.disabled).toBe(true);
+    expect(mobile.title).toBe('This model is not installed on this server.');
+  });
+
+  it('a refused choice shows the served sentence and keeps the pick', async () => {
+    api.get.mockResolvedValue(served({}));
+    api.choose.mockRejectedValue(
+      new ApiError(409, '/x', {
+        detail: { error: 'encoder_not_built', message: 'MobileCLIP2-S2 is not built.' },
+      }),
+    );
+    const root = mountUi(LibraryEncoderRow);
+    await settle();
+    radio(root, 'mobileclip')!.click();
+    flushSync();
+    (q(root, 'encoder-confirm-switch') as HTMLButtonElement).click();
+    await settle();
+    expect(q(root, 'encoder-notice')?.textContent?.trim()).toBe(
+      'MobileCLIP2-S2 is not built.',
+    );
+    expect(q(root, 'encoder-confirm')).not.toBeNull();
   });
 });

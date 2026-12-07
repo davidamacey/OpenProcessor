@@ -1,11 +1,16 @@
 /**
- * The state behind the "Search model" row of the library settings: the served encoder status,
- * the re-embed start and the refresh a poll calls while a re-embed runs. It decides nothing: the
- * state words, the sentence and the progress are the server's; this only says which act is offered.
+ * The state behind the "Search model" row of the library settings: the served encoder status, the
+ * choice of encoder (which re-embeds the library), the re-embed start and the refresh a poll calls
+ * while a re-embed runs. It decides nothing: the options, the state words, the sentence and the
+ * progress are the server's; this only says which act is offered.
  */
 import type { LibraryEncoder } from '$contracts/ts/libraryWire';
 import { apiErrorText, structuredDetail } from '$lib/api_errors';
-import { getLibraryEncoder, reEmbedLibrary } from '$lib/api_libraryEncoder';
+import {
+  chooseLibraryEncoder,
+  getLibraryEncoder,
+  reEmbedLibrary,
+} from '$lib/api_libraryEncoder';
 import { newUuid } from '$lib/uuid';
 
 /** How often the status is read while a re-embed runs. */
@@ -18,6 +23,9 @@ export class LibraryEncoderController {
   starting = $state(false);
   /** The served sentence of a refused start. */
   notice = $state<string | null>(null);
+  /** An encoder picked but not confirmed yet (the switch re-embeds the whole library). */
+  pending = $state<string | null>(null);
+  choosing = $state(false);
 
   /** The re-embed is offered only when the server says a switch is needed or it failed. */
   canReEmbed = $derived(
@@ -45,6 +53,33 @@ export class LibraryEncoderController {
       if (!signal?.aborted) this.encoder = next;
     } catch {
       /* the next tick reads again */
+    }
+  }
+
+  /** Pick an encoder: the library's own choice clears the pick, another one waits for confirm. */
+  pick(key: string): void {
+    this.notice = null;
+    this.pending = key === this.encoder?.chosen_encoder ? null : key;
+  }
+
+  /** Confirm the pick: one click, one Idempotency-Key. A stale revision reads the status again so
+   *  the next confirm is made against what the server holds. */
+  async confirm(): Promise<void> {
+    const key = this.pending;
+    if (!key || !this.encoder || this.choosing) return;
+    this.choosing = true;
+    this.notice = null;
+    try {
+      this.encoder = await chooseLibraryEncoder(
+        { encoder: key, expected_revision: this.encoder.revision },
+        newUuid(),
+      );
+      this.pending = null;
+    } catch (e) {
+      this.notice = apiErrorText(e);
+      if (structuredDetail(e)?.error === 'revision_conflict') await this.refresh();
+    } finally {
+      this.choosing = false;
     }
   }
 
