@@ -53,6 +53,12 @@ def note_config_epoch(slug: str, epoch: int) -> None:
     _polled_epoch[slug] = epoch
 
 
+def forget_spaces(slug: str) -> None:
+    """Drop this process's cached answer for ``slug``, so the next read goes to the registry (a
+    flip another process made, not yet reported by the epoch poll, is then seen)."""
+    _cache.pop(slug, None)
+
+
 def clear_cache() -> None:
     _cache.clear()
     _polled_epoch.clear()

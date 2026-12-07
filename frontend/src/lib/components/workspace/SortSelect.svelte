@@ -26,10 +26,12 @@
   }: Props = $props();
 </script>
 
-<label class="flex items-center gap-2 text-meta text-fg-2">
+<label
+  class="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-meta text-fg-2 sm:flex-nowrap"
+>
   <span>Sort</span>
   <select
-    class="select"
+    class="select min-w-0 max-w-full"
     value={applied}
     onchange={(e) => onchange(e.currentTarget.value)}
     data-testid={testid}
@@ -39,6 +41,11 @@
     {/each}
   </select>
   {#if fallbackReason}
-    <span class="text-warn-text" data-testid="sort-fallback">{fallbackReason}</span>
+    <span
+      class="min-w-0 basis-full text-warn-text sm:basis-auto"
+      data-testid="sort-fallback"
+    >
+      {fallbackReason}
+    </span>
   {/if}
 </label>

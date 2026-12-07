@@ -227,7 +227,7 @@ async def test_a_pe_library_under_mobileclip_is_refused_with_the_re_embed_senten
 ) -> None:
     with pytest.raises(EmbeddingSpaceError) as err:
         await require_encoder_for(Target.ITEM)
-    assert err.value.code == 'embedding_model_unavailable'
+    assert (err.value.code, err.value.status) == ('library_encoder_switching', 503)
     assert 'POST /curation/projects/shots/library/encoder/re_embed' in err.value.detail
     assert 're-ingest' not in err.value.detail
 

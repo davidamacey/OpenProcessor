@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Add and remove keywords on one photo or a selection. A keyword is a path such as
+   * Add and remove keywords on one photo or video, or a selection. A keyword is a path such as
    * `Travel/Portugal`; the library's own keywords are suggested while one is typed. The photo's
    * current keywords can each be marked for removal. The server's dry run says what changes
    * before anything is written.
@@ -12,15 +12,18 @@
   import type { Keyword } from '$contracts/ts/libraryWire';
   import { getKeywords, postKeywords } from '$lib/api_libraryMetadata';
   import { EditSession } from '$lib/library/metadataEdit.svelte';
+  import type { MediaNoun } from '$lib/library/mediaKind';
 
   interface Props {
     mediaIds: string[];
     /** The keyword paths the photo has now (one photo); none for a selection. */
     current?: string[];
+    /** What the opened item is called in the sentences; a selection says "photo". */
+    noun?: MediaNoun;
     onclose: () => void;
     onchanged: () => void;
   }
-  let { mediaIds, current = [], onclose, onchanged }: Props = $props();
+  let { mediaIds, current = [], noun = 'photo', onclose, onchanged }: Props = $props();
 
   let draft = $state('');
   let added = $state<string[]>([]);
@@ -108,7 +111,7 @@
 
 <EditDialog
   title="Edit keywords"
-  help="Add keywords to organize photos, or take some away. Nothing is written until you apply."
+  help="Add keywords to organize {noun}s, or take some away. Nothing is written until you apply."
   {session}
   applyLabel="Apply keywords"
   valid={request !== null}
@@ -119,7 +122,7 @@
 >
   {#if current.length > 0}
     <div>
-      <p class="mb-1 text-meta text-fg-2">Keywords on this photo</p>
+      <p class="mb-1 text-meta text-fg-2">Keywords on this {noun}</p>
       <ul class="flex flex-wrap gap-1.5" data-testid="keywords-current">
         {#each current as path (path)}
           {@const out = removed.includes(path)}

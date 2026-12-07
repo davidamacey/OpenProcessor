@@ -21,6 +21,7 @@
   import { rememberViewing } from '$lib/library/gridAnchor';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
+  import { mediaNoun } from '$lib/library/mediaKind';
   import { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { contextOf, photoHref } from '$lib/library/viewerContext';
   import { focusTileWhenShown } from '$lib/library/viewerFocus';
@@ -192,6 +193,7 @@
     <KeywordEditor
       mediaIds={[photo.image_id]}
       current={photo.keywords}
+      noun={mediaNoun(photo)}
       onclose={() => (dialog = null)}
       onchanged={() => void viewer.refresh()}
     />

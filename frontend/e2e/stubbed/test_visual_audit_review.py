@@ -254,6 +254,33 @@ def test_an_empty_queue_shows_its_served_sort_and_leaves_no_item_open(stub, page
     )
 
 
+def test_the_sort_fallback_reason_keeps_a_readable_width_at_430(stub, page, app_url):
+    """At 430 px the Sort select took the whole row and squeezed the served fallback reason into a
+    one-character column at the right edge: the reason now wraps under the select."""
+    _stub_review(
+        stub,
+        empty_uncertainty=True,
+        sort_options=[
+            {
+                'id': 'detector_disagreement_default',
+                'label': 'Least VLM confidence first, then detector confidence',
+            },
+        ],
+        sort_applied='detector_disagreement_default',
+    )
+    page.set_viewport_size({'width': 430, 'height': 900})
+    page.goto(review_url(app_url, 'disagreements'))
+    reason = page.get_by_test_id('sort-fallback')
+    reason.wait_for(timeout=ACTION_TIMEOUT_MS)
+    wait_for_paint(page)
+    box = reason.bounding_box()
+    select = page.get_by_test_id('review-sort').bounding_box()
+    assert box and select, (box, select)
+    assert box['width'] >= 200, box
+    assert box['x'] >= 0 and box['x'] + box['width'] <= 430, box
+    assert box['y'] >= select['y'] + select['height'] - 1, (box, select)  # under the select
+
+
 def test_empty_queue_shows_served_empty_reason_and_links_to_the_probe_control(stub, page, app_url):
     """#36 item 9: GET {API_PREFIX}/review/{tab} serves empty_reason directly
     when total == 0, and /review/tabs serves a top-level empty_state saying

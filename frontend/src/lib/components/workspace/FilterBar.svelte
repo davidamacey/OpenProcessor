@@ -111,7 +111,7 @@
   {/if}
   {#if next && nextHref}
     <a
-      class="chip chip-warn ml-auto"
+      class="chip chip-warn ml-auto max-w-full max-md:h-auto max-md:whitespace-normal"
       href={resolve(nextHref)}
       title={next.detail}
       data-testid="next-step-chip"

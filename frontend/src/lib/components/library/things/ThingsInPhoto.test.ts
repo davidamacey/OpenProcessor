@@ -16,7 +16,8 @@ import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
 
-const photo = { image_id: 'p1' };
+const photo = { image_id: 'p1', media_kind: 'photo' };
+const clip = { image_id: 'v1', media_kind: 'video' };
 const match = (id: string, label: string, score: number) => ({
   meaning_id: id,
   name: id,
@@ -32,6 +33,8 @@ const labels = (el: HTMLElement) =>
     a.textContent?.trim(),
   );
 
+const heading = (el: HTMLElement) => el.querySelector('h2')?.textContent?.trim();
+
 async function mounted(): Promise<HTMLElement> {
   const el = mountUi(ThingsInPhoto, { photo });
   await vi.waitFor(() =>
@@ -45,6 +48,20 @@ beforeEach(() => {
   api.removeThingFromPhoto.mockReset();
   api.getPhotoThings.mockResolvedValue({ meanings: [BEACH, DOGS] });
   toastStore.toasts.length = 0;
+});
+
+describe('ThingsInPhoto heading', () => {
+  beforeEach(() => {
+    api.getPhotoThings.mockReset().mockResolvedValue({ meanings: [BEACH] });
+  });
+
+  it('names a photo a photo', () => {
+    expect(heading(mountUi(ThingsInPhoto, { photo }))).toBe('Things in this photo');
+  });
+
+  it('names a video a video', () => {
+    expect(heading(mountUi(ThingsInPhoto, { photo: clip }))).toBe('Things in this video');
+  });
 });
 
 describe('ThingsInPhoto', () => {

@@ -226,6 +226,8 @@ def require_encoder(
     space_build: EncoderBuild | None,
     served_build: EncoderBuild,
     status: int = 409,
+    code: str = 'embedding_model_unavailable',
+    retry_after: int | None = None,
     remedy: str | None = None,
 ) -> None:
     """Refuse a vector of ``served_build`` for a space registered for ``space_build``.
@@ -243,7 +245,7 @@ def require_encoder(
         remedy=remedy,
     )
     if msg is not None:
-        raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=status)
+        raise EmbeddingSpaceError(code, msg, status=status, retry_after=retry_after)
 
 
 class EmbeddingSpaceMismatch(Exception):  # noqa: N818 - names the broken invariant, like the plan
