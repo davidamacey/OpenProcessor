@@ -1370,3 +1370,19 @@ def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
 @pytest.mark.parametrize('pkg', ['anyio', 'certifi'])
 def test_video_engine_runtime_pins_fixed_python_packages(pkg: str) -> None:
     assert re.search(rf'pip3 install\b[^&|;]*\b{pkg}==', _video_engine_runtime_run())
+
+
+def test_segmenter_build_imports_sam3_and_ml_layer_ships_pkg_resources() -> None:
+    """SAM 3 imports pkg_resources at module load (sam3/model_builder.py); setuptools 82 removed it.
+    The segmenter image once exited at start with ModuleNotFoundError because setuptools floated to
+    84.x: the ML layer pins setuptools below 82 and the builder imports sam3 so a slim breaks the build."""
+    ml_pin = re.search(
+        r'^setuptools==(\d+)\.', (REPO_ROOT / 'requirements-ml.txt').read_text(), re.M
+    )
+    assert ml_pin is not None, 'requirements-ml.txt must pin setuptools'
+    assert int(ml_pin.group(1)) < 82
+    dockerfile = (REPO_ROOT / 'Dockerfile').read_text()
+    seg = dockerfile.split('FROM builder-ml AS builder-segmenter', 1)[1].split(
+        'FROM ml-base AS segmenter', 1
+    )[0]
+    assert "python -c 'import sam3.model_builder'" in seg

@@ -481,12 +481,15 @@ RUN git clone https://github.com/facebookresearch/sam3.git /opt/sam3 \
 # upstream main; no numpy 1.26 wheel exists for Python 3.13), which the ML set's numpy 2.5.5 and
 # ftfy 6.3.1 refuse (docs/research/image_slim_note.md, question 4). Its other requirements are in
 # segmenter-requirements.txt, so the source installs with --no-deps; the segmenter golden of the
-# build wave is the proof that SAM 3 runs on them.
+# build wave is the proof that SAM 3 runs on them. The import below breaks the BUILD, not the start,
+# when a slimmed or upgraded package leaves SAM 3 unimportable (setuptools 82 dropped pkg_resources,
+# which sam3/model_builder.py imports; requirements-ml.txt pins setuptools for that).
 RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-script-location --no-deps \
         -c /tmp/ml.freeze /opt/sam3 \
     && pip freeze --user | LC_ALL=C sort > /tmp/segmenter.freeze \
     && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/segmenter.freeze)" \
     && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
+    && python -c 'import sam3.model_builder' \
     && rm -rf /root/.local/lib/python3.13/site-packages/pip \
         /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
         /root/.local/bin/pip /root/.local/bin/pip3 /root/.local/bin/pip3.13 \
