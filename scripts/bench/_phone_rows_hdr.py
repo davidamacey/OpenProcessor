@@ -115,10 +115,12 @@ def score_hdr(bars: Mapping[str, Bar], counts: HdrCounts) -> list[dict[str, Any]
     ]
 
 
-def sdr_photos(kit: Kit, count: int = SDR_PHOTOS) -> list[Path]:
-    """``count`` public SDR photos of chapter 16's pool (COCO val), the same ones for the same seed."""
+def sdr_photos(kit: Kit) -> list[Path]:
+    """``--files`` (default 200) public SDR photos of chapter 16's pool (COCO val), the same ones for the same seed;
+    a short run is too few for the bars, never a pass."""
     from scripts.bench.library_eval_completeness import Inputs
 
+    count = kit.option('files') or SDR_PHOTOS
     data_root = kit.option('data_root')
     if not data_root:
         raise SetupError('needs --data-root (the folder of the public sets) for the 200 SDR photos')

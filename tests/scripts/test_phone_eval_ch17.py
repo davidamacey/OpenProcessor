@@ -336,6 +336,20 @@ def test_the_hdr_row_waits_for_a_set_that_is_not_fetched_and_names_it(tmp_path: 
     assert 'hdr' in out[0]['reason']
 
 
+def test_the_files_option_sets_how_many_sdr_photos_the_hdr_row_sends(tmp_path: Path) -> None:
+    val = tmp_path / 'data' / 'coco_val2017' / 'val2017'
+    val.mkdir(parents=True)
+    (tmp_path / 'data' / 'op-bench-v1' / 'manifests').mkdir(parents=True)
+    (tmp_path / 'data' / 'op-bench-v1' / 'manifests' / 'coco2k.txt').write_text('')
+    for i in range(6):
+        (val / f'{i:06d}.jpg').write_bytes(b'x')
+    opts: dict[str, Any] = {'data_root': tmp_path / 'data', 'files': 3}
+    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    assert len(hdr_rows.sdr_photos(kit)) == 3
+    with pytest.raises(kit_mod.SetupError, match='the row needs 200'):
+        hdr_rows.sdr_photos(replace(kit, options={**opts, 'files': None}))
+
+
 def test_the_hdr_row_reads_the_upload_address_the_config_model_names(tmp_path: Path) -> None:
     server = HdrServer({})
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))

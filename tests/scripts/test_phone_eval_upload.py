@@ -258,20 +258,25 @@ def fixed_plan(tmp_path: Path, n: int) -> list[Path]:
     return [jpeg(tmp_path / 'plan' / f'f{i}.jpg', shade=30 + 20 * i) for i in range(n)]
 
 
-def make_upload_world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **options: Any
-) -> tuple[kit_mod.Kit, FakeBackup, list[Path]]:
-    server = FakeBackup()
-    paths = fixed_plan(tmp_path, 4)
+def public_data_root(tmp_path: Path) -> Path:
     data_root = tmp_path / 'data'
     (data_root / 'op-bench-v1' / 'manifests').mkdir(parents=True)
     (data_root / 'op-bench-v1' / 'manifests' / 'coco2k.txt').write_text('')
     (data_root / 'coco_val2017' / 'val2017').mkdir(parents=True)
     jpeg(data_root / 'coco_val2017' / 'val2017' / '000001.jpg')
+    return data_root
+
+
+def make_upload_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **options: Any
+) -> tuple[kit_mod.Kit, FakeBackup, list[Path]]:
+    server = FakeBackup()
+    paths = fixed_plan(tmp_path, 4)
+    data_root = public_data_root(tmp_path)
     http = api.PhoneHttp('http://t', 'p', transport=httpx.MockTransport(server.handler))
     opts = {
         'upload_url': 'http://t/phone/v1/uploads/',
-        'limit_bytes': 1_000,
+        'limit_bytes': 1_000_000,
         'key': 'k',
         'data_root': data_root,
         'interop': [6],
@@ -412,6 +417,52 @@ def test_the_upload_row_reads_the_address_and_the_limit_the_config_model_names(
     kit = kit_mod.Kit(http, 'p', sets.WorkTree(tmp_path), 0, {}, timeout=5)
     assert rows.upload_base(kit) == 'http://t/phone/v1/uploads/'
     assert rows.served_limit(kit) == 52_428_800
+
+
+def small_sizes(files: int, _seed: int) -> list[int]:
+    return [10_000 + 1_000 * i for i in range(files)]
+
+
+def test_the_plan_has_as_many_files_as_asked_each_time_the_count_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rows, 'plan_sizes', small_sizes)
+    opts = {'data_root': public_data_root(tmp_path)}
+    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    for files in (5, 3, 6):
+        paths = rows.plan_files(kit, files)
+        assert [p.stat().st_size for p in paths] == small_sizes(files, 0)
+        on_disk = sorted((tmp_path / 'work' / 'upload' / 'files').glob('*.jpg'))
+        assert on_disk == paths  # a smaller plan leaves no file of a larger one
+
+
+def test_a_plan_of_the_same_sizes_is_reused_not_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rows, 'plan_sizes', small_sizes)
+    opts = {'data_root': public_data_root(tmp_path)}
+    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    first = [p.read_bytes() for p in rows.plan_files(kit, 4)]
+    monkeypatch.setattr(live, 'make_upload_plan', lambda *a: pytest.fail('made again'))
+    assert [p.read_bytes() for p in rows.plan_files(kit, 4)] == first
+
+
+def test_the_prepared_plan_and_the_row_draw_the_same_sizes() -> None:
+    assert rows.plan_sizes(200, 7) == live.size_plan(200, random.Random(7))
+
+
+def test_a_plan_with_files_over_the_served_limit_waits_and_sends_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, paths = make_upload_world(tmp_path, monkeypatch, limit_bytes=1_000)
+    monkeypatch.setattr(rows, 'run_one', lambda *a: pytest.fail('a file was sent'))
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    assert [(v['bar'], v['verdict']) for v in out] == [('upload_files_failed', 'not_measured')]
+    assert (
+        f'{len(paths)} of {len(paths)} plan files are over the served upload_max_bytes 1000'
+        in out[0]['reason']
+    )
+    assert 'OP_PHONE_UPLOAD_MAX_BYTES' in out[0]['reason']
 
 
 def test_the_upload_row_waits_for_its_inputs(tmp_path: Path) -> None:
