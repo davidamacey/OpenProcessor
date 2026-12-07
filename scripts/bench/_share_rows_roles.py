@@ -509,6 +509,7 @@ def email(run: Run) -> RowResult:
         not problems,
     )
     res.checks += digest_check(run)
+    res.checks += grantee_digest_check(run)
     res.checks += unsubscribe_check(run, to, invite)
     res.checks += inactive_and_header_checks(run, fx)
     res.checks += chaos_checks(run)
@@ -539,8 +540,9 @@ def wait_titled(
 def digest_check(run: Run) -> list[judge.Check]:
     """Photos added to a shared album tell its owner, one digest per album per window. A guest uploads three photos
     through an upload link (the product tells the owner of an album about photos others add; it sends nothing to
-    the people an owner shares with when the owner adds photos). The rows are due at the end of the window they
-    were written in, so the wait is the window, a tick and slack (``DIGEST_WAIT_S``), after the photos are served."""
+    the people an owner shares with when the owner adds photos: :func:`grantee_digest_check` reads that). The rows
+    are due at the end of the window they were written in, so the wait is the window, a tick and slack
+    (``DIGEST_WAIT_S``), after the photos are served."""
     owner, lib = run.person('owner'), run.world.lib()
     title = f'ek15 digest {secrets.token_hex(3)}'
     fx = album_with_title(run, title, 1)
@@ -575,6 +577,50 @@ def digest_check(run: Run) -> list[judge.Check]:
     ]
     counted = bool(got) and f'{taken} ' in got[0]['subject']
     return [judge.Check('one_digest', f'one digest per album per {w.DIGEST_WINDOW_MINUTES} minutes, naming all {DIGEST_PHOTOS} photos', (taken, len(got), len(extra), got[0]['subject'] if got else None), taken == DIGEST_PHOTOS and len(got) == 1 and len(extra) == 1 and counted and not bad)]  # fmt: skip
+
+
+def grantee_digest_check(run: Run) -> list[judge.Check]:
+    """Photos the owner adds to a shared album tell the person it is shared with, one digest per album per window.
+    The owner shares a new album with the family account, waits for the invitation, then adds
+    ``DIGEST_PHOTOS`` photos in one act: the person gets one digest naming them all after the window, and no second
+    one, and the digest holds no file, place or person."""
+    owner, lib = run.person('owner'), run.world.lib()
+    title = f'ek15 grantee {secrets.token_hex(3)}'
+    fx = album_with_title(run, title, 1)
+    family = run.world.accounts['family']
+    owner.send(
+        'POST',
+        f'{lib}/albums/{fx["album_id"]}/share/grants',
+        json={'user_id': family['user_id'], 'role': 'viewer'},
+    )
+    wait_titled(run, family['email'], title, 1)
+    more = [i.image_id for i in run.manifest.of_kind('plain')[1 : 1 + DIGEST_PHOTOS] if i.image_id]
+    sw.act(owner, lib, f'albums/{fx["album_id"]}/photos', more)
+    got = wait_digests(run, family['email'], title, 1, DIGEST_WAIT_S)
+    extra = wait_digests(run, family['email'], title, 2, POLL_S * 2)
+    bad = [
+        p
+        for m in got[:1]
+        for p in judge.email_problems(
+            m, forbidden_words(run), str(run.world.public_url or run.front.base_url)
+        )
+    ]
+    counted = bool(got) and got[0]['subject'].startswith(f'{len(more)} new in')
+    return [judge.Check('grantee_digest', f'the person an album is shared with gets one digest per {w.DIGEST_WINDOW_MINUTES} minutes naming the {len(more)} photos the owner added', (len(more), len(got), len(extra), got[0]['subject'] if got else None), bool(more) and len(got) == 1 and len(extra) == 1 and counted and not bad)]  # fmt: skip
+
+
+def wait_digests(run: Run, to: str, title: str, count: int, timeout: float) -> list[dict[str, Any]]:
+    """The digests (not the invitation) to ``to`` for the album called ``title``, waiting, bounded."""
+    deadline = time.monotonic() + timeout
+    while True:
+        mine = [
+            m
+            for m in messages(run)
+            if to in m['to'] and title in m['subject'] and ' new in ' in m['subject']
+        ]
+        if len(mine) >= count or time.monotonic() >= deadline:
+            return mine
+        time.sleep(POLL_S)
 
 
 def unsubscribe_check(run: Run, to: str, invite: list[dict[str, Any]]) -> list[judge.Check]:
