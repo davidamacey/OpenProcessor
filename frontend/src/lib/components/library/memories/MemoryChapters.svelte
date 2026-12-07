@@ -48,7 +48,7 @@
               {#if photo.moment?.frame}
                 <FrameTileView
                   frame={photo.moment.frame}
-                  class="aspect-square w-full bg-surface-2"
+                  class="relative aspect-square w-full bg-surface-2"
                 />
               {:else}
                 <img

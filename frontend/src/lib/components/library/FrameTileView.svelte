@@ -2,7 +2,8 @@
   /**
    * The still of a video's moment: its storyboard tile, shown by placing the served sheet behind a
    * window the size of one tile. It covers its box the way `object-cover` does, so a grid tile, a
-   * memory photo and a moment row all show it without the server cutting a picture.
+   * memory photo and a moment row all show it without the server cutting a picture. The caller sets the
+   * position (`relative` or `absolute`): a position class here would fight the caller's in the stylesheet.
    */
   import type { FrameTile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
@@ -16,7 +17,7 @@
 </script>
 
 <span
-  class="pointer-events-none relative block overflow-hidden {extra}"
+  class="pointer-events-none block overflow-hidden {extra}"
   aria-hidden="true"
   data-testid="frame-tile"
 >

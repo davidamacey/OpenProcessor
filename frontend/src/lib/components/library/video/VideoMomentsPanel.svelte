@@ -79,7 +79,10 @@
               class="aspect-video h-10 shrink-0 overflow-hidden rounded-chip bg-surface-2"
               data-testid="video-moment-still"
             >
-              {#if m.frame}<FrameTileView frame={m.frame} class="size-full" />{/if}
+              {#if m.frame}<FrameTileView
+                  frame={m.frame}
+                  class="relative size-full"
+                />{/if}
             </span>
             <Icon name="play" size={14} class="shrink-0 text-fg-2" />
             <span class="w-14 shrink-0 text-body text-fg-1 tabular-nums">
