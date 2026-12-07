@@ -119,6 +119,31 @@ def test_the_wrapped_graph_takes_planes_and_answers_the_argmax(tmp_path: Path) -
     np.testing.assert_allclose(scores, probs.max(axis=2), rtol=1e-5)
 
 
+def test_the_wrapped_graph_casts_the_uint8_input_before_anything_else(tmp_path: Path) -> None:
+    """TensorRT takes a uint8 network input only into a Cast (its ONNX parser refuses a Transpose of
+    it: "first input has type UInt8 but must have type Float, Half, ..."), so the planes are cast to
+    float32 first and the transpose and the source graph's own cast and scale follow."""
+    import onnx
+    from onnx import TensorProto
+
+    classes = len(exp.EXPECTED_CONFIG['alphabet'])
+    source = tmp_path / 'source.onnx'
+    _source_graph(source, np.zeros((3, exp.SLOTS * classes), np.float32))
+
+    model = onnx.load(str(exp.wrap_graph(source, tmp_path / 'wrapped.onnx')))
+    onnx.checker.check_model(model, full_check=True)
+
+    assert model.graph.input[0].type.tensor_type.elem_type == TensorProto.UINT8
+    first = model.graph.node[0]
+    assert first.op_type == 'Cast'
+    assert list(first.input) == ['x']
+    assert [a.i for a in first.attribute if a.name == 'to'] == [TensorProto.FLOAT]
+    assert [n.op_type for n in model.graph.node if 'x' in n.input] == ['Cast']
+    second = model.graph.node[1]
+    assert second.op_type == 'Transpose'
+    assert list(second.input) == list(first.output)
+
+
 def test_a_graph_with_another_input_is_refused(tmp_path: Path) -> None:
     import onnx
     from onnx import TensorProto, helper

@@ -2,7 +2,8 @@
 #
 # Input:
 #   - x: [B, 3, 64, 128] uint8 RGB planes, the picture stretched to the input;
-#        transposed to NHWC and scaled in the graph
+#        cast to float32 first (TensorRT takes uint8 only into a cast), then transposed to NHWC and
+#        scaled in the graph
 #
 # Output (the arg-max over the 37 classes of each of the 10 character slots runs in the graph):
 #   - indices: [B, 10] INT32, best class per slot (the pad class marks an empty slot)
