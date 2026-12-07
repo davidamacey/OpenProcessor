@@ -132,6 +132,7 @@ ml = [
     "onnxruntime-gpu==1.30.0",
     "opencv-python-headless==5.1.0.95",
     "pandas==3.1.1",
+    "setuptools==81.0.0",
     "torch==2.15.0",
     "torchvision==0.29.1",
     "ultralytics-opencv-headless==8.4.220",
