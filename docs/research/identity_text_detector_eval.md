@@ -374,3 +374,5 @@ released ONNX by SHA-256 (`export/export_identity_text_detector.py`).
    ```
    Tests of the helpers: `tests/research_scripts/test_plate_detector.py`; of the set builder:
    `tests/datasets/test_fetch_openimages_plate_detector.py`.
+
+Raw outputs: archived privately, outside the repository.

@@ -158,7 +158,7 @@ eligible reader is adopted when it clears the public half (done for both), rules
 both clear, the higher set P exact match is picked; if their paired interval includes 0, the higher
 batch-32 rate. If neither clears, or rule 1 fails, today's reader stays and lane T1 is not run. Licence
 rule: the code is MIT and the weights' training data are not stated, so an adopted reader is an opt-in
-`text_recognizer` choice and today's reader stays the default until the owner clears the weights' terms.
+`text_recognizer` choice and today's reader stays the default until the owner clears the weights' terms. (Set P outcome, 6 December 2026: the rule 1 failure leaves the plate reader a choice with PP-OCR the default read and lane T1 unrun; the owner's decision that the plate reader ships installed by default, beside PP-OCR, is in the Decision paragraph above and does not rest on set P.)
 
 ## Results
 
@@ -282,3 +282,5 @@ and 2,856.
 ## Reproduce
 
 Public half: `scripts/research/identity_text/read_plates.py openalpr <dataset_root> <out_dir> --readers todays,cct-s-v2-global-model,cct-xs-v2-global-model --stack http://localhost:4603`, then `evaluate.py openalpr <run_dir>`. Dataset: the public `openalpr_endtoend` set, fetched by `scripts/datasets/fetch_openalpr_endtoend.py`. Metrics and intervals are in `score.py` (tests: `tests/research_scripts/test_identity_text.py`). The reader that ships is wired through `OP_IDENTITY_TEXT_MAX_MODE` (`src/config/identity_text.py`) and documented in [OCR.md](../OCR.md).
+
+Raw outputs: archived privately, outside the repository (set P and a hosted model's view of it are in the run).
