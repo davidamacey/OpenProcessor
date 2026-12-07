@@ -73,7 +73,7 @@ def test_a_bare_root_is_not_an_object(paths: StorageRootPaths) -> None:
 def test_paths_come_from_the_existing_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'p'))
     monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path / 'm'))
     monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path / 's'))
@@ -165,7 +165,7 @@ def test_a_store_key_without_a_directory_names_the_setting(paths: StorageRootPat
 def test_the_store_directory_is_the_file_url_of_the_setting(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}/store')
     assert store_local_dir() == tmp_path / 'store'
     assert storage_root_paths().store == tmp_path / 'store'

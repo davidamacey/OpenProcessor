@@ -30,7 +30,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from src.services.curation import region_stage_control
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path))
-    monkeypatch.setattr(curation_config, '_default_curation_config', None)
+    curation_config.base_curation_config.cache_clear()
     record = _Record()
     monkeypatch.setattr(region_stage_control, 'current_project_id', lambda: uuid.UUID(int=77))
     monkeypatch.setattr(region_stage_control, 'pending_region_counts', record.pending)

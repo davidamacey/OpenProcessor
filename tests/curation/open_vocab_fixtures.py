@@ -139,7 +139,7 @@ async def ingested_world(
     """``n`` ingested images (no detections, so no items) in a fake project."""
     root = servable_root(tmp_path, monkeypatch)
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     service = make_service(FakeTriton([]))
     # ingest stores the engine's whole-frame vector in the record's vector table, which is as wide as
     # the encoder; the engine fake answers 3 values unless told otherwise

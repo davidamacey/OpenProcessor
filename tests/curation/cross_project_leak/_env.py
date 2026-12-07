@@ -150,7 +150,7 @@ def leak_env(
     # exactly the segmenter_unreachable warning/activation-error path
     # those routes' bodies exercise (force=true on activate bypasses it).
     monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter-disabled-in-leak-test:8000')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     # Keyed by index (audited), but its 5 s TTL would let wall-clock time
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.

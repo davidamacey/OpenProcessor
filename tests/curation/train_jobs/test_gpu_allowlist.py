@@ -7,6 +7,7 @@ import pytest
 from src.config import GpuArbiterConfig
 from src.services.training import job_models
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
+from tests._gpu_arbiter_config import use_gpu_arbiter_config
 
 
 #
@@ -102,23 +103,15 @@ def test_default_train_gpu_value_uses_smallest_allowed_id_gpu2_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """OP_GPU_ALLOWED_IDS=2 -> default is '2', not '0' (which isn't allowed)."""
-    import src.config.gpu_arbiter as gpu_arbiter_config_module
 
-    monkeypatch.setattr(
-        gpu_arbiter_config_module,
-        '_default_gpu_arbiter_config',
-        GpuArbiterConfig(allowed_gpu_ids=frozenset({2})),
-    )
+    use_gpu_arbiter_config(monkeypatch, GpuArbiterConfig(allowed_gpu_ids=frozenset({2})))
     assert job_models.default_train_gpu_value() == '2'
 
 
 def test_default_train_gpu_value_honors_explicit_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.config.gpu_arbiter as gpu_arbiter_config_module
 
-    monkeypatch.setattr(
-        gpu_arbiter_config_module,
-        '_default_gpu_arbiter_config',
-        GpuArbiterConfig(allowed_gpu_ids=frozenset({0, 2}), default_train_gpus='2'),
+    use_gpu_arbiter_config(
+        monkeypatch, GpuArbiterConfig(allowed_gpu_ids=frozenset({0, 2}), default_train_gpus='2')
     )
     assert job_models.default_train_gpu_value() == '2'
 
@@ -129,12 +122,9 @@ def test_default_train_gpu_value_rejects_env_outside_allowlist(
     """A misconfigured OP_TRAIN_DEFAULT_GPUS outside the allowlist must fail
     loudly (through the same validator specs use) rather than silently
     default to a disallowed GPU."""
-    import src.config.gpu_arbiter as gpu_arbiter_config_module
 
-    monkeypatch.setattr(
-        gpu_arbiter_config_module,
-        '_default_gpu_arbiter_config',
-        GpuArbiterConfig(allowed_gpu_ids=frozenset({0, 2}), default_train_gpus='1'),
+    use_gpu_arbiter_config(
+        monkeypatch, GpuArbiterConfig(allowed_gpu_ids=frozenset({0, 2}), default_train_gpus='1')
     )
     with pytest.raises(ValueError, match='allowed GPU id'):
         job_models.default_train_gpu_value()
@@ -143,13 +133,8 @@ def test_default_train_gpu_value_rejects_env_outside_allowlist(
 def test_spec_default_uses_default_train_gpu_value(monkeypatch: pytest.MonkeyPatch) -> None:
     """TrainJobSpec()/TrainCampaignSpec() with no cuda_visible_devices pick up
     the configured default, not a hardcoded '0'."""
-    import src.config.gpu_arbiter as gpu_arbiter_config_module
 
-    monkeypatch.setattr(
-        gpu_arbiter_config_module,
-        '_default_gpu_arbiter_config',
-        GpuArbiterConfig(allowed_gpu_ids=frozenset({2})),
-    )
+    use_gpu_arbiter_config(monkeypatch, GpuArbiterConfig(allowed_gpu_ids=frozenset({2})))
     spec = TrainJobSpec(dataset_export_dir='/data/exports/x')
     assert spec.cuda_visible_devices == '2'
     campaign = TrainCampaignSpec(runs=[CampaignRunSpec(profile='probe')])

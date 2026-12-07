@@ -359,7 +359,7 @@ def photo_front(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
     root = tmp_path / 'photos'
     root.mkdir()
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     front = PhotoFront(root)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
     return front
@@ -821,3 +821,16 @@ def _system_actor_by_default() -> Iterator[None]:
     finally:
         # A script entry point run in-process binds the whole process; never let that leak.
         session_mod._PROCESS.actor = None  # test-only reset
+
+
+@pytest.fixture(autouse=True)
+def _process_config_caches_cleared() -> Iterator[None]:
+    """A test starts and ends without the per-process config caches (``functools.cache``) another test filled from its env."""
+    from src.config.curation_accessors import base_curation_config
+    from src.config.gpu_arbiter import get_gpu_arbiter_config
+
+    base_curation_config.cache_clear()
+    get_gpu_arbiter_config.cache_clear()
+    yield
+    base_curation_config.cache_clear()
+    get_gpu_arbiter_config.cache_clear()

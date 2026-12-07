@@ -47,7 +47,7 @@ def front(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhotoFront:
     from src.config import curation_accessors
 
     monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     fake = PhotoFront(tmp_path)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: fake)
     return fake

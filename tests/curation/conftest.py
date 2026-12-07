@@ -109,9 +109,9 @@ def curation_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Re-read the curation settings after a test sets an ``OP_UPLOAD_*`` limit."""
     import src.config.curation_accessors as accessors
 
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
     yield
-    accessors._default_curation_config = None
+    accessors.base_curation_config.cache_clear()
 
 
 @pytest.fixture
@@ -171,7 +171,7 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     monkeypatch.delenv('OP_VLM_EXTERNAL_POLICY', raising=False)
 
     # A reachable Triton with an empty repository: an unreachable one is a typed UpstreamError
@@ -252,7 +252,7 @@ def label_ops_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     return tmp_path / 'state'
 
 

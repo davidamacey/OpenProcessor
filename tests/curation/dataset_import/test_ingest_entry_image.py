@@ -54,7 +54,7 @@ def world(tmp_path: Path, photo_front: Any, monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(engine_detect, 'engine_ready', ready)
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     return SimpleNamespace(svc=svc, engine=engine, front=photo_front, tmp=tmp_path)
 
 

@@ -137,7 +137,7 @@ def build_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpsEnv:
     from src.routers.curation import _common, crops_write, router
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
     registry = InMemoryRegistry()
     class_ids = {name: registry.add(name) for name in ('widget', 'gadget', 'gizmo')}
     monkeypatch.setattr(crops_write, 'get_class_registry', lambda: registry)

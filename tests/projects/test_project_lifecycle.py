@@ -23,10 +23,10 @@ def _reset_registry(tmp_path, monkeypatch):
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
+    curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
     yield
-    curation_mod._default_curation_config = None
+    curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
 
 

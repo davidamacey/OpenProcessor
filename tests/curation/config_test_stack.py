@@ -251,7 +251,7 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     import src.config.curation_accessors as curation_config_mod
 
     _install_derived_engine(tmp_path, monkeypatch)
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
 
     registry = InMemoryRegistry()
     registry.add('widget')

@@ -18,8 +18,8 @@ def isolated_state(tmp_path, monkeypatch):
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    curation_mod._default_curation_config = None
+    curation_mod.base_curation_config.cache_clear()
     reset_config_stores()
     yield
     reset_config_stores()
-    curation_mod._default_curation_config = None
+    curation_mod.base_curation_config.cache_clear()

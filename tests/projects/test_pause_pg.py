@@ -148,7 +148,7 @@ def test_pause_publishes_a_global_event(
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
 
     assert app_client.post('/curation/projects/default/pause').status_code == 200
     assert app_client.post('/curation/projects/default/resume').status_code == 200

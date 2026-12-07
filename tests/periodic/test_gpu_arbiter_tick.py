@@ -16,11 +16,12 @@ import psycopg
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
 
-from src.config import GpuArbiterConfig, gpu_arbiter as gpu_arbiter_config_module
+from src.config import GpuArbiterConfig
 from src.config.advisory_locks import GPU_ARBITER
 from src.domain import gpu_arbiter_state as state
 from src.services.periodic import gpu_arbiter, gpu_arbiter_docker as docker_control
 from src.services.periodic.runner import run_periodic
+from tests._gpu_arbiter_config import use_gpu_arbiter_config
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_env')]
@@ -73,7 +74,7 @@ def world(pg, monkeypatch):
         container_gpus=(('vlm', frozenset({2})), ('triton-server', None)),
         bakeoff_host_gpus=None,
     )
-    monkeypatch.setattr(gpu_arbiter_config_module, '_default_gpu_arbiter_config', config)
+    use_gpu_arbiter_config(monkeypatch, config)
     vlm = FakeContainer('vlm', 'running')
     triton = FakeContainer('triton-server', 'running')
     client = FakeClient(vlm, triton)
@@ -260,9 +261,7 @@ def test_a_tick_that_cannot_take_the_lock_does_nothing(world) -> None:
 
 def test_an_unconfigured_deployment_is_a_noop(world, monkeypatch) -> None:
     pg, project, client = world
-    monkeypatch.setattr(
-        gpu_arbiter_config_module, '_default_gpu_arbiter_config', GpuArbiterConfig()
-    )
+    use_gpu_arbiter_config(monkeypatch, GpuArbiterConfig())
     hold(pg, project, 'probe')
 
     assert tick() == {'skipped': 'no GPU-resident services configured'}

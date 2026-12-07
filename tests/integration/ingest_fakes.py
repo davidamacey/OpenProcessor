@@ -213,7 +213,7 @@ def curation_app(
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(state_dir or temp_root / 'op_test_state'))
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
 
     try:
         with TestClient(main_module.app) as c:

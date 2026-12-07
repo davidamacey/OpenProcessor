@@ -106,7 +106,7 @@ async def test_a_paused_region_stage_runs_nothing_and_loses_nothing(
     import src.config.curation_accessors as curation_config
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(curation_config, '_default_curation_config', None)
+    curation_config.base_curation_config.cache_clear()
     state_dir = tmp_path / 'state' / 'projects' / 'default'
     state_dir.mkdir(parents=True, exist_ok=True)
     (state_dir / REGION_STAGE_PAUSED_FLAG_NAME).touch()

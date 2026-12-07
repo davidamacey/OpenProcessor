@@ -123,7 +123,7 @@ def servable_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path.resolve()
     monkeypatch.setattr(image_serving, '_configured_roots', lambda *_args, **_kwargs: (root,))
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     return root
 
 

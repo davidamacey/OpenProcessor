@@ -57,7 +57,7 @@ def clean_arbiter_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     for name in _ARBITER_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     # Force the singleton to be rebuilt from the (patched) env.
-    monkeypatch.setattr(gpu_arbiter_config_module, '_default_gpu_arbiter_config', None)
+    gpu_arbiter_config_module.get_gpu_arbiter_config.cache_clear()
     return monkeypatch
 
 

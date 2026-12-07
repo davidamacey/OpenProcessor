@@ -46,5 +46,5 @@ async def test_the_box_limit_is_the_configured_value_and_not_lowered_by_box_spac
     embedding_registry.add(new_space(Target.BOX, 'other_model'))
     assert await readers.max_boxes_per_write() == 74
     monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '30')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     assert await readers.max_boxes_per_write() == 30

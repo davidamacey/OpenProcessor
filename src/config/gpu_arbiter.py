@@ -41,6 +41,7 @@ intersects its GPU set, regardless of claim size (see
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cache
 
 from src.config.env import env_str
 from src.config.footprint import HOME_FOOTPRINTS, footprint
@@ -239,9 +240,7 @@ class GpuArbiterConfig:
         return gpu_id in self.allowed_gpu_ids
 
 
-_default_gpu_arbiter_config: GpuArbiterConfig | None = None
-
-
+@cache
 def get_gpu_arbiter_config() -> GpuArbiterConfig:
     """Module-level default ``GpuArbiterConfig`` instance.
 
@@ -249,9 +248,7 @@ def get_gpu_arbiter_config() -> GpuArbiterConfig:
     ``OP_GPU_*`` env vars take effect for every
     consumer (the lifespan reconcile loop, training-job GPU validation,
     the bake-off router). Like the other ``OP_*`` config it is resolved
-    once per process — set the env before startup.
+    once per process (:func:`functools.cache`) — set the env before startup;
+    a test calls ``get_gpu_arbiter_config.cache_clear()``.
     """
-    global _default_gpu_arbiter_config  # noqa: PLW0603 - lazily-built module singleton
-    if _default_gpu_arbiter_config is None:
-        _default_gpu_arbiter_config = GpuArbiterConfig.from_env()
-    return _default_gpu_arbiter_config
+    return GpuArbiterConfig.from_env()

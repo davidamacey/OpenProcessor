@@ -87,7 +87,7 @@ def test_a_photo_is_found_by_its_key_through_the_store(
     from src.core.exceptions import RequestRejectedError
     from src.services.curation.image_serving import derived_photo
 
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path / 'photos'))
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     kept = f'store/projects/12/originals/ab/{SHA}'
