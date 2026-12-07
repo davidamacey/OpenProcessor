@@ -102,6 +102,8 @@ from curation.cross_project_leak._store_scope import (
     files_of_project,
     store_files,
 )
+from src.services.models.triton_control import TritonControlService
+from tests.embedding_spaces._seed import shipped_engines
 
 
 if TYPE_CHECKING:
@@ -617,6 +619,12 @@ def test_every_library_route_stays_inside_the_library(
     # no engine and no front run here: a drawn box finds no face (the face is kept without a vector), and the
     # phone's verify asks a front only for a copy whose bytes match
     monkeypatch.setattr(engine_inference, 'detect_faces', no_face_found)
+
+    async def every_model_ready(_self: object) -> list[dict[str, str]]:
+        return [{'name': n, 'version': '1', 'state': 'READY'} for n in shipped_engines()]
+
+    # the model server is dead in this sweep; choosing the library's encoder asks it which models are built and loaded
+    monkeypatch.setattr(TritonControlService, 'get_repository_index', every_model_ready)
     monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)
     record = get_project_registry().snapshot()[LIBRARY_SLUG]
     assert record.kind == 'library'

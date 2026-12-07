@@ -490,9 +490,10 @@ def test_fresh_install_sets_a_working_primary_ingest_detector(shimmed: Shimmed) 
     )
 
 
+# The frame engine runs the uint8 face builds; the FP32 pair loads on demand and is not required.
 CORE_REQUIRED_MODELS = (
-    'yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,'
-    'arcface_w600k_r50_uint8,pe_image_encoder,pe_crop_encoder'
+    'yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
+    'pe_image_encoder,pe_crop_encoder'
 )
 
 

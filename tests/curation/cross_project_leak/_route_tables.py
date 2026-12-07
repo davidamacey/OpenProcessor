@@ -617,11 +617,17 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('PUT', '/library/culling/profile'): lambda _p: {
         'json': {'thresholds': {}, 'weights': {}, 'expected_revision': 0}
     },
+    # the library holds the install's encoder (PE); choosing the other is a real switch. It saves the choice in the
+    # settings row (revision +1) and queues the re-embed builds; the path 'library/encoder' sorts before
+    # 'library/settings', so the settings edit below names the revision after the choice
+    ('PUT', '/library/encoder'): lambda p: {
+        'json': {'encoder': 'mobileclip', 'expected_revision': int(p['settings_revision'])}
+    },
     ('PATCH', '/library/settings'): lambda p: {
         'json': {
             'memories_enabled': True,
             'storage_tree': True,
-            'expected_revision': int(p['settings_revision']),
+            'expected_revision': int(p['settings_revision']) + 1,
         }
     },
     # stacks: the world's stack holds its third and fourth photos; a new one joins the last two

@@ -99,7 +99,7 @@ def test_a_stand_in_on_the_api_image_does_not_inherit_the_api_healthcheck(
 def test_the_harness_gives_the_install_owner_an_email_after_the_migrations() -> None:
     service = _services('compose.yml')['harness-owner-email']
     assert service['depends_on']['db-migrate']['condition'] == 'service_completed_successfully'
-    script = ' '.join(service['entrypoint'])
+    script = ' '.join(service['command'])
     assert 'WHERE is_owner AND email IS NULL' in script
     assert _env(service)['OWNER_EMAIL'] == '${OP_TEST_OWNER_EMAIL:-owner@harness.test}'
     assert '@' in _env(service)['OWNER_EMAIL'].rsplit(':-', 1)[1]

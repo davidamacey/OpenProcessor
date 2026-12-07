@@ -24,6 +24,9 @@ services:
       # the swap journal: the upgrade is skipped while it is open (scripts/db/migrate.py)
       - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/verify-data/state/maintenance:ro
 
+  harness-owner-email:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+
   fake-triton:
     image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
 

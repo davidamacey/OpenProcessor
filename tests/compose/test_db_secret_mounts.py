@@ -80,6 +80,8 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
         'periodic-worker': {'app'},
         'backup-worker': {'app', 'owner', 'super', 'vector'},
         'db-migrate': set(ALL_ROLES),
+        # sets the install owner's email on the table owner's role (test-only one-shot)
+        'harness-owner-email': {'owner'},
     },
 }
 

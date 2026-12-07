@@ -221,23 +221,29 @@ services:
 
   # The install owner's row is made by the migrations with no email, and the accounts kit's `--owner-email` and the
   # sharing evaluation's invitations need one. This one-shot gives it OP_TEST_OWNER_EMAIL (default
-  # owner@harness.test) as a psql client of the harness's own PostgreSQL once the schema exists; it never changes
-  # an owner that already has an address.
+  # owner@harness.test) once the schema exists; it never changes an owner that already has an address. It runs on
+  # the api image (psycopg, no second image to build) with the table owner's role only, not the super role.
   harness-owner-email:
-    image: *postgres_image
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     restart: "no"
-    environment:
-      OWNER_EMAIL: ${OP_TEST_OWNER_EMAIL:-owner@harness.test}
-    entrypoint:
-      - sh
+    healthcheck:
+      disable: true
+    command:
+      - python
       - -c
       - |
-        PGPASSWORD="$$(cat /run/secrets/op_pg/super_password)" exec psql -h postgres -U op_super -d openprocessor \
-          -v ON_ERROR_STOP=1 -v email="$$OWNER_EMAIL" <<'SQL'
-        UPDATE users SET email = :'email' WHERE is_owner AND email IS NULL;
-        SQL
+        import os, psycopg
+        with open(os.environ['OP_DB_OWNER_PASSWORD_FILE'], encoding='utf-8') as handle:
+            password = handle.read().strip()
+        with psycopg.connect(host='postgres', dbname='openprocessor', user='op_owner', password=password) as conn:
+            conn.execute(
+                'UPDATE users SET email = %s WHERE is_owner AND email IS NULL', (os.environ['OWNER_EMAIL'],)
+            )
+    environment:
+      OWNER_EMAIL: ${OP_TEST_OWNER_EMAIL:-owner@harness.test}
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
     volumes:
-      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
     depends_on:
       db-migrate:
         condition: service_completed_successfully
