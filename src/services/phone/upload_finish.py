@@ -5,7 +5,10 @@ and imohash, refusing it (and removing it) when the SHA-256 is not the one the p
 
 * an ``original`` is ingested through ``ingest_uploaded`` as one photo with ``source = 'phone'``, the
   phone's local reference hash as its identifier: a new photo is ``ingested``, one the library already
-  holds is a ``duplicate``;
+  holds is a ``duplicate``. A file the front found to open as a video (``video_extension``: the landing
+  name has no extension and the phone sends no file name) takes the same call, which registers it as a
+  library item through the one video registration the folder scan uses; the answer headers are the same
+  (``OP-Image-Id`` is the video's image id) and its analysis is queued, never run here;
 * a member (an edited render, its recipe, a Live clip) is kept in the store and recorded on the photo of
   ``OP-Of`` through ``record_photo_files`` (which takes the original's lock, so an erasure cannot run
   between the two). The original must already be in the library: a member of a photo the server does
@@ -17,7 +20,6 @@ The front and the engine are called with no database session open.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from src.clients import photo_path
@@ -31,6 +33,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.library_files import NewPhotoFile
 from src.db.session import async_session_factory, project_tx
+from src.domain import phone_words
 from src.domain.gps_track import TRACKS_READER_VERSION
 from src.domain.video_codec import facts_of_streams
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
@@ -79,6 +82,16 @@ async def _adopt(admitted: Admitted, path: str) -> AdoptAnswer:
         raise UploadRefusedError('storage_unavailable') from None
 
 
+def _refusal_of_failed(error_kind: str | None, *, is_video: bool) -> UploadRefusedError:
+    """What a file the ingest could not take is told to the phone: a busy store is a retry later and
+    anything else is a file
+    that does not read as what it is (a photo or a video) and will not read on another try."""
+    if error_kind == ERROR_KIND_KEEP_FAILED:
+        return UploadRefusedError('storage_unavailable')
+    words = phone_words.UPLOAD_UNREADABLE_VIDEO_WORDS if is_video else None
+    return UploadRefusedError('format_undetected', words)
+
+
 async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOutcome:
     request = UploadedRequest(
         project_key=admitted.project_key,
@@ -88,7 +101,7 @@ async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOu
                 index=0,
                 key=adopted.landing_key,
                 identifier=admitted.facts.local_ref,
-                extension=PurePosixPath(adopted.landing_key).suffix.lower(),
+                extension=adopted.video_extension or '',
                 size=adopted.size,
                 imohash=adopted.imohash,
                 sha256=adopted.sha256,
@@ -101,8 +114,7 @@ async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOu
         raise UploadRefusedError('storage_unavailable') from None
     result = batch.results[0]
     if result.status == 'failed':
-        busy = result.error_kind == ERROR_KIND_KEEP_FAILED
-        raise UploadRefusedError('storage_unavailable' if busy else 'format_undetected')
+        raise _refusal_of_failed(result.error_kind, is_video=adopted.video_extension is not None)
     return UploadOutcome(
         result.image_id, 'duplicate' if result.status == 'duplicate' else 'ingested'
     )
@@ -156,7 +168,7 @@ async def finish_upload(admitted: Admitted, path: str) -> UploadOutcome:
     """Take the finished file at ``path`` (tusd's own file) into the library.
 
     Raises :class:`UploadRefusedError`: ``digest_mismatch``, ``upload_original_unknown`` (a member whose
-    original is gone), ``format_undetected`` (not a photo) or ``storage_unavailable`` (retry later).
+    original is gone), ``format_undetected`` (not a photo or a video that reads) or ``storage_unavailable`` (retry later).
     """
     of = admitted.facts.of
     photo_key = None if of is None else await original_key(admitted)

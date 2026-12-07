@@ -50,6 +50,9 @@ const CONTENT_ID_KEYS: [&str; 2] = ["Keys:ContentIdentifier", "QuickTime:Content
 const HLG: i64 = 18;
 const PQ: i64 = 16;
 
+/// The bytes of a file's start [`Container::of_head`] needs to decide.
+pub const HEAD_BYTES: usize = 12;
+
 /// The container family of the file, from its major brand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Container {
@@ -69,6 +72,34 @@ impl Container {
             Self::Mp4 => "mp4",
             Self::Mov => "mov",
             Self::ThreeGp => "3gp",
+        }
+    }
+
+    /// The file extension the library lists this container under (`examples/formats/accepted.tsv`).
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => ".mp4",
+            Self::Mov => ".mov",
+            Self::ThreeGp => ".3gp",
+        }
+    }
+
+    /// The container a file's first bytes name, `None` for anything else (a photo, an audio-only
+    /// brand the library does not list, a type of file the library does not take as a video).
+    ///
+    /// An ISO base media file (ISO/IEC 14496-12) starts with an `ftyp` box: a 4-byte size, `ftyp`,
+    /// then the major brand; a HEIC or AVIF photo has the same box with a brand of its own (`heic`,
+    /// `mif1`, `avif`), which no container maps. A QuickTime movie may open with its `wide`, `mdat`
+    /// or `moov` atom and carry no `ftyp` (the layout QuickTime itself wrote before ISO base media,
+    /// <https://developer.apple.com/documentation/quicktime-file-format>). At least [`HEAD_BYTES`]
+    /// bytes are needed to decide; a shorter head is `None`.
+    #[must_use]
+    pub fn of_head(head: &[u8]) -> Option<Self> {
+        match head.get(4..8)? {
+            b"ftyp" => Self::from_brand(std::str::from_utf8(head.get(8..12)?).ok()?),
+            b"moov" | b"mdat" | b"wide" => Some(Self::Mov),
+            _ => None,
         }
     }
 
@@ -428,6 +459,50 @@ mod tests {
         ] {
             assert_eq!(Container::from_brand(brand), want, "{brand}");
         }
+    }
+
+    fn ftyp(brand: [u8; 4]) -> Vec<u8> {
+        [&[0, 0, 0, 0x18][..], b"ftyp", &brand, &[0; 12]].concat()
+    }
+
+    #[test]
+    fn the_first_bytes_of_a_video_name_its_container_and_those_of_a_photo_name_none() {
+        for (brand, want) in [
+            (b"isom", Some(Container::Mp4)),
+            (b"mp42", Some(Container::Mp4)),
+            (b"qt  ", Some(Container::Mov)),
+            (b"3gp4", Some(Container::ThreeGp)),
+            (b"heic", None),
+            (b"mif1", None),
+            (b"avif", None),
+        ] {
+            assert_eq!(Container::of_head(&ftyp(*brand)), want, "{brand:?}");
+        }
+        assert_eq!(Container::Mp4.extension(), ".mp4");
+        assert_eq!(Container::Mov.extension(), ".mov");
+        assert_eq!(Container::ThreeGp.extension(), ".3gp");
+    }
+
+    #[test]
+    fn a_quicktime_movie_that_opens_with_an_atom_and_no_ftyp_is_a_mov() {
+        for atom in [b"moov", b"mdat", b"wide"] {
+            let head = [&[0, 0, 0, 8][..], atom, &[0; 4]].concat();
+            assert_eq!(Container::of_head(&head), Some(Container::Mov));
+        }
+    }
+
+    #[test]
+    fn a_jpeg_a_png_and_a_head_too_short_to_decide_name_no_container() {
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1,
+        ];
+        let png = [
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D,
+        ];
+        assert_eq!(Container::of_head(&jpeg), None);
+        assert_eq!(Container::of_head(&png), None);
+        assert_eq!(Container::of_head(b"\0\0\0\x18ftyp"), None);
+        assert_eq!(Container::of_head(&[]), None);
     }
 
     #[test]

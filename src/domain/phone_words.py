@@ -119,6 +119,7 @@ UPLOAD_REQUEST_WORDS: Final = (
     'Update the app or the server so they match.'
 )
 UPLOAD_UNREADABLE_WORDS: Final = 'This file could not be read as a photo, so it was not kept.'
+UPLOAD_UNREADABLE_VIDEO_WORDS: Final = 'This file could not be read as a video, so it was not kept.'
 UPLOAD_BUSY_WORDS: Final = 'The server cannot take this file just now. The phone will try again.'
 
 

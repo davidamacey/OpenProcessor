@@ -78,6 +78,7 @@ async fn a_finished_upload_is_landed_and_answered_with_its_key_and_hashes() {
         assert_eq!(body["sha256"], sha);
         assert_eq!(body["size"], data.len());
         assert_eq!(body["imohash"].as_str().unwrap().len(), 32);
+        assert!(body["video_extension"].is_null(), "{body}");
         let key = body["landing_key"].as_str().unwrap();
         assert!(key.starts_with(&format!("landing/9201/{sha}.")), "{key}");
         assert_eq!(std::fs::read(shared_folders().0.join(key)).unwrap(), data);

@@ -43,7 +43,7 @@ def device_of_key(credential: uuid.UUID) -> Any:
 IMAGE = 'c0ffee00' * 4
 AUTH = 'Bearer op_abc_secret'
 ADOPTED = AdoptAnswer(
-    landing_key='landing/7/0f3a9c1e5b7d.JPG',
+    landing_key=f'landing/7/{SHA}.5c1f6a9e-2f0b-4b0e-9d54-0a1e6c7b8d90.0',
     sha256=SHA,
     imohash='1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c',
     size=3_481_920,
@@ -103,6 +103,7 @@ class World:
         self.open_sessions = 0
         self.sessions_open_during_calls: list[int] = []
         self.adopt_error: Exception | None = None
+        self.adopt_answer: AdoptAnswer = ADOPTED
         self.keep_answer: Any = SimpleNamespace(key='store/projects/7/originals/ab/' + 'ab' * 32)
         self.ingest: IngestResult | Exception = IngestResult(status='success', image_id=IMAGE)
         self.adopted: list[tuple[int, str, str]] = []
@@ -142,7 +143,7 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
             w.adopted.append((project_key, path, sha))
             if w.adopt_error is not None:
                 raise w.adopt_error
-            return ADOPTED
+            return w.adopt_answer
 
         async def keep(self, project_key: int, keys: list[str]) -> list[Any]:
             w.sessions_open_during_calls.append(w.open_sessions)
