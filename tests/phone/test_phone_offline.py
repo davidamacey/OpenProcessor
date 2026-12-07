@@ -76,7 +76,7 @@ def test_the_defaults_are_the_interface_values(monkeypatch: pytest.MonkeyPatch) 
     s = _settings(monkeypatch)
     assert (s.sync_page, s.tombstone_days, s.upload_expire_hours) == (1_000, 60, 72)
     assert str(s.upload_root) == '/data/store/phone-uploads'
-    assert s.upload_max_bytes == 50 * 1024 * 1024  # the served ingest upload limit
+    assert s.upload_max_bytes == 4 * 1024**3  # 4 GiB
 
 
 def test_the_upload_address_is_the_public_host_with_https_and_the_upload_port(
@@ -799,6 +799,13 @@ def test_the_config_names_the_upload_address_from_settings_never_from_the_host_h
     answered = served.get('/library/phone/config', headers={'Host': 'proxy.internal:8080'})
     assert answered.status_code == 200
     assert answered.json()['upload_base_url'] == 'https://photos.example.org:4617/phone/v1/uploads/'
+
+
+def test_the_config_serves_four_gib_as_the_default_upload_limit(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PHONE_UPLOAD_MAX_BYTES', raising=False)
+    assert served.get('/library/phone/config').json()['upload_max_bytes'] == 4_294_967_296
 
 
 def test_the_config_serves_the_limits_the_kinds_and_every_refusal_sentence(

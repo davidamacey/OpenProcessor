@@ -5,8 +5,8 @@ service's three (:func:`upload_max_bytes`, :func:`upload_expire_hours`, :func:`u
 they are used, so a test can set them; :class:`PhoneSettings` is what the configuration route serves, and
 holds the same values (it calls those readers).
 
-``OP_PHONE_UPLOAD_MAX_BYTES`` defaults to the served ingest limit of one file (``MAX_FILE_SIZE_MB``): the
-phone is refused at creation with the same number the upload dialog shows. ``OP_PHONE_UPLOAD_EXPIRE_H``
+``OP_PHONE_UPLOAD_MAX_BYTES`` defaults to 4 GiB so a long phone video backs up (tus resumes it chunk by
+chunk; the person's storage quota still bounds the total); a larger file is refused at creation. ``OP_PHONE_UPLOAD_EXPIRE_H``
 is how long an unfinished upload may sit before the daily sweep removes it. ``OP_PHONE_UPLOAD_ROOT`` is
 the folder tusd writes to and the Rust front's ``adopt_upload`` reads from; it is on the same volume as
 the landing folder, so the move is a rename.
@@ -30,7 +30,6 @@ from urllib.parse import urlsplit
 
 from src.config.env import EnvError, env_bool, env_int, env_optional_str, env_str
 from src.config.library_secrets import cropwright_port
-from src.config.settings import get_settings
 
 
 PUBLIC_URL_VAR: Final = 'OP_PUBLIC_URL'
@@ -44,6 +43,7 @@ SYNC_PAGE_DEFAULT: Final = 1_000
 TOMBSTONE_DAYS_ENV: Final = 'OP_PHONE_TOMBSTONE_DAYS'
 TOMBSTONE_DAYS_DEFAULT: Final = 60
 UPLOAD_MAX_BYTES_VAR: Final = 'OP_PHONE_UPLOAD_MAX_BYTES'
+UPLOAD_MAX_BYTES_DEFAULT: Final = 4 * 1024**3
 UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
 UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 HINTS_VAR: Final = 'OP_PHONE_HINTS'
@@ -94,9 +94,8 @@ def local_ca_pin() -> str | None:
 
 
 def upload_max_bytes() -> int:
-    """The largest file a phone may upload, in bytes. ``0`` or unset is the served ingest limit."""
-    value = env_int(UPLOAD_MAX_BYTES_VAR, 0, minimum=0)
-    return value or get_settings().max_file_size_bytes
+    """The largest file a phone may upload, in bytes (default 4 GiB)."""
+    return env_int(UPLOAD_MAX_BYTES_VAR, UPLOAD_MAX_BYTES_DEFAULT, minimum=1)
 
 
 def upload_expire_hours() -> int:
@@ -166,8 +165,8 @@ class PhoneSettings:
 
     @classmethod
     def from_env(cls) -> Self:
-        """``OP_PHONE_SYNC_PAGE``, ``OP_PHONE_TOMBSTONE_DAYS``, ``OP_PHONE_UPLOAD_MAX_BYTES`` (default the
-        served ingest upload limit), ``OP_PHONE_UPLOAD_EXPIRE_H``, ``OP_PHONE_UPLOAD_ROOT``,
+        """``OP_PHONE_SYNC_PAGE``, ``OP_PHONE_TOMBSTONE_DAYS``, ``OP_PHONE_UPLOAD_MAX_BYTES`` (default
+        4 GiB), ``OP_PHONE_UPLOAD_EXPIRE_H``, ``OP_PHONE_UPLOAD_ROOT``,
         ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL``, ``PHONE_UPLOAD_PORT``,
         ``OP_PHONE_HINTS``, ``OP_PHONE_TITLE_DRAFTS`` and ``OP_TLS_LOCAL_CA``."""
         public = _public_origin()

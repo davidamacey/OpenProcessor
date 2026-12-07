@@ -738,7 +738,7 @@ services:
       - -hooks-http-timeout=90s
       - -hooks-http-retry=0
       - -hooks-enabled-events=pre-create,pre-finish,post-terminate
-      - -max-size=${OP_PHONE_UPLOAD_MAX_BYTES:-0}
+      - -max-size=${OP_PHONE_UPLOAD_MAX_BYTES:-4294967296}
       - -network-timeout=120s
       - -disable-download
       - -disable-cors

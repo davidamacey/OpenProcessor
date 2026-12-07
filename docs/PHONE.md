@@ -104,7 +104,7 @@ and the last error, and "Forget" to end its key.
 |---|---|
 | The server cannot be reached | Check both ports are open (`./openprocessor network status`). "This server's certificate is not the one this phone was connected to": scan the code on the Phones page again |
 | Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
-| A photo shows under Failed | Its row names the reason; a very large file may exceed `OP_PHONE_UPLOAD_MAX_BYTES` |
+| A photo shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
 | The phone was forgotten | Pair it again |
 
 To report a problem, use the list in [phone_device_testing.md](phone_device_testing.md#report-a-problem).

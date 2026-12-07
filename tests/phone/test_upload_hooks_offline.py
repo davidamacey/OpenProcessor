@@ -197,10 +197,11 @@ async def test_a_member_names_its_original_and_the_facts_come_from_upload_metada
 
 
 @pytest.mark.asyncio
-async def test_the_limit_is_the_served_ingest_limit_unless_set(world: World) -> None:
-    from src.config.settings import get_settings
-
-    cap = get_settings().max_file_size_bytes
+async def test_the_limit_is_the_served_ingest_limit_unless_set(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PHONE_UPLOAD_MAX_BYTES', raising=False)
+    cap = 4 * 1024**3
     assert refusal_of(await create(hook('pre-create', size=cap + 1)))[1] == 'upload_too_large'
     assert 'ChangeFileInfo' in await create(hook('pre-create', size=cap))
 
