@@ -135,3 +135,92 @@ def test_the_digest_window_of_the_kit_is_the_products() -> None:
 
     assert DIGEST_WINDOW.total_seconds() == w.DIGEST_WINDOW_MINUTES * 60
     assert DIGEST_WINDOW.total_seconds() + 60 < roles.DIGEST_WAIT_S
+
+
+def _grantee_run(sent: list[Any]) -> tuple[Any, Any, dict[str, str]]:
+    """A run whose owner records what it sends, and an album maker that remembers the title it was given."""
+    title_of: dict[str, str] = {}
+
+    def send(*a: Any, **k: Any) -> Any:
+        sent.append((a, k))
+        return SimpleNamespace()
+
+    plain = [SimpleNamespace(image_id=f'img{n}') for n in range(5)]
+    run = SimpleNamespace(
+        person=lambda _n: SimpleNamespace(send=send),
+        world=SimpleNamespace(
+            lib=lambda: '/lib',
+            accounts={'family': {'email': 'family@example.test', 'user_id': 'u1'}},
+            public_url=None,
+        ),
+        front=SimpleNamespace(base_url='https://op.example'),
+        manifest=SimpleNamespace(of_kind=lambda _k: plain),
+    )
+
+    def album(_run: Any, title: str, _photos: int) -> dict[str, str]:
+        title_of['t'] = title
+        return {'album_id': 'a1', 'share_id': 's1'}
+
+    return run, album, title_of
+
+
+def _patch_waits(monkeypatch: pytest.MonkeyPatch, roles: Any, album: Any, mails: Any) -> None:
+    monkeypatch.setattr(roles, 'album_with_title', album)
+    monkeypatch.setattr(roles, 'wait_titled', lambda *_a, **_k: [])
+    monkeypatch.setattr(roles, 'messages', mails)
+    monkeypatch.setattr(roles.judge, 'email_problems', lambda *_a: [])
+    monkeypatch.setattr(roles, 'forbidden_words', lambda _r: [])
+    monkeypatch.setattr(roles.time, 'sleep', lambda _s: None)
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(roles.time, 'monotonic', lambda: next(ticks) * 10.0)
+
+
+def test_the_grantee_digest_row_adds_photos_as_the_owner_and_reads_the_one_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.bench import _share_rows_roles as roles
+
+    sent: list[Any] = []
+    adds: list[Any] = []
+    run, album, title_of = _grantee_run(sent)
+
+    def mails(_r: Any) -> list[dict[str, Any]]:
+        if not adds:
+            return []
+        title = title_of['t']
+        return [
+            {'subject': f'3 new in {title}', 'to': ['family@example.test']},
+            {'subject': '5 new in another album', 'to': ['family@example.test']},
+            {'subject': f'3 new in {title}', 'to': ['owner@example.test']},
+        ]
+
+    def act(*a: Any, **_k: Any) -> None:
+        adds.append(a)
+
+    _patch_waits(monkeypatch, roles, album, mails)
+    monkeypatch.setattr(roles.sw, 'act', act)
+    (check,) = roles.grantee_digest_check(run)
+    assert check.name == 'grantee_digest'
+    assert check.ok
+    assert check.measured[:3] == (3, 1, 1)
+    assert [a[3] for a in adds] == [['img1', 'img2', 'img3']]
+    assert sent[0][0][:2] == ('POST', '/lib/albums/a1/share/grants')
+
+
+def test_the_grantee_digest_row_fails_on_a_second_digest_or_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.bench import _share_rows_roles as roles
+
+    run, album, title_of = _grantee_run([])
+    box: list[dict[str, Any]] = []
+    _patch_waits(monkeypatch, roles, album, lambda _r: list(box))
+    monkeypatch.setattr(roles.sw, 'act', lambda *_a, **_k: None)
+    (none,) = roles.grantee_digest_check(run)
+    assert not none.ok
+    box.extend(
+        {'subject': f'3 new in {title_of["t"]}', 'to': ['family@example.test']} for _ in range(2)
+    )
+    _patch_waits(monkeypatch, roles, album, lambda _r: list(box))
+    (twice,) = roles.grantee_digest_check(run)
+    assert not twice.ok

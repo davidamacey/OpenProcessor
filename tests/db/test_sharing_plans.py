@@ -376,6 +376,18 @@ def test_s3_the_shares_of_a_person_read_the_grant_and_membership_indexes(world) 
     _no_scan(paged, 'share_grants', 'user_group_members', 'album_shares')
 
 
+def test_s22_the_audience_of_a_share_reads_its_grants_and_their_groups_by_index(world) -> None:
+    """The people an upload or an owner's add tells: one page of candidates by key, each judged by ``op_share_role``
+    (whose own plan S21 reads), among 100,000 people and 20,000 shares."""
+    share = world['lib'].share
+    first = _system_plan(world, directory.grantees_of_share_stmt(share, after=0, limit=500))
+    assert 'ix_share_grants_share' in first or 'uq_share_grants_' in first, first
+    assert 'pk_user_group_members' in first or 'ix_user_group_members' in first, first
+    _no_scan(first, 'share_grants', 'user_group_members', 'users')
+    paged = _system_plan(world, directory.grantees_of_share_stmt(share, after=10, limit=500))
+    _no_scan(paged, 'share_grants', 'user_group_members', 'users')
+
+
 def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world) -> None:
     album = _system_plan(world, directory.album_share_by_id_stmt(world['lib'].project))
     assert 'uq_album_shares_share_id' in album, album

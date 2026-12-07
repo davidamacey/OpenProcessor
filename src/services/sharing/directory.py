@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from src.db.repos import people_directory as repo
+from src.db.repos import people_directory as repo, share_directory
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.domain.share_words import PEOPLE_FOUND_MAX, PEOPLE_QUERY_MAX, PEOPLE_QUERY_MIN
 
@@ -24,6 +24,9 @@ if TYPE_CHECKING:
     from collections.abc import Collection
 
 MASK = '***'
+AUDIENCE_PAGE = 500
+"""Candidates the audience of a share judges in one read (a share holds at most ``MAX_GRANTS`` grants of up to
+``MAX_GROUP_MEMBERS`` people each)."""
 
 
 class PeopleRequestError(Exception):
@@ -76,6 +79,27 @@ async def active_keys(public_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, int]
             deployment_tx(session, 'people directory'),
         ):
             return await repo.active_by_public_id(session, public_ids)
+
+
+async def audience(share_key: int) -> list[int]:
+    """The keys of the people an album share reaches now (direct grants, and group grants unless the person
+    left), read a page of candidates at a time; ``op_share_role`` judges each, so a person who is not active,
+    or a share whose library owner is not, is absent."""
+    keys: list[int] = []
+    after = 0
+    with system_actor('people directory: the audience of a share'):
+        async with (
+            async_session_factory()() as session,
+            deployment_tx(session, 'people directory'),
+        ):
+            while page := await share_directory.grantees_of_share(
+                session, share_key, after=after, limit=AUDIENCE_PAGE
+            ):
+                keys.extend(key for key, role in page if role is not None)
+                after = page[-1][0]
+                if len(page) < AUDIENCE_PAGE:
+                    break
+    return keys
 
 
 async def search(query: str) -> list[Pick]:

@@ -8,13 +8,16 @@ the server has no mail account or no public address (``OP_SMTP_HOST``, ``OP_PUBL
 set one up holds no rows. A payload holds wire ids and counts only, except an ``account_link`` row, which holds
 the setup or reset link until it is sent.
 
-The photos added to one album are many rows with one key prefix per person and album (:func:`photos_added_key`);
-every row written inside a window is due at its end (:func:`digest_due`), and the tick sends one email for them.
+The photos added to one album are rows with one key prefix per person and album (:func:`photos_added_key`), each
+naming up to :data:`MAX_PHOTO_IDS` photos (:func:`tell_photos_added`, the one writer: an owner told of a guest's
+upload and the people an album is shared with are told through it); every row written inside a window is due at
+its end (:func:`digest_due`), and the tick sends one email for them.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
@@ -27,6 +30,8 @@ from src.domain.wire_ids import parse_dashed
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MAX_PHOTO_IDS: Final = 2000
@@ -43,10 +48,18 @@ def email_enabled() -> bool:
     return smtp_settings() is not None and account_settings().public_origin is not None
 
 
-def photos_added_key(share_id: uuid.UUID | str, user_key: int, photo_id: uuid.UUID | str) -> str:
-    """The ``dedupe_key`` of one added photo for one person: rows of one album and person share the prefix
-    :func:`photos_added_prefix`, and a repeated event (the same photo) writes no second row."""
-    return f'{photos_added_prefix(share_id, user_key)}{photo_id}'
+def photos_added_key(
+    share_id: uuid.UUID | str,
+    user_key: int,
+    window_end: dt.datetime,
+    photo_ids: Iterable[uuid.UUID | str],
+) -> str:
+    """The ``dedupe_key`` of one row of added photos for one person: rows of one album and person share the
+    prefix :func:`photos_added_prefix`, and the same photos told in the same window (a repeated event, a resumed
+    job's chunk) write no second row. Other photos of the window, or the same ones in a later window, do."""
+    named = ','.join(sorted(str(p) for p in photo_ids))
+    digest = hashlib.blake2b(named.encode(), digest_size=16).hexdigest()
+    return f'{photos_added_prefix(share_id, user_key)}{int(window_end.timestamp())}:{digest}'
 
 
 def photos_added_prefix(share_id: uuid.UUID | str, user_key: int) -> str:
@@ -57,6 +70,14 @@ def digest_due(now: dt.datetime) -> dt.datetime:
     """The end of the digest window ``now`` falls in: every row of a window is due at the same moment."""
     seconds = int(DIGEST_WINDOW.total_seconds())
     return dt.datetime.fromtimestamp((int(now.timestamp()) // seconds + 1) * seconds, dt.UTC)
+
+
+def _dashed(value: object) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        msg = 'photo ids must be wire ids'
+        raise OutboxError(msg) from None
 
 
 def _wire_id(name: str, value: object) -> None:
@@ -113,3 +134,40 @@ async def enqueue(
         send_after=send_after,
     )
     return True
+
+
+async def tell_photos_added(
+    session: AsyncSession,
+    share_id: uuid.UUID | str,
+    user_keys: Iterable[int],
+    image_ids: Iterable[uuid.UUID | str],
+    *,
+    now: dt.datetime | None = None,
+) -> None:
+    """Tell each person of ``user_keys`` that these photos were added to the album share ``share_id``: for each
+    person, one ``photos_added`` row per :data:`MAX_PHOTO_IDS` photos (every row names its photos, as the tick
+    counts them at send time under the share rule), all due at the end of the digest window ``now`` falls in, so
+    the tick folds a window's rows into one email. The rows are written by one statement per
+    :data:`~src.db.repos.notifications.INSERT_BATCH`, in the caller's transaction. Nothing is written for no
+    person, no photo, or while email is not set up.
+
+    Raises:
+        OutboxError: a share id or photo id that is not a wire id.
+    """
+    people = sorted(set(user_keys))
+    photos = sorted({_dashed(p) for p in image_ids})
+    if not people or not photos or not email_enabled():
+        return
+    due = digest_due(now or dt.datetime.now(dt.UTC))
+    rows: list[notifications.OutboxRow] = []
+    for start in range(0, len(photos), MAX_PHOTO_IDS):
+        named = photos[start : start + MAX_PHOTO_IDS]
+        payload = {'share_id': str(share_id), 'photo_ids': named}
+        _check('photos_added', payload)
+        rows.extend(
+            notifications.OutboxRow(
+                person, 'photos_added', payload, photos_added_key(share_id, person, due, named), due
+            )
+            for person in people
+        )
+    await notifications.insert_outbox_many(session, rows)

@@ -499,31 +499,42 @@ def _link_id(s: Shared, key: int) -> uuid.UUID:
 
 
 @pytest.mark.asyncio
+async def test_the_owner_is_told_of_the_photos_of_one_upload_through_the_one_writer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One email for each album per window: the row waits for the window's end, not for the next minute, and it
+    names its photos (the tick counts the digest from them: a row that names none is a digest of 0 photos)."""
+    told: list[tuple[Any, ...]] = []
+
+    async def tell(_session: Any, share: Any, people: Any, photos: Any) -> None:
+        told.append((share, list(people), list(photos)))
+
+    monkeypatch.setattr(uploads, 'tell_photos_added', tell)
+    who = _who()
+    photos = [uuid.uuid4().hex for _ in range(3)]
+    await uploads._tell_owner(object(), who, 4, photos)
+    assert told == [(who.share_id, [4], photos)]
+
+
+@pytest.mark.asyncio
 async def test_the_photos_of_one_upload_are_due_together_at_the_end_of_the_digest_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One email for each album per window: a row written now waits for the window's end, not for the next minute."""
-    written: list[dict[str, Any]] = []
+    from src.db.repos import notifications
 
-    async def enqueue(
-        _session: Any,
-        user_key: int,
-        kind: str,
-        _payload: dict[str, Any],
-        dedupe_key: str,
-        send_after: Any = None,
-    ) -> bool:
-        written.append(
-            {'user': user_key, 'kind': kind, 'key': dedupe_key, 'send_after': send_after}
-        )
-        return True
+    rows: list[Any] = []
 
-    monkeypatch.setattr(uploads, 'enqueue', enqueue)
+    async def many(_session: Any, batch: Any) -> None:
+        rows.extend(batch)
+
+    monkeypatch.setattr(notifications, 'insert_outbox_many', many)
+    monkeypatch.setattr(outbox, 'email_enabled', lambda: True)
     before = dt.datetime.now(dt.UTC)
-    await uploads._tell_owner(object(), _who(), 4, [uuid.uuid4().hex for _ in range(3)])
+    photos = [uuid.uuid4().hex for _ in range(3)]
+    await uploads._tell_owner(object(), _who(), 4, photos)
     after = dt.datetime.now(dt.UTC)
-    assert len(written) == 3
-    due = {row['send_after'] for row in written}
-    assert len(due) == 1
-    assert due <= {outbox.digest_due(before), outbox.digest_due(after)}
-    assert next(iter(due)) > before
+    (row,) = rows
+    assert row.user_key == 4
+    assert sorted(row.payload['photo_ids']) == sorted(str(uuid.UUID(p)) for p in photos)
+    assert row.send_after in {outbox.digest_due(before), outbox.digest_due(after)}
+    assert row.send_after > before

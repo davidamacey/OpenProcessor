@@ -11,6 +11,8 @@ before anyone is bound to a library. Each lookup is by a unique key and returns 
 * S3 a person's shares: the candidates are the person's direct grants and the grants of their groups (the two
   partial indexes and ``ix_user_group_members_user``); each candidate is then judged by ``op_share_role``,
   the one place the grant rule is written, so this statement holds no second copy of it.
+* S22 the people an album share reaches, a page of candidate keys at a time (:func:`grantees_of_share`), each
+  judged by ``op_share_role``.
 * S4 an album share by its wire id (``uq_album_shares_share_id``), S14 a partner share by its wire id
   (``uq_partner_shares_partner_id``).
 """
@@ -270,6 +272,41 @@ async def share_role(session: AsyncSession, share_key: int, user_key: int) -> st
     """The role the person holds in the album share, or ``None``: the database's ``op_share_role``."""
     stmt = select(func.op_share_role(literal(share_key, BigInteger), literal(user_key, BigInteger)))
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+def grantees_of_share_stmt(share_key: int, *, after: int, limit: int) -> Select[*tuple[Any, ...]]:
+    """S22: ``limit`` candidates after the person key ``after``, in key order: the people the share's direct
+    grants name and the members of the groups it names (``ix_share_grants_share``, then the grantee keys and
+    ``pk_user_group_members``), each with the role ``op_share_role`` gives them in the share, ``NULL`` for a
+    candidate the grant rule leaves out (an exit row, a person who is not active, a library whose owner is
+    not). The cut is made before the rule is applied, so one page judges at most ``limit`` people."""
+    candidates = union(
+        select(ShareGrant.grantee_user_key.label('user_key')).where(
+            ShareGrant.share_key == share_key, ShareGrant.grantee_user_key.is_not(None)
+        ),
+        select(UserGroupMember.user_key.label('user_key'))
+        .join(ShareGrant, ShareGrant.grantee_group_key == UserGroupMember.group_key)
+        .where(ShareGrant.share_key == share_key),
+    ).subquery('candidates')
+    page = (
+        select(candidates.c.user_key)
+        .where(candidates.c.user_key > after)
+        .order_by(candidates.c.user_key)
+        .limit(limit)
+        .subquery('page')
+    )
+    return select(
+        page.c.user_key,
+        func.op_share_role(literal(share_key, BigInteger), page.c.user_key).label('role'),
+    ).order_by(page.c.user_key)
+
+
+async def grantees_of_share(
+    session: AsyncSession, share_key: int, *, after: int, limit: int
+) -> list[tuple[int, str | None]]:
+    """S22: see :func:`grantees_of_share_stmt`; ``(person key, role or None)`` for each candidate of the page."""
+    rows = await session.execute(grantees_of_share_stmt(share_key, after=after, limit=limit))
+    return [(row[0], row[1]) for row in rows]
 
 
 async def shares_of_person(

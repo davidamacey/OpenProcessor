@@ -25,7 +25,6 @@ trash.
 
 from __future__ import annotations
 
-import datetime as dt
 import logging
 import uuid
 from dataclasses import dataclass
@@ -44,7 +43,7 @@ from src.domain.share_words import (
     SHARE_UPLOAD_LIMIT_WORDS,
     link_uploads_sentence,
 )
-from src.domain.wire_ids import parse_dashed, to_uuid
+from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.internal_ingest import ShareTargetAnswer
 from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection, TrashRequest
 from src.schemas.curation.sharing import LinkUploads, UploadGuest
@@ -54,12 +53,13 @@ from src.services.library import album_members
 from src.services.library.annotations import run_photo_act, trash_act
 from src.services.rejections import rejection
 from src.services.sharing import views
-from src.services.sharing.email.outbox import digest_due, enqueue, photos_added_key
+from src.services.sharing.email.outbox import tell_photos_added
 from src.services.sharing.guard import AlbumSource, LinkAlbum, ShareScope
 from src.services.sharing.refusals import not_found
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     from collections.abc import Awaitable, Callable
 
     from src.schemas.curation.internal_ingest import UploadedRequest
@@ -261,29 +261,25 @@ async def _record(
         )
         await _tell_owner(session, who, owner, added)
         album = await _album_wire_id(session, scope, who)
-    await _add_to_album(scope, album, added)
+    await _add_to_album(scope, album, added, who)
 
 
 async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str]) -> None:
-    """One ``photos_added`` row for each photo added. Every row written in one digest window is due at its end,
-    so the tick folds them into one email for the album (``DIGEST_WINDOW``)."""
-    due = digest_due(dt.datetime.now(dt.UTC))
-    for image_id in added:
-        await enqueue(
-            session,
-            owner,
-            'photos_added',
-            {'share_id': str(who.share_id)},
-            photos_added_key(who.share_id, owner, to_uuid(image_id)),
-            send_after=due,
-        )
+    """The owner's ``photos_added`` rows for the photos added: due at the end of the digest window, so the tick
+    folds them into one email for the album."""
+    await tell_photos_added(session, who.share_id, [owner], added)
 
 
-async def _add_to_album(scope: ShareScope, album: str, image_ids: list[str]) -> None:
+async def _add_to_album(scope: ShareScope, album: str, image_ids: list[str], who: Uploader) -> None:
+    """Add the photos to the album; the people it is shared with are told, but not the contributor who sent them."""
     if image_ids:
         selection = LibrarySelection(image_ids=image_ids)
         await album_members.change_members(
-            scope.project_id, album, 'add', TrashRequest(selection=selection)
+            scope.project_id,
+            album,
+            'add',
+            TrashRequest(selection=selection),
+            added_by=who.contributor,
         )
 
 
@@ -308,7 +304,7 @@ async def add_existing(scope: ShareScope, who: Uploader, image_ids: list[str]) -
             added = [i for i in image_ids if keys.get(i) in shown]
             await _tell_owner(session, who, owner, added)
             album = await _album_wire_id(session, scope, who)
-        await _add_to_album(scope, album, added)
+        await _add_to_album(scope, album, added, who)
     return len(added)
 
 
