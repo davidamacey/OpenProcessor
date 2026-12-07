@@ -11,7 +11,8 @@ Two analysers, two ledger kinds, so a changed reader re-reads the stored boxes w
   with no vehicle is settled with nothing found, without an engine call.
 * ``identity_text_read``: the stored plate boxes at least :data:`IDENTITY_TEXT_READ_MIN_PX` high are read by both
   readers (the pair read the workspace's re-read uses, :func:`~src.services.curation.region_text_reread.read_item`)
-  and the readings stored through ``apply``. A photo with no plate box settles with nothing read.
+  and the readings stored through ``apply``. A photo whose stored plates are all under that floor settles as
+  ``below_read_floor`` (found, too small to read), one with no plate box left to read as ``no_plate``.
 
 A photo settles as ``done`` with a reason (``no_vehicle``, ``no_plate``) rather than ``skipped``: the work list
 (:func:`~src.db.repos.analysers.photos_needing`) lists every row that is not ``done``, so a skipped photo would be
@@ -80,6 +81,7 @@ NO_VEHICLE: Final = 'no_vehicle'
 NO_PLATE: Final = 'no_plate'
 FILE_MISSING: Final = 'file_missing'
 OUTSIDE_VEHICLE: Final = 'outside_vehicle'
+BELOW_READ_FLOOR: Final = 'below_read_floor'
 WHOLE_PHOTO: Final = (0.0, 0.0, 1.0, 1.0)
 """The whole photo as a region of the engine call: the detector letterboxes it to its input size."""
 
@@ -92,6 +94,7 @@ OWN_COUNTS: Final = (
     'file_missing',
     'outside_vehicle',
     'boxes_asked',
+    'below_read_floor',
 )
 
 
@@ -385,16 +388,38 @@ async def read_plates(
     counts['photos'] += len(photo_keys)
     counts['boxes_asked'] += len(reads)
     with_plates = {p.photo_key for p in photos}
-    counts[NO_PLATE] += len(photo_keys) - len(with_plates)
+    reasons = await _unread_reasons(
+        ctx, project, [k for k in photo_keys if k not in with_plates], plan
+    )
+    counts[BELOW_READ_FLOOR] += sum(r == BELOW_READ_FLOOR for r in reasons.values())
+    counts[NO_PLATE] += sum(r == NO_PLATE for r in reasons.values())
     ledger = [
-        LedgerEntry(
-            k, READ_KIND, plan.read_analyser, 'done', None if k in with_plates else NO_PLATE
-        )
-        for k in photo_keys
+        LedgerEntry(k, READ_KIND, plan.read_analyser, 'done', reasons.get(k)) for k in photo_keys
     ]
     async with ctx.session() as session:
         await write_reads(session, project, reads, counts)
         await record_ledger(session, project, ledger)
+
+
+async def _unread_reasons(
+    ctx: JobContext, project: uuid.UUID, photo_keys: Sequence[int], plan: Plan
+) -> dict[int, str]:
+    """Why each of ``photo_keys`` (photos with no plate box to read) has nothing read: ``below_read_floor``
+    when it holds a stored plate box under :data:`IDENTITY_TEXT_READ_MIN_PX` (found, too small to read), else
+    ``no_plate``. A found plate the readers cannot read is not a photo without a plate."""
+    if not photo_keys:
+        return {}
+    async with ctx.session() as session:
+        small = await text_boxes_of_photos(
+            session,
+            project,
+            photo_keys,
+            detector=plan.profile.detector_model,
+            min_height_px=0.0,
+            per_photo=1,
+        )
+    found = {p.photo_key for p in small}
+    return {k: BELOW_READ_FLOOR if k in found else NO_PLATE for k in photo_keys}
 
 
 async def _read_photo(
