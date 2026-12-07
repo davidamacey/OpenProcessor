@@ -53,6 +53,9 @@
 #   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+14 (Cropwright, 5184, to N+584)
 #   OP_DATA_DIR / --data-dir DIR     keep the database, queue and upload-store data under DIR (absolute;
 #                                    an SSD); created if missing, the store owned by uid 1000
+#   OP_BACKUP_DIR / --backup-dir DIR keep the library backup (the default backup place) under DIR (absolute;
+#                                    another disk than the database); created if missing; written to .env so
+#                                    every later `./openprocessor backup ...` mounts the same folder
 #   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
 #                                    (absolute; mounted read-only at /data/source)
 #   OP_SOURCE_EXTRA_ROOTS / --extra-source-root ALIAS=DIR   more photo folders, alias=/host/folder (the flag
@@ -3306,6 +3309,8 @@ Usage: setup-openprocessor.sh [options]
                           address also narrows Cropwright to that interface
   --port-base N           shift the 46xx port block to N..N+14 (Cropwright, 5184, to N+584)
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
+  --backup-dir DIR        folder of the library backup (absolute path, ideally another disk than the database);
+                          kept in .env as OP_BACKUP_DIR, so every backup command uses it; a re-run keeps it
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
   --extra-source-root ALIAS=DIR
                           one more photo folder (a second drive, a share), read-only in every service that
@@ -3399,6 +3404,7 @@ EOF
         TRANSCRIBE_TOKEN_SRC=""
         OP_PORT_BASE="${OP_PORT_BASE:-}"
         OP_DATA_DIR="${OP_DATA_DIR:-}"
+        OP_BACKUP_DIR="${OP_BACKUP_DIR:-}"
         OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
         OP_SOURCE_EXTRA_ROOTS="${OP_SOURCE_EXTRA_ROOTS:-}"
         OP_MODEL_CACHE_DIR="${OP_MODEL_CACHE_DIR:-}"
@@ -3536,6 +3542,10 @@ EOF
                 --data-dir)
                     need_arg "$@"
                     OP_DATA_DIR="$2"; shift 2
+                    ;;
+                --backup-dir)
+                    need_arg "$@"
+                    OP_BACKUP_DIR="$2"; shift 2
                     ;;
                 --source-root)
                     need_arg "$@"
@@ -3722,6 +3732,9 @@ EOF
         OP_BIND_ADDRESS="$b"
         if [[ -n "$OP_DATA_DIR" && "$OP_DATA_DIR" != /* ]]; then
             die "--data-dir must be an absolute path (got '${OP_DATA_DIR}')" "$EXIT_USAGE"
+        fi
+        if [[ -n "$OP_BACKUP_DIR" && "$OP_BACKUP_DIR" != /* ]]; then
+            die "--backup-dir / OP_BACKUP_DIR must be an absolute path (got '${OP_BACKUP_DIR}')" "$EXIT_USAGE"
         fi
         if [[ -n "$OP_SOURCE_ROOT_HOST" && "$OP_SOURCE_ROOT_HOST" != /* ]]; then
             die "--source-root must be an absolute path (got '${OP_SOURCE_ROOT_HOST}')" "$EXIT_USAGE"
@@ -4458,6 +4471,9 @@ EOF
         # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
         # recorded by an earlier run) is left alone.
         [[ -z "$OP_DATA_DIR" ]] || env_set OP_DATA_DIR "$OP_DATA_DIR"
+        # The backup folder is recorded the same way: a value given only to this run (flag or environment)
+        # would otherwise be forgotten, and later backup commands would mount the empty default folder.
+        [[ -z "$OP_BACKUP_DIR" ]] || env_set OP_BACKUP_DIR "$OP_BACKUP_DIR"
         # Likewise the model cache folder and the offline switch: only an explicit option or setting
         # changes what an earlier run recorded.
         [[ -z "$OP_MODEL_CACHE_DIR" ]] || env_set OP_MODEL_CACHE_DIR "$OP_MODEL_CACHE_DIR"
@@ -4694,6 +4710,10 @@ EOF
         for d in models data data/samples data/source library-backup; do
             mkdir -p "${OP_DIR}/${d}"
         done
+        # A chosen backup folder is made here as this user, before compose can create it as root.
+        if [[ -n "$OP_BACKUP_DIR" && "$OP_DRY_RUN" != 1 ]]; then
+            mkdir -p "$OP_BACKUP_DIR" || die "could not create ${OP_BACKUP_DIR} (--backup-dir / OP_BACKUP_DIR)"
+        fi
         # The model cache folders (the default ones inside the install dir, or OP_MODEL_CACHE_DIR): made
         # here as this user, before compose can create them as root. A dry run makes none.
         if [[ "$OP_DRY_RUN" == 1 ]]; then
