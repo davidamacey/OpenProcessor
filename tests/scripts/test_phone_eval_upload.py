@@ -593,3 +593,67 @@ def test_the_trigger_cost_waits_for_its_flags_and_refuses_an_unsafe_function_pat
         )[0]['bar']
         == 'trigger_cost_overhead_fraction'
     )
+
+
+def too_large_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: up.Outcome
+) -> tuple[kit_mod.Kit, FakeBackup, list[Path]]:
+    """Four plan files; the two largest are refused by the fake service with ``refusal``, the rest are kept."""
+    kit, server, paths = make_upload_world(tmp_path, monkeypatch)
+    for i, path in enumerate(paths[2:], start=1):
+        path.write_bytes(path.read_bytes() + b'\0' * (50_000 * i))
+    kept = rows.run_one
+
+    def run(k: kit_mod.Kit, path: Path, protocol: str, *a: Any) -> up.Outcome:
+        if path in paths[2:]:
+            return refusal
+        return kept(k, path, protocol, *a)
+
+    monkeypatch.setattr(rows, 'run_one', run)
+    return kit, server, paths
+
+
+PHOTO_TOO_LARGE = up.Outcome(
+    status=413, body='{"detail": {"error": "photo_too_large"}}', protocol='tus'
+)
+
+
+def test_photos_above_the_engine_limit_are_refused_as_designed_not_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, _ = too_large_world(tmp_path, monkeypatch, PHOTO_TOO_LARGE)
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    got = {v['bar']: v for v in out}
+    failed = got['upload_files_failed']
+    assert failed['verdict'] == 'pass', failed
+    assert failed['refused_as_designed'] == 2
+    assert got['upload_sha256_not_kept']['verdict'] == 'pass'
+    assert got['upload_second_run_files_sent']['verdict'] == 'pass'
+
+
+def test_any_other_refusal_of_a_plan_file_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = up.Outcome(status=413, body='{"detail": {"error": "quota_exceeded"}}')
+    kit, server, _ = too_large_world(tmp_path, monkeypatch, other)
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    failed = next(v for v in out if v['bar'] == 'upload_files_failed')
+    assert failed['verdict'] == 'fail'
+    assert failed.get('refused_as_designed', 0) == 0
+
+
+def test_a_too_large_refusal_of_a_file_below_one_that_was_kept_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, server, paths = make_upload_world(tmp_path, monkeypatch)
+    paths[3].write_bytes(paths[3].read_bytes() + b'\0' * 100_000)
+    kept = rows.run_one
+    monkeypatch.setattr(
+        rows,
+        'run_one',
+        lambda k, path, protocol, *a: (
+            PHOTO_TOO_LARGE if path == paths[0] else kept(k, path, protocol, *a)
+        ),
+    )
+    out = rows.row_upload(kit, relaxed('upload'), transport=refusing_transport(server))
+    assert next(v for v in out if v['bar'] == 'upload_files_failed')['verdict'] == 'fail'

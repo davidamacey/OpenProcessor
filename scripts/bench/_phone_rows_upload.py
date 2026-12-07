@@ -55,6 +55,8 @@ BATCH_VERIFY = 500  # VerifyRequest items at most (section 8 item 4)
 FILES = 200
 CUTS = 10
 TOLERATED_RESULTS = ('ingested', 'duplicate')
+REFUSED_TOO_LARGE = 413
+PHOTO_TOO_LARGE = 'photo_too_large'
 KEPT = 'kept'
 ABSENT = 'absent'
 RESULT_KEYS = ('status', 'state', 'result')
@@ -175,6 +177,21 @@ def require_within_limit(paths: Sequence[Path], limit: int | None) -> None:
         )
 
 
+def refused_as_designed(paths: Sequence[Path], outcomes: Sequence[Outcome]) -> set[int]:
+    """Plan files the service refused with 413 ``photo_too_large``: a photo above the engine's file limit, which the
+    limit it learns from the refusals (no kept file is larger than a refused one) makes a designed refusal, not a
+    failure. Any other refusal, and a ``photo_too_large`` for a file smaller than a kept one, stays a failure."""
+    sizes = [p.stat().st_size for p in paths]
+    refused = {
+        i
+        for i, o in enumerate(outcomes)
+        if o.status == REFUSED_TOO_LARGE and PHOTO_TOO_LARGE in o.body
+    }
+    kept = [sizes[i] for i, o in enumerate(outcomes) if i not in refused and o.ok]
+    largest_kept = max(kept, default=0)
+    return {i for i in refused if sizes[i] > largest_kept}
+
+
 def run_one(
     kit: Kit, path: Path, protocol: str, headers: Mapping[str, str], base: str, client: httpx.Client
 ) -> Outcome:
@@ -218,13 +235,19 @@ def row_upload(
             )
         )
         refusals = refusal_rows(kit, bars, client, base, device, key, limit)
-    failed = [i for i, o in enumerate(outcomes) if not (o.ok and o.result in TOLERATED_RESULTS)]
+    refused = refused_as_designed(paths, outcomes)
+    failed = [
+        i
+        for i, o in enumerate(outcomes)
+        if i not in refused and not (o.ok and o.result in TOLERATED_RESULTS)
+    ]
+    expected = [i for i in range(len(paths)) if i not in refused]
     items = [
-        {'ref': str(i), 'image_id': f['image_id'], 'sha256': f['sha256']}
-        for i, f in enumerate(facts)
+        {'ref': str(i), 'image_id': facts[i]['image_id'], 'sha256': facts[i]['sha256']}
+        for i in expected
     ]
     kept = asked(http, '/phone/backup/verify', device, items, BATCH_VERIFY)
-    mismatched = sum(1 for i in range(len(paths)) if kept.get(str(i)) != KEPT)
+    mismatched = sum(1 for i in expected if kept.get(str(i)) != KEPT)
     stored = timeline_total(http) - before
     again = asked(
         http,
@@ -241,26 +264,27 @@ def row_upload(
             bars,
             'upload_files_failed',
             len(failed),
-            len(paths),
+            len(expected),
+            refused_as_designed=len(refused),
             cuts_made=cuts,
             cuts_by_protocol=by_protocol,
             failed_files=failed[:20],
         ),
-        score(bars, 'upload_sha256_not_kept', mismatched, len(paths)),
-        score(bars, 'upload_duplicates_stored', max(stored - len(paths), 0), len(paths)),
-        score(bars, 'upload_second_run_files_sent', resent, len(paths)),
+        score(bars, 'upload_sha256_not_kept', mismatched, len(expected)),
+        score(bars, 'upload_duplicates_stored', max(stored - len(expected), 0), len(expected)),
+        score(bars, 'upload_second_run_files_sent', resent, len(expected)),
         *refusals,
         creation_log_row(kit, bars, outcomes),
     ]
     if kit.timing:
-        total = sum(f['size'] for f in facts)
+        total = sum(facts[i]['size'] for i in expected)
         out.append(
             recorded(
                 'upload_timing',
                 megabytes=total / 1e6,
                 seconds=seconds,
                 megabytes_per_second=total / 1e6 / max(seconds, 1e-9),
-                files=len(paths),
+                files=len(expected),
             )
         )
     return out
