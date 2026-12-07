@@ -47,7 +47,7 @@ from _library9_frame import (
     psycopg_style as _psycopg,
     seeded_registry,
 )
-from _library_people_seed import seed_people
+from _library_people_seed import SEED_TIMEOUT_S, seed_people
 from _plan_seed import analyse
 from _storage_seed import analyser
 
@@ -64,10 +64,7 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
 
-# Measured seeds at -n 1, load 25-30: people_planner 430 s, planner 138 s, library_planner 118 s;
-# 1,200 s is about three times the heaviest, so load cannot fake a red and a hung seed still ends.
-SETUP_TIMEOUT_S = 1200
-pytestmark = [pytest.mark.db, pytest.mark.timeout(SETUP_TIMEOUT_S)]
+pytestmark = [pytest.mark.db, pytest.mark.timeout(SEED_TIMEOUT_S)]
 
 PERSONS = 30_000
 PINNED_EVERY = 300

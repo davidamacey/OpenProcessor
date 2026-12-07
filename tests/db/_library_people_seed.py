@@ -61,6 +61,12 @@ BLURRED = (0.4, 20)
 """``det_score`` and longest side of a face that fails it."""
 
 
+# Measured seeds at -n 1, load 25-30: people_planner 430 s, planner 138 s, library_planner 118 s.
+# A module that seeds the people world sets this as its timeout: about three times the heaviest,
+# so host load cannot fake a red and a hung seed still ends.
+SEED_TIMEOUT_S = 1200
+
+
 def look(axis: int) -> np.ndarray:
     """A unit vector along one axis of the face space: two looks are at cosine 0."""
     v = np.zeros(DIM, np.float32)

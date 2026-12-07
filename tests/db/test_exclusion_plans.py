@@ -25,7 +25,7 @@ import _library_people_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain, app_plan_with_bodies
-from _library_people_seed import text_world
+from _library_people_seed import SEED_TIMEOUT_S, text_world
 from _research_seed import make_profile
 from _vector_world import _plan_run
 
@@ -55,7 +55,7 @@ from src.services.library import query
 from src.services.library.exclusion_filters import ViewFilter, view_filter_of
 
 
-pytestmark = pytest.mark.db
+pytestmark = [pytest.mark.db, pytest.mark.timeout(SEED_TIMEOUT_S)]
 
 _PROJECT, _PERSON = uuid.UUID(int=2), 987_654_321
 _PROBED = ('faces', 'face_state', 'photo_exclusions', 'exclusion_candidates')
