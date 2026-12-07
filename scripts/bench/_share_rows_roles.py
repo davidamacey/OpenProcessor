@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final
 from scripts.bench import (
     _share_judge as judge,
     _share_planted as planted,
+    _share_prepare as prep,
     _share_wire as w,
     _share_world as sw,
 )
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 WAIT_S: Final = 240.0  # a one-minute tick plus slack
 DIGEST_WAIT_S: Final = (w.DIGEST_WINDOW_MINUTES + 3) * 60.0
 RETRY_WAIT_S: Final = 600.0
+DIGEST_PHOTOS: Final = 3
 POLL_S: Final = 5.0
 GUEST: Final = 'Ek15 Guest'
 CRAFTED: Final = (
@@ -506,28 +508,73 @@ def email(run: Run) -> RowResult:
         problems[:5],
         not problems,
     )
-    res.checks += digest_check(run, fx, to)
+    res.checks += digest_check(run)
     res.checks += unsubscribe_check(run, to, invite)
     res.checks += inactive_and_header_checks(run, fx)
-    res.checks += chaos_checks(run, fx)
+    res.checks += chaos_checks(run)
     return res
 
 
-def digest_check(run: Run, fx: dict[str, str], to: str) -> list[judge.Check]:
-    """Photos added to a shared album: one digest per album per 15 minutes, its count taken when it is sent."""
-    plain = [i.image_id for i in run.manifest.of_kind('plain')[3:6] if i.image_id]
-    sw.act(run.person('owner'), run.world.lib(), f'albums/{fx["album_id"]}/photos', plain)
-    got = wait_for(run, to, 2, DIGEST_WAIT_S)
-    extra = wait_for(run, to, 3, POLL_S * 2)
-    digest = [m for m in got if m['subject'] != 'invitation'][-1:]
+def album_with_title(run: Run, title: str, photos: int) -> dict[str, str]:
+    """A shared album of ``photos`` plain photos with its own title, so an email about it is found by that title
+    and no other row's mail is counted for it."""
+    owner, lib = run.person('owner'), run.world.lib()
+    some = [i.image_id for i in run.manifest.of_kind('plain')[:photos] if i.image_id]
+    album = prep.create_album(owner, lib, title, some)
+    return {'album_id': album, 'share_id': prep.share_album(owner, lib, album)}
+
+
+def wait_titled(
+    run: Run, to: str, title: str, count: int, timeout: float = WAIT_S
+) -> list[dict[str, Any]]:
+    """The mail to ``to`` whose subject names ``title``, waiting, bounded, until ``count`` have come."""
+    deadline = time.monotonic() + timeout
+    while True:
+        mine = [m for m in messages(run) if to in m['to'] and title in m['subject']]
+        if len(mine) >= count or time.monotonic() >= deadline:
+            return mine
+        time.sleep(POLL_S)
+
+
+def digest_check(run: Run) -> list[judge.Check]:
+    """Photos added to a shared album tell its owner, one digest per album per window. A guest uploads three photos
+    through an upload link (the product tells the owner of an album about photos others add; it sends nothing to
+    the people an owner shares with when the owner adds photos). The rows are due at the end of the window they
+    were written in, so the wait is the window, a tick and slack (``DIGEST_WAIT_S``), after the photos are served."""
+    owner, lib = run.person('owner'), run.world.lib()
+    title = f'ek15 digest {secrets.token_hex(3)}'
+    fx = album_with_title(run, title, 1)
+    link = prep.make_link(
+        owner,
+        lib,
+        {'target': 'album', 'album_id': fx['album_id']},
+        allow_upload=True,
+        upload_max_files=prep.LINK_UPLOAD_FILES,
+        upload_max_bytes=prep.LINK_UPLOAD_BYTES,
+    )
+    guest = run.open_link(link)
+    guest.send('PUT', f'{w.V}/{link["link_id"]}/me', json={'name': GUEST})
+    before = link_image_ids(guest, link)
+    taken = accepted_count(
+        share_upload(
+            guest,
+            f'{w.V}/{link["link_id"]}/upload',
+            [new_jpeg(run, 300 + n) for n in range(DIGEST_PHOTOS)],
+        )
+    )
+    wait_added(link_reader(guest, link), before, taken)
+    to = run.world.accounts['owner']['email']
+    got = wait_titled(run, to, title, 1, DIGEST_WAIT_S)
+    extra = wait_titled(run, to, title, 2, POLL_S * 2)
     bad = [
         p
-        for m in digest
+        for m in got[:1]
         for p in judge.email_problems(
             m, forbidden_words(run), str(run.world.public_url or run.front.base_url)
         )
     ]
-    return [judge.Check('one_digest', f'one digest per album per {w.DIGEST_WINDOW_MINUTES} minutes', (len(got), len(extra)), len(got) == 2 and len(extra) == 2 and not bad)]  # fmt: skip
+    counted = bool(got) and f'{taken} ' in got[0]['subject']
+    return [judge.Check('one_digest', f'one digest per album per {w.DIGEST_WINDOW_MINUTES} minutes, naming all {DIGEST_PHOTOS} photos', (taken, len(got), len(extra), got[0]['subject'] if got else None), taken == DIGEST_PHOTOS and len(got) == 1 and len(extra) == 1 and counted and not bad)]  # fmt: skip
 
 
 def unsubscribe_check(run: Run, to: str, invite: list[dict[str, Any]]) -> list[judge.Check]:
@@ -582,9 +629,13 @@ def inactive_and_header_checks(run: Run, fx: dict[str, str]) -> list[judge.Check
     ]  # fmt: skip
 
 
-def chaos_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
-    """SMTP failing (Mailpit chaos, ``Sender`` at 451, probability 100): no request waits; mail arrives after it is off."""
+def chaos_checks(run: Run) -> list[judge.Check]:
+    """SMTP failing (Mailpit chaos, ``Sender`` at 451, probability 100): no request waits; the invitation of a
+    person who has none yet arrives only after it is off. The album is new and titled, so no earlier mail to the
+    person (the row's other invitations) is counted as one that got through."""
     owner, lib = run.person('owner'), run.world.lib()
+    title = f'ek15 retry {secrets.token_hex(3)}'
+    fx = album_with_title(run, title, 1)
     mail(run)('PUT', '/api/v1/chaos', {'Sender': {'ErrorCode': 451, 'Probability': 100}})
     to = run.world.accounts['editor']['email']
     began = time.monotonic()
@@ -594,9 +645,9 @@ def chaos_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
         json={'user_id': run.world.accounts['editor']['user_id'], 'role': 'viewer'},
     )
     fast = time.monotonic() - began
-    during = wait_for(run, to, 1, 90.0)
+    during = wait_titled(run, to, title, 1, 90.0)
     mail(run)('PUT', '/api/v1/chaos', {})
-    after = wait_for(run, to, 1, RETRY_WAIT_S)
+    after = wait_titled(run, to, title, 1, RETRY_WAIT_S)
     return [
         judge.Check('request_does_not_wait', 'with SMTP failing no request waits', round(fast, 2), fast < 5.0),
         judge.Check('retry_with_backoff', 'the outbox retries: nothing while failing, the message after', (len(during), len(after)), not during and bool(after)),
