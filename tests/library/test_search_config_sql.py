@@ -30,9 +30,9 @@ def test_the_library_word_search_ranks_over_the_configuration() -> None:
 
 
 def test_the_filter_family_reads_the_copy_with_the_configuration() -> None:
-    from src.db.queries.item_filter.scope import Binder
+    from src.db.queries.item_filter.scope import Binder, FilterScope
 
-    sql = text_family.matches('café', Binder())
+    sql = text_family.matches('café', FilterScope(), Binder())
     assert f"websearch_to_tsquery('{SEARCH_CONFIG}'" in sql
 
 

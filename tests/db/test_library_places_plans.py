@@ -104,7 +104,12 @@ def _map(project: Any) -> Statement:
 def _words(project: Any) -> Statement:
     built = _built(project)
     sql = library_search_reads.ranked_words_sql(built.where)
-    return sql, {**built.params, 'search_words': 'word42', 'search_limit': 400}
+    return sql, {
+        **built.params,
+        'search_words': 'word42',
+        'search_limit': 400,
+        'search_plates': False,
+    }
 
 
 def _filter_where(project: Any) -> Statement:

@@ -303,7 +303,12 @@ async def rank(
     bounded = False
     if words is not None:
         keys = await reads.ranked_words(
-            session, built.where, built.params, words, limit=SEARCH_DEPTH
+            session,
+            built.where,
+            built.params,
+            words,
+            limit=SEARCH_DEPTH,
+            plates=scope.identity_text_searchable,
         )
         lists.append(keys)
         weights.append(1.0)

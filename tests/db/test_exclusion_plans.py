@@ -153,7 +153,7 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
             {**_VIEW.params, 'kind': 'keyword', 'pattern': 'a%', 'n': 8})),
     ('core word search in view', 'ix_photo_search_doc',
      _built(core_reads._ocr_hits_sql(False, _VIEW.where),
-            {**_VIEW.params, 'ocr_query': 'stop:*', 'min_score': 0.0})),
+            {**_VIEW.params, 'ocr_query': 'stop:*', 'min_score': 0.0, 'plates': False})),
     ('core face counts of a page of persons in view', 'ix_face_state_person_entity_key',
      _built(str(core_people.face_counts_statement(_VIEW.where)),
             {**_VIEW.params, 'ks': [_PERSON]})),

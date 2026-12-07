@@ -9,12 +9,21 @@ and ingest after a photo's text lines are stored. Text search configuration ``op
 (:mod:`src.db.search_config`: no stemming, so a name or a plate matches as written, and accent-blind):
 PostgreSQL 18, "Controlling Text Search". :func:`rebuild_sql` is the same statement over every photo, for
 the revision that changes the configuration.
+
+The text read on objects is the plate text of a library. It is stored in the document under the tsvector
+weight :data:`IDENTITY_TEXT_WEIGHT` (``setweight``: PostgreSQL 18, "Manipulating Documents"), every other text under
+the default weight, so one document and one GIN index serve both questions of the word search: with plate text
+(the library's mode is ``raw``) and without it (``off`` by the policy row or the deployment ceiling, whatever
+readings an earlier ``raw`` period left in the document). The weight is the word search's own marker; the
+query side drops it (``public.op_search_query`` and ``public.op_search_doc``, revision
+``0067_plate_search_weight``), so turning a library ``off`` hides its plate text from search at once, with no
+rebuild, and the purge job removes it from the documents afterwards.
 """
 
 from __future__ import annotations
 
 from itertools import batched
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import text
 
@@ -28,6 +37,9 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CHUNK = 1000
+IDENTITY_TEXT_WEIGHT: Final = 'C'
+"""The tsvector weight label of text read on objects. The query side keeps ``ABD`` while plate text is hidden
+(``0067_plate_search_weight``); the two must agree, which ``tests/db/test_plate_search_mode_db.py`` proves."""
 
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
 # whole-photo text: the text_lines with no item (ix_text_lines_photo_key); text on an object: the folded
@@ -36,7 +48,8 @@ CHUNK = 1000
 # photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
 _DOC_SQL = """
     SELECT p.photo_key, p.project_id,
-           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body)) AS doc
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body))
+           || setweight(to_tsvector('{config}', coalesce(bx.body, '')), '{weight}') AS doc
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -67,7 +80,9 @@ _REFRESH_SQL = (
 )
 _KEYS_SCOPE = 'WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
 _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
-    _REFRESH_SQL.format(config=SEARCH_CONFIG, scope=_KEYS_SCOPE, boxes='')
+    _REFRESH_SQL.format(
+        config=SEARCH_CONFIG, weight=IDENTITY_TEXT_WEIGHT, scope=_KEYS_SCOPE, boxes=''
+    )
 )
 
 # The photos of the keys whose stored document is not the one their record makes without the text read
@@ -78,6 +93,7 @@ HOLDING_OBJECT_TEXT = text(
     'SELECT count(*) AS n FROM photo_search s JOIN ('  # nosec B608  constant fragments; keys bound
     + _DOC_SQL.format(
         config=SEARCH_CONFIG,
+        weight=IDENTITY_TEXT_WEIGHT,
         scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
         boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
     )
@@ -86,12 +102,20 @@ HOLDING_OBJECT_TEXT = text(
 )
 
 
-def rebuild_sql(config: str) -> str:
-    """The statement that makes the document of every photo again with text search configuration
-    ``config``, in one pass; a row that would not change is not written. For a revision that changes
-    the configuration, run by the owner role, which bypasses row security. ``WHERE true`` keeps the parser
-    from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
-    return _REFRESH_SQL.format(config=config, scope='WHERE true', boxes='')  # nosec B608  the caller's constant name
+WHERE_OBJECT_TEXT: Final = (
+    'WHERE EXISTS (SELECT 1 FROM items xi JOIN box_state xb ON xb.item_key = xi.item_key '
+    'WHERE xi.photo_key = p.photo_key AND xb.text IS NOT NULL)'
+)
+"""The scope of a rebuild that only the documents holding text read on an object need (ix_items_photo_key, then
+uq_box_state_item_box): revision ``0067_plate_search_weight`` gives that text its weight."""
+
+
+def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
+    """The statement that makes the document of every photo ``scope`` keeps again with text search
+    configuration ``config``, in one pass; a row that would not change is not written. For a revision that
+    changes the configuration or the weights, run by the owner role, which bypasses row security. The default
+    scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
+    return _REFRESH_SQL.format(config=config, weight=IDENTITY_TEXT_WEIGHT, scope=scope, boxes='')  # nosec B608  the caller's constants
 
 
 async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:

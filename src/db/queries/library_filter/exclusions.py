@@ -553,7 +553,8 @@ def _rule_keys(rule: ActiveRule, scope: FilterScope, project: str, b: Binder) ->
         return [
             (
                 'SELECT xm.photo_key FROM public.op_photos_matching('  # nosec B608  constant fragments; values are bound
-                f"websearch_to_tsquery('{text.CONFIG}', {b.bind(str(subject['text']).strip())})) "
+                f"websearch_to_tsquery('{text.CONFIG}', {b.bind(str(subject['text']).strip())}), "
+                f'{b.bind(scope.identity_text_searchable, cast="boolean")}) '
                 'AS xm(photo_key)'
             )
         ]

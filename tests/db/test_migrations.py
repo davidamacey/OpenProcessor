@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0066_config_person_keys'
+HEAD = '0067_plate_search_weight'
 
 
 def test_there_is_exactly_one_head() -> None:

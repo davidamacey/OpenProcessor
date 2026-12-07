@@ -54,6 +54,10 @@ class FilterScope:
     detector_family: tuple[int, ...] = ()
     """The analyser ids of the detectors a ``detectors`` filter names (every configuration of each
     name and version); empty matches no item, as an empty class family does."""
+    identity_text_searchable: bool = False
+    """Whether the word search may match text read on objects (a plate): the library's effective plate-reading
+    mode is ``raw``, read once per request by ``library_scope``. ``False`` (the default, and every scope that
+    did not read the mode) leaves plate text out of the match: fail closed."""
     excluded_detector_ids: tuple[int, ...] | None = None
     """The analyser ids of the detectors switched off for training, read when the filter sets
     ``in_training_set``; ``None`` means not resolved (the form refuses, never "every detector in")."""

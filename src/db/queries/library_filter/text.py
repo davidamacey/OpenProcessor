@@ -6,7 +6,9 @@ row-level security the index cannot serve it directly: ``schema_0024/definer_rea
 through ``websearch_to_tsquery('op_simple', ...)``
 (https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-PARSING-QUERIES): every word
 must match, a quoted phrase must match exactly in sequence, ``or`` and ``-`` work as typed, and no
-syntax a person types can make the statement fail. The configuration is ``op_simple`` (no stemming, accents ignored:
+syntax a person types can make the statement fail. Text read on objects (a plate) is in the copy under its own
+tsvector weight and matches only while the scope says the library's plate reading is on (``FilterScope.identity_text_searchable``).
+The configuration is ``op_simple`` (no stemming, accents ignored:
 :mod:`src.db.search_config`), the one the copy is built with (:mod:`src.db.repos.search_copy`).
 """
 
@@ -28,22 +30,22 @@ RULE_FIELDS = (RuleFieldSpecRow('text', 'Words in the photo', 'text', ('matches'
 CONFIG = SEARCH_CONFIG
 
 
-def matches(words: str, b: Binder) -> str:
-    """The photos whose search copy matches ``words`` (TRUE or FALSE, never NULL)."""
+def matches(words: str, scope: FilterScope, b: Binder) -> str:
+    """The photos whose search copy matches ``words`` (TRUE or FALSE, never NULL). Text read on an object
+    (a plate) matches only while ``scope.identity_text_searchable`` says the library's plate reading is on."""
     return (
         's.photo_key IN (SELECT public.op_photos_matching('  # nosec B608  constant fragments; values are bound
-        f"websearch_to_tsquery('{CONFIG}', {b.bind(words)})))"
+        f"websearch_to_tsquery('{CONFIG}', {b.bind(words)}), {b.bind(scope.identity_text_searchable, cast='boolean')}))"
     )
 
 
 def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
     """One null-free test of this family."""
-    del scope
     if field == 'text' and op == 'matches':
         if not isinstance(value, str) or not value.strip():
             msg = 'text: give the words to find'
             raise ValueError(msg)
-        return matches(value.strip(), b)
+        return matches(value.strip(), scope, b)
     msg = f'{field}: the operator {op!r} is not served'
     raise ValueError(msg)
 
