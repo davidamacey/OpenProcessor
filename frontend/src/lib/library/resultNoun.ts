@@ -17,7 +17,7 @@ export function resultCount(kind: ResultKind, count: string, one: boolean): stri
   return `${count} ${one ? kind : `${kind}s`}`;
 }
 
-/** What "Showing … for car" lists: "photos", "videos" or "photos and videos". */
+/** What "Showing … for beach" lists: "photos", "videos" or "photos and videos". */
 export function showingWords(kind: ResultKind): string {
   return kind === 'item' ? 'photos and videos' : `${kind}s`;
 }

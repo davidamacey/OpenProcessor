@@ -10,7 +10,7 @@ const detail = (over: Record<string, unknown> = {}) =>
   ({
     image_id: 'p1',
     media_kind: 'photo',
-    objects: [{ class_name: 'car', display_name: 'Car', count: 2 }],
+    objects: [{ class_name: 'beach', display_name: 'Beach', count: 2 }],
     ...over,
   }) as unknown as PhotoDetail;
 
