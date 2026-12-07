@@ -169,12 +169,15 @@ def test_a_video_hit_shows_the_frame_and_time_it_matched_and_opens_the_player_th
     page.set_viewport_size(WIDTHS[0])
     page.goto(f'{app_url}{LIBRARY_URL}/search?q=kids')
     tile = page.get_by_test_id('photo-tile').first
-    expect(tile.get_by_test_id('tile-moment')).to_contain_text('0:04', timeout=ACTION_TIMEOUT_MS)
+    # The moment's band lies over the tile, beside its button in the tile's box.
+    expect(tile.locator('xpath=..').get_by_test_id('tile-moment')).to_contain_text(
+        '0:04', timeout=ACTION_TIMEOUT_MS
+    )
     # The tile draws the storyboard tile of the matched frame over the poster.
     expect(tile.get_by_test_id('frame-tile')).to_be_visible()
     assert asked['sheet']
     tile.click()
-    expect(page).to_have_url(re.compile(rf'[?&]t={HIT_T_S}(&|$)'), timeout=ACTION_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(rf'[?&]t={HIT_T_S:g}(&|$)'), timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('video-player')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     page.wait_for_function(
         f'document.querySelector("video") && Math.abs(document.querySelector("video").currentTime - {HIT_T_S}) < 0.5',

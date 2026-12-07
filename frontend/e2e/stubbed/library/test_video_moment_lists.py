@@ -5,6 +5,7 @@ with `?t=` (the one mechanism a search hit uses). A photo, and a video with no s
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -66,13 +67,14 @@ def test_a_video_found_by_what_is_in_it_shows_its_time_and_opens_there(stub, pag
     key = v.lib.months[0].key
     found = page.locator(f'[data-testid="photo-tile"][data-image-id="{photo_id(key, 0)}"]')
     expect(found).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(found.get_by_test_id('tile-moment')).to_contain_text('0:42')
+    # The moment's band lies over the tile, beside its button in the tile's box.
+    expect(found.locator('xpath=..').get_by_test_id('tile-moment')).to_contain_text('0:42')
 
     by_date = page.locator(f'[data-testid="photo-tile"][data-image-id="{photo_id(key, 1)}"]')
-    expect(by_date.get_by_test_id('tile-moment')).to_have_count(0)
+    expect(by_date.locator('xpath=..').get_by_test_id('tile-moment')).to_have_count(0)
 
     found.click()
-    expect(page).to_have_url(lambda url: 't=42' in url, timeout=ACTION_TIMEOUT_MS)
+    expect(page).to_have_url(re.compile(r'[?&]t=42(&|$)'), timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_video_with_no_single_moment_opens_without_a_time(stub, page: Page, app_url):
@@ -84,6 +86,6 @@ def test_a_video_with_no_single_moment_opens_without_a_time(stub, page: Page, ap
     expect(by_date).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     by_date.click()
     expect(page).to_have_url(
-        lambda url: f'/photo/{photo_id(key, 1)}' in url, timeout=ACTION_TIMEOUT_MS
+        re.compile(rf'/photo/{re.escape(photo_id(key, 1))}(\?|$)'), timeout=ACTION_TIMEOUT_MS
     )
     assert 't=' not in page.url
