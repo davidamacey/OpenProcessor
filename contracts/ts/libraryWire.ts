@@ -4320,11 +4320,6 @@ export interface SetupPasswordRequest {
   password: string;
 }
 
-export interface SetupProfile {
-  display_name: string | null;
-  email: string | null;
-}
-
 export interface ShareActivity {
   items: ShareActivityItem[];
   next_cursor: string | null;

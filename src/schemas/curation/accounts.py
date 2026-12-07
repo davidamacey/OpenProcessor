@@ -907,4 +907,5 @@ class AuditPage(LibraryResponse):
     )
 
 
-WIRE_MODELS = collect_wire_models(__name__, globals())
+# `SetupProfile` is the fields the two setup bodies share, never a body of its own.
+WIRE_MODELS = collect_wire_models(__name__, globals(), bases=frozenset({SetupProfile}))

@@ -39713,40 +39713,6 @@
         "title": "SetupPasswordRequest",
         "type": "object"
       },
-      "SetupProfile": {
-        "additionalProperties": false,
-        "description": "The profile a person types on the setup page, shared by the password and passkey ways.",
-        "properties": {
-          "display_name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Display Name"
-          },
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Only when `SetupInfo.email_editable`.",
-            "title": "Email"
-          }
-        },
-        "title": "SetupProfile",
-        "type": "object"
-      },
       "ShareActivity": {
         "additionalProperties": false,
         "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
