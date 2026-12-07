@@ -141,6 +141,10 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_VIDEO_DETECTOR_PRECISION',
     # The Cropwright https listener: frontend/docker-entrypoint.sh reads it in the container.
     'OP_TLS_HSTS',
+    # Computed by docker-compose.yml from the bind addresses and handed to the UI gateway and the phone-upload
+    # service, which read them in their start scripts; env.template names them to say they are not settings.
+    'OP_UI_PUBLISH_ADDRESS',
+    'OP_PHONE_UPLOAD_PUBLISH_ADDRESS',
     'OP_EXPORT_IMAGE',
     'OP_SEGMENTER_IMAGE',
     'OP_FRAME_ENGINE_IMAGE',
