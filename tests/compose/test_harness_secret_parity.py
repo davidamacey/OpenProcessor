@@ -41,7 +41,13 @@ TWIN = {
     'trainer': 'curation-trainer',
 }
 # Test-only services: no deploy twin.
-HARNESS_ONLY = {'arbiter-worker', 'fake-triton', 'fake-vlm', 'verify-data-init'}
+HARNESS_ONLY = {
+    'arbiter-worker',
+    'fake-triton',
+    'fake-vlm',
+    'harness-owner-email',
+    'verify-data-init',
+}
 
 
 def _targets(service: dict[str, Any]) -> set[str]:
