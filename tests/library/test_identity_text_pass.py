@@ -124,6 +124,8 @@ class _World:
 
     vehicles: list[Vehicle] = field(default_factory=list)
     plates: list[PlatePhoto] = field(default_factory=list)
+    small_plates: list[PlatePhoto] = field(default_factory=list)
+    """Photos whose stored plates are all under the read floor: answered only when no floor is asked."""
     candidates: dict[int, list[Any]] = field(default_factory=dict)
     detector_calls: list[list[tuple[float, ...]]] = field(default_factory=list)
     detector_error: Exception | None = None
@@ -149,8 +151,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def vehicles(*_a: Any) -> list[Vehicle]:
         return w.vehicles
 
-    async def text_boxes(*_a: Any, **_k: Any) -> list[PlatePhoto]:
-        return w.plates
+    async def text_boxes(*_a: Any, min_height_px: float, **_k: Any) -> list[PlatePhoto]:
+        return w.plates if min_height_px > 0 else w.plates + w.small_plates
 
     async def photo(key: str) -> Any:
         return None if w.file_missing else SimpleNamespace(key=key)
@@ -399,6 +401,25 @@ async def test_the_stored_plates_are_read_and_a_photo_with_none_settles_without_
         (2, 'identity_text_read', 'done', 'no_plate'),
     }
     assert (counts['boxes_asked'], counts['no_plate']) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_plates_are_all_under_the_read_floor_is_counted_apart_from_no_plate(
+    world: _World,
+) -> None:
+    world.plates = [_plate_photo(1, 10, 1)]
+    world.small_plates = [_plate_photo(2, 20, 1)]
+    counts = _counts()
+
+    await passes.read_plates(_Ctx(), PROJECT, [1, 2, 3], PLAN, object(), uuid.uuid4(), counts)  # type: ignore[arg-type]
+
+    assert world.reads_for == [10]
+    assert _states(world) == {
+        (1, 'identity_text_read', 'done', None),
+        (2, 'identity_text_read', 'done', 'below_read_floor'),
+        (3, 'identity_text_read', 'done', 'no_plate'),
+    }
+    assert (counts['below_read_floor'], counts['no_plate']) == (1, 1)
 
 
 @pytest.mark.asyncio

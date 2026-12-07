@@ -87,17 +87,15 @@ def test_the_vehicles_of_a_page_are_read_by_the_photo_index(planner: Any) -> Non
         assert f'Seq Scan on {table}' not in plan, plan
 
 
+@pytest.mark.parametrize('min_px', [IDENTITY_TEXT_READ_MIN_PX, 0.0])
 def test_the_stored_plate_boxes_of_a_page_are_read_by_the_photo_and_box_indexes(
-    planner: Any,
+    planner: Any, min_px: float
 ) -> None:
+    """At the read floor (the boxes read) and with none (the photos holding only plates under it)."""
     plan = _plan(
         planner,
         TEXT_BOXES_SQL,
-        {
-            'detector': IDENTITY_TEXT_DETECTOR,
-            'typed': list(TYPED_SOURCES),
-            'min_px': IDENTITY_TEXT_READ_MIN_PX,
-        },
+        {'detector': IDENTITY_TEXT_DETECTOR, 'typed': list(TYPED_SOURCES), 'min_px': min_px},
     )
 
     assert 'ix_item_state_photo_rank' in plan, plan
