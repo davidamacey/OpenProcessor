@@ -11,7 +11,9 @@ The graph reads a uint8 NHWC RGB batch ``input [N, 64, 128, 3]`` (the cast and s
 answers ``plate [N, 10, 37]`` probabilities (softmax inside) and ``region [N, 66]``. The engine's
 resampler writes uint8 CHW planes, so the build wraps the graph:
 
-- ``x`` ``[B, 3, 64, 128]`` uint8 RGB planes, transposed to NHWC in the graph;
+- ``x`` ``[B, 3, 64, 128]`` uint8 RGB planes, cast to float32 (TensorRT takes a uint8 network input
+  only into a cast, not into the transpose) and transposed to NHWC in the graph; the values stay
+  0 to 255 as the source graph's own cast and ``1/255`` scale expect;
 - ``region`` removed (and what only it needed), ``plate`` replaced by ``indices`` (INT32 ``[B, 10]``,
   arg-max over the 37 classes, first maximum as ``numpy.argmax``) and ``scores`` (FP32 ``[B, 10]``,
   their probability), by ``ocr_graph.add_argmax_outputs``.
@@ -178,8 +180,10 @@ def wrap_graph(onnx_in: Path, onnx_out: Path) -> Path:
     graph.input.append(
         helper.make_tensor_value_info(INPUT_NAME, TensorProto.UINT8, ['batch', 3, height, width])
     )
+    planes = f'{INPUT_NAME}__f32'
     nodes = [
-        helper.make_node('Transpose', [INPUT_NAME], [SOURCE_INPUT_NAME], perm=[0, 2, 3, 1]),
+        helper.make_node('Cast', [INPUT_NAME], [planes], to=TensorProto.FLOAT),
+        helper.make_node('Transpose', [planes], [SOURCE_INPUT_NAME], perm=[0, 2, 3, 1]),
         *graph.node,
     ]
     graph.ClearField('node')
@@ -199,7 +203,8 @@ def create_triton_config(model_dir: Path) -> Path:
 #
 # Input:
 #   - {INPUT_NAME}: [B, 3, {height}, {width}] uint8 RGB planes, the picture stretched to the input;
-#        transposed to NHWC and scaled in the graph
+#        cast to float32 first (TensorRT takes uint8 only into a cast), then transposed to NHWC and
+#        scaled in the graph
 #
 # Output (the arg-max over the {len(EXPECTED_CONFIG['alphabet'])} classes of each of the {SLOTS} character slots runs in the graph):
 #   - indices: [B, {SLOTS}] INT32, best class per slot (the pad class marks an empty slot)
