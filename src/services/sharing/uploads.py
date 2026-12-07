@@ -25,6 +25,7 @@ trash.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import uuid
 from dataclasses import dataclass
@@ -53,13 +54,12 @@ from src.services.library import album_members
 from src.services.library.annotations import run_photo_act, trash_act
 from src.services.rejections import rejection
 from src.services.sharing import views
-from src.services.sharing.email.outbox import enqueue, photos_added_key
+from src.services.sharing.email.outbox import digest_due, enqueue, photos_added_key
 from src.services.sharing.guard import AlbumSource, LinkAlbum, ShareScope
 from src.services.sharing.refusals import not_found
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     from collections.abc import Awaitable, Callable
 
     from src.schemas.curation.internal_ingest import UploadedRequest
@@ -265,7 +265,9 @@ async def _record(
 
 
 async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str]) -> None:
-    """One ``photos_added`` row for each photo added (the outbox folds them into one email)."""
+    """One ``photos_added`` row for each photo added. Every row written in one digest window is due at its end,
+    so the tick folds them into one email for the album (``DIGEST_WINDOW``)."""
+    due = digest_due(dt.datetime.now(dt.UTC))
     for image_id in added:
         await enqueue(
             session,
@@ -273,6 +275,7 @@ async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str])
             'photos_added',
             {'share_id': str(who.share_id)},
             photos_added_key(who.share_id, owner, to_uuid(image_id)),
+            send_after=due,
         )
 
 
