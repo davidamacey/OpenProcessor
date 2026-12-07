@@ -66,6 +66,29 @@ def test_the_recovery_sheet_names_files_and_never_a_secret(
     assert '`.env`' in sheet
 
 
+def test_the_recovery_sheet_names_the_hosts_folder_not_the_containers() -> None:
+    rows: Any = [
+        _Row('local'),
+        _Row('nas', 'local', '/backup/nas/repository'),
+        _Row('bucket', 's3', 's3:s3.example.com/b'),
+    ]
+    hosts = {cli.LOCAL_ROOT: '/srv/library-backup/', cli.NAS_ROOT: '/mnt/share'}
+    sheet = cli.recovery_sheet(rows, {}, hosts)
+    assert 'where it is:   /srv/library-backup/repository' in sheet
+    assert 'where it is:   /mnt/share/repository' in sheet
+    assert 'where it is:   s3:s3.example.com/b' in sheet
+    assert 'where it is:   /backup' not in sheet
+
+
+def test_the_host_folder_comes_from_the_command_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, 'bind_script_actor', lambda _reason: None)
+    monkeypatch.setattr(cli, '_all', lambda: [_Row('local')])
+    assert cli.main(['recovery-sheet', '--host-dir', '/srv/lib']) == 0
+    assert 'where it is:   /srv/lib/repository' in capsys.readouterr().out
+
+
 def test_latest_is_the_newest_point_and_an_unknown_id_is_refused() -> None:
     points = [_point('b'), _point('a')]
     assert cli.pick_point(points, 'latest').run_id == 'b'

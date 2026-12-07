@@ -28,6 +28,7 @@ _BACKUP_USAGE="usage: openprocessor backup init
        openprocessor backup maintenance status|resume"
 
 _BACKUP_STARTED=()
+_BACKUP_HOST_ARGS=()
 
 # `-e OP_API_KEY` without a value hands the container the caller's own OP_API_KEY (docker compose run:
 # https://docs.docker.com/reference/cli/docker/compose/run/), so the key is in neither argv nor a file; it is
@@ -60,6 +61,19 @@ _backup_py_db() {
         return 1
     }
     _backup_py_online "$@"
+}
+
+# The host folders behind the worker's /backup/local and /backup/nas (OP_BACKUP_DIR, default ./library-backup in
+# the install folder; OP_BACKUP_NAS_DIR, when set), as flags for the commands that print where a place is: the
+# recovery sheet names what a person on a new machine must find, not the path inside the container.
+_backup_host_dir_args() {
+    local dir nas
+    dir="${OP_BACKUP_DIR:-$(_env_value OP_BACKUP_DIR)}"
+    dir="${dir:-./library-backup}"
+    [[ "$dir" == /* ]] || dir="${PROJECT_DIR}/${dir#./}"
+    nas="${OP_BACKUP_NAS_DIR:-$(_env_value OP_BACKUP_NAS_DIR)}"
+    _BACKUP_HOST_ARGS=(--host-dir "$dir")
+    [[ -z "$nas" ]] || _BACKUP_HOST_ARGS+=(--nas-host-dir "$nas")
 }
 
 # The API answers when its container of this project runs and gives any HTTP answer, even a 503 in
@@ -131,7 +145,8 @@ _backup_init() {
         log_error "could not create secrets/backup"; return 1
     }
     mkdir -p "${PROJECT_DIR}/library-backup" 2> /dev/null || true
-    _backup_py init
+    _backup_host_dir_args
+    _backup_py init "${_BACKUP_HOST_ARGS[@]}"
 }
 
 # The NAS place needs OP_BACKUP_NAS_DIR in .env and the share mounted; else nothing is made.
@@ -476,7 +491,10 @@ cmd_backup() {
             ;;
         now | verify | list) _backup_gateway_cmd "$sub" "$@" ;;
         restore) _backup_restore "$@" ;;
-        recovery-sheet) _backup_py_db recovery-sheet ;;
+        recovery-sheet)
+            _backup_host_dir_args
+            _backup_py_db recovery-sheet "${_BACKUP_HOST_ARGS[@]}"
+            ;;
         maintenance) _backup_maintenance "$@" ;;
         *)
             log_error "$_BACKUP_USAGE"; return 2

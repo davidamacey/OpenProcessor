@@ -468,3 +468,25 @@ def test_the_recovery_sheet_starts_only_postgres_and_waits_a_bounded_time(
     run = next(i for i, c in enumerate(calls) if f'{PY_ONLINE} recovery-sheet' in c)
     assert up < run
     assert not any(f'{PY} recovery-sheet' in c for c in calls)
+
+
+def test_the_recovery_sheet_is_given_the_hosts_backup_folder(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed, api=False)
+    assert cli(shimmed, inst, 'backup', 'recovery-sheet').returncode == 0
+    run = next(c for c in _calls(shimmed) if f'{PY_ONLINE} recovery-sheet' in c)
+    assert run.rstrip().endswith(f'recovery-sheet --host-dir {inst}/library-backup')
+
+
+def test_the_recovery_sheet_follows_the_backup_dir_of_the_install(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed, api=False)
+    env = inst / '.env'
+    env.write_text(
+        env.read_text() + 'OP_BACKUP_DIR=/srv/photos backup\nOP_BACKUP_NAS_DIR=/mnt/share\n'
+    )
+    assert cli(shimmed, inst, 'backup', 'recovery-sheet').returncode == 0
+    run = next(c for c in _calls(shimmed) if f'{PY_ONLINE} recovery-sheet' in c)
+    assert run.rstrip().endswith(
+        'recovery-sheet --host-dir /srv/photos backup --nas-host-dir /mnt/share'
+    )

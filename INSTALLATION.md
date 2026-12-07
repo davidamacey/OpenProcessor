@@ -502,6 +502,8 @@ retention and what is included; the server's terminal does what the page cannot 
 ./openprocessor backup maintenance status|resume
 ```
 
+The recovery sheet names a local place by its folder on this computer (`OP_BACKUP_DIR`, or `./library-backup` in the install folder), the folder to copy to a new machine; a bucket or `rest:` place is named as it was added.
+
 A second place on a NAS: mount the share on the server, set `OP_BACKUP_NAS_DIR=<its absolute folder>` in `.env` (it
 adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
 `./openprocessor backup target add nas --repository /backup/nas/repository --create`. The installer, `start` and
