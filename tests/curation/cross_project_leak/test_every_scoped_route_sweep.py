@@ -35,6 +35,7 @@ import hashlib
 import inspect
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -102,6 +103,7 @@ from curation.cross_project_leak._store_scope import (
     files_of_project,
     store_files,
 )
+from src.db.repos import embedding_spaces as spaces_repo
 from src.services.models.triton_control import TritonControlService
 from tests.embedding_spaces._seed import shipped_engines
 
@@ -226,17 +228,36 @@ def _written_tree(env: LeakEnv, slug: str) -> dict[str, str]:
     return _dir_digest([*dirs, env.records[slug].resources.export_root])
 
 
+_SETTLED_NS = 2_000_000_000
+_HASHED: dict[tuple[str, int, int, int], str] = {}
+
+
+def _file_digest(path: Path) -> str:
+    """The content hash of a file, read again only when its stat (inode, size, mtime) changed: a rewrite
+    of the same bytes still hashes the same, a change of bytes always moves the mtime or the size."""
+    st = path.stat()
+    key = (str(path), st.st_ino, st.st_size, st.st_mtime_ns)
+    if key in _HASHED:
+        return _HASHED[key]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    # a file written inside the clock's granularity could be rewritten with the same size and the same
+    # stamp: only a settled file is remembered
+    if time.time_ns() - st.st_mtime_ns > _SETTLED_NS:
+        _HASHED[key] = digest
+    return digest
+
+
 def _dir_digest(dirs: list[Path]) -> dict[str, str]:
     digest: dict[str, str] = {}
     for root in dirs:
         if root.is_file():
-            digest[str(root)] = hashlib.sha256(root.read_bytes()).hexdigest()
+            digest[str(root)] = _file_digest(root)
             continue
         if not root.exists():
             continue
         for path in sorted(root.rglob('*')):
             if path.is_file():
-                digest[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                digest[str(path)] = _file_digest(path)
     return digest
 
 
@@ -625,6 +646,8 @@ def test_every_library_route_stays_inside_the_library(
 
     # the model server is dead in this sweep; choosing the library's encoder asks it which models are built and loaded
     monkeypatch.setattr(TritonControlService, 'get_repository_index', every_model_ready)
+    # the space registry reads the installed-engine inventory (model_engines rows), which this world never built
+    monkeypatch.setattr(spaces_repo, 'ready_engine_contracts', lambda _session: shipped_engines())
     monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)
     record = get_project_registry().snapshot()[LIBRARY_SLUG]
     assert record.kind == 'library'
