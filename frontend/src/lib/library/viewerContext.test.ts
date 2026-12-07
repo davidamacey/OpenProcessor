@@ -218,6 +218,6 @@ describe('viewerBackWords', () => {
   });
 
   it('keeps a search first: videos found by words are search results', () => {
-    expect(words('?context=search&q=car&media_kind=video')).toBe('Search results');
+    expect(words('?context=search&q=beach&media_kind=video')).toBe('Search results');
   });
 });

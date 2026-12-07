@@ -96,8 +96,17 @@ export function decidePhonePairing(
   pairingId: string,
   verdict: 'approve' | 'deny',
 ): Promise<PhonePairing> {
+  const id = encodeURIComponent(pairingId);
+  if (verdict === 'approve') {
+    return apiFetch<PhonePairing>(
+      `${globalApi()}${PAIRINGS}/${id}/approve`,
+      { method: 'POST' },
+      undefined,
+      { global: true },
+    );
+  }
   return apiFetch<PhonePairing>(
-    `${globalApi()}${PAIRINGS}/${encodeURIComponent(pairingId)}/${verdict}`,
+    `${globalApi()}${PAIRINGS}/${id}/deny`,
     { method: 'POST' },
     undefined,
     { global: true },
