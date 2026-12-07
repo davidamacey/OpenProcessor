@@ -139,10 +139,13 @@ def plan_box_ids(
     taken: Sequence[str] = (),
 ) -> IdPlan:
     """Ids for ``new`` boxes. ``old`` are the machine boxes now stored, ``claimed`` what claims name,
-    ``taken`` ids that live elsewhere in the item (an import's boxes) and are never reused."""
+    ``taken`` ids that live elsewhere in the item (an import's boxes) and are never reused: not for a
+    new box, and not through a claim a person made on the import's box (a machine box at the same
+    place would take its id and the write would overwrite the import's stored row)."""
     candidates: dict[str, list[Box4 | None]] = {bid: [box] for bid, box in old.items()}
     for bid, boxes in claimed.items():
-        candidates.setdefault(bid, []).extend(boxes)
+        if bid not in taken:
+            candidates.setdefault(bid, []).extend(boxes)
     provisional = [BoxRef(f'new{n}', box) for n, box in enumerate(new)]
     mapping = match_boxes(candidates, provisional)
     # One id per box: a claim id another id's box already took (a re-run replaced it) is not given twice.

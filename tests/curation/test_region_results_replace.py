@@ -66,6 +66,15 @@ def test_an_imported_id_is_never_minted_again() -> None:
     assert plan.ids == ('b5',)
 
 
+def test_a_claim_on_an_imported_box_does_not_give_its_id_to_a_machine_box() -> None:
+    """A person accepted an import's suggestion: the claim names the import's id and the box. A
+    detector box at the same place is a new box, never the id of the import's row, which the
+    region write would overwrite (the import's stored box must stay what the person accepted)."""
+    plan = plan_box_ids({}, {'b1': [LEFT, None]}, [LEFT], box_seq=1, taken=['b1'])
+    assert plan.ids == ('b2',)
+    assert plan.box_seq == 2
+
+
 def test_claimed_boxes_lists_machine_boxes_only_and_skips_withdrawn_claims() -> None:
     moved = _claim(
         1,
