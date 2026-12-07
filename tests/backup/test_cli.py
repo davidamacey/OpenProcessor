@@ -134,3 +134,17 @@ def test_verify_asks_for_the_restore_point_named_by_run(
     assert args.run is cli.cmd_verify
     assert cli.cmd_verify(args) == 0
     assert asked == [expected]
+
+
+def test_a_database_that_never_answers_is_a_refusal_not_a_hang(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def never(*_a: Any, **_k: Any) -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(cli, 'DATABASE_READ_TIMEOUT_S', 0.2)
+    monkeypatch.setattr(cli.command_line, 'list_targets', never)
+    with pytest.raises(cli.CliError, match='database did not answer'):
+        asyncio.run(cli._bounded_list())

@@ -52,6 +52,8 @@ SECRETS_FOLDER: Final = 'secrets/backup'
 """Where the secrets are on the server, below the install folder (the worker sees them at ``BACKUP_SECRETS_DIR``)."""
 KEEP_ALSO: Final = ('secrets/', '.env')
 RESTIC_TIMEOUT_S: Final = 120.0
+DATABASE_READ_TIMEOUT_S: Final = 30.0
+"""How long a read of the targets table may take before the command says the database does not answer."""
 POLL_S: Final = 3.0
 WAIT_S: Final = 6 * 3600
 EXIT_FAILED: Final = 1
@@ -132,10 +134,20 @@ def _credential_files(name: str) -> list[str]:
     return [v for v in sorted(CREDENTIAL_VARIABLES) if (folder / v).is_file()]
 
 
+async def _bounded_list() -> list[TargetRow]:
+    try:
+        async with asyncio.timeout(DATABASE_READ_TIMEOUT_S):
+            return await command_line.list_targets()
+    except TimeoutError:
+        raise CliError(
+            f'The database did not answer within {DATABASE_READ_TIMEOUT_S:.0f} s. Start the stack '
+            '(./openprocessor start) and look at ./openprocessor logs postgres.',
+            EXIT_FAILED,
+        ) from None
+
+
 def _all() -> list[TargetRow]:
-    return asyncio.run(
-        run_with_engine(command_line.list_targets(), gateway.APPLICATION, one_shot=True)
-    )
+    return asyncio.run(run_with_engine(_bounded_list(), gateway.APPLICATION, one_shot=True))
 
 
 def _write[T](work: Awaitable[T]) -> T:
