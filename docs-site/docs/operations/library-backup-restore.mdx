@@ -8,7 +8,9 @@ title: Backup, restore and maintenance
 The library backup copies your database (labels, decisions, people, faces, text, settings), state files
 and promoted models to a **target**: a folder, a bucket or a restic server. It does not copy `secrets/`,
 thumbnails and previews, exported zips or your photo folders; back those up too (three copies, two kinds
-of media, one off site).
+of media, one off site). After a restore on a new machine, put the photo folders back at the same paths
+as before: the restored library lists its photos, but their thumbnails stay missing (`source_missing`)
+until the originals are there.
 
 ## Set it up
 
@@ -65,6 +67,9 @@ to free the space. The app never removes it by itself.
 
 ## Limits
 
+- `./openprocessor backup restore ... --offline` needs the stack stopped (`./openprocessor stop`). If it fails, the
+  stack stays stopped, because the library may be only partly restored; `./openprocessor backup maintenance status`
+  shows where it stopped. Fix the cause and run the same command again.
 - Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
 - A backup made by a newer version cannot be restored by an older one.
 - A restore is refused when another restore is running, a previous library is still kept, the backup

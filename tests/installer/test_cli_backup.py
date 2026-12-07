@@ -304,20 +304,27 @@ def test_the_offline_restore_runs_the_documented_sequence(shimmed: Shimmed, inst
     assert calls[-1].endswith(' up -d')
 
 
-def test_a_failed_offline_restore_brings_the_stack_back(shimmed: Shimmed, inst: Path) -> None:
+def test_a_failed_offline_restore_leaves_the_stack_stopped_and_says_what_next(
+    shimmed: Shimmed, inst: Path
+) -> None:
     _flags(shimmed, api=False)
     shimmed.flag('restore_script_fail')
     shimmed.flag('services', 'api\nbackup-worker\npostgres\nvalkey\n')
     done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')
     assert done.returncode != 0
-    assert 'bringing the stack back up' in done.stderr + done.stdout
-    assert _calls(shimmed)[-1].endswith(' up -d')
+    said = done.stderr + done.stdout
+    assert 'stays stopped' in said
+    assert 'backup maintenance status' in said
+    assert 'run the same command again' in said
+    assert 'bringing the stack back up' not in said
+    assert not _calls(shimmed)[-1].endswith(' up -d')
 
 
 def test_offline_restore_is_refused_while_the_api_answers(shimmed: Shimmed, inst: Path) -> None:
     _flags(shimmed)
     done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')
     assert done.returncode == 2
+    assert './openprocessor stop' in done.stderr + done.stdout
     assert not (shimmed.state / 'mutations.log').exists()
 
 
@@ -417,3 +424,17 @@ def test_target_password_refuses_what_is_not_a_password_file(shimmed: Shimmed, i
         done = cli(shimmed, inst, 'backup', 'target', 'password', *args)
         assert done.returncode == 2, (args, done.stderr)
     assert target.read_text() == before
+
+
+def test_the_recovery_sheet_starts_only_postgres_and_waits_a_bounded_time(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed, api=False)
+    done = cli(shimmed, inst, 'backup', 'recovery-sheet')
+    assert done.returncode == 0, done.stderr
+    calls = _calls(shimmed)
+    up = next(i for i, c in enumerate(calls) if ' up -d --wait --wait-timeout ' in c)
+    assert calls[up].endswith(' postgres')
+    run = next(i for i, c in enumerate(calls) if f'{PY_ONLINE} recovery-sheet' in c)
+    assert up < run
+    assert not any(f'{PY} recovery-sheet' in c for c in calls)

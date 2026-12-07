@@ -438,3 +438,37 @@ def test_a_flag_wins_over_the_value_already_there_and_a_users_own_value_survives
     assert env_file(shimmed)['OP_SOURCE_ROOT_HOST'] == str(mine)
     assert configure(shimmed, '--source-root', str(other)).returncode == 0
     assert env_file(shimmed)['OP_SOURCE_ROOT_HOST'] == str(other)
+
+
+# --- --backup-dir ------------------------------------------------------------------
+
+
+def test_backup_dir_flag_and_env_var_are_written_to_the_env_and_the_folder_is_made(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    flagged, from_env = tmp_path / 'flagged', tmp_path / 'from-env'
+    result = configure(shimmed, '--backup-dir', str(flagged))
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_BACKUP_DIR'] == str(flagged)
+    assert f'OP_BACKUP_DIR={flagged}' in _managed(shimmed)
+    assert flagged.is_dir()
+    result = configure(shimmed, OP_BACKUP_DIR=str(from_env))
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_BACKUP_DIR'] == str(from_env)
+    assert from_env.is_dir()
+
+
+def test_a_rerun_without_the_backup_dir_keeps_the_installed_one(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    mine = tmp_path / 'mine'
+    assert configure(shimmed, '--backup-dir', str(mine)).returncode == 0
+    assert configure(shimmed).returncode == 0
+    assert env_file(shimmed)['OP_BACKUP_DIR'] == str(mine)
+
+
+def test_a_relative_backup_dir_is_refused_before_anything_is_written(shimmed: Shimmed) -> None:
+    result = configure(shimmed, '--backup-dir', 'relative/dir')
+    assert result.returncode == 2
+    assert 'absolute' in result.stderr
+    assert not (shimmed.root / 'inst' / '.env').exists()

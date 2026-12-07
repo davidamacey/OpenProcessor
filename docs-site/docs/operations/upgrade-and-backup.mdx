@@ -273,7 +273,7 @@ Backup page.
 Through the API these need an admin-scope API key (`--api-key` or `OP_API_KEY`); `--offline` needs none.
 
 Keep the recovery sheet, `secrets/` and `.env` somewhere off this server: without a place's password file its copies
-cannot be opened. Your photo folders are not copied unless you name them; follow the 3-2-1 rule (three copies,
+cannot be opened. The backup holds the library data (the database and the install's own files), not your original photo folders: on a new machine restore those folders yourself, to the same paths, or thumbnails answer `source_missing`. They are not copied unless you name them; follow the 3-2-1 rule (three copies,
 two kinds of media, one off site) for them with your own tool. Setup, adding a bucket, a new machine and what is
 and is not copied are in [Library backup](./control-plane.mdx#library-backup) and the
 [installation guide](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).

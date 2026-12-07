@@ -49,6 +49,19 @@ _backup_py_online() {
     dc run --rm --no-deps -T ${_BACKUP_KEY_ARGS[@]+"${_BACKUP_KEY_ARGS[@]}"} backup-worker python -m scripts.backup.cli "$@"
 }
 
+# Read-only commands that need only the database (recovery-sheet, target list). `dc run` with dependencies
+# would start and wait for every dependency of backup-worker (the migration too) with no limit; here only
+# PostgreSQL is started, for at most _BACKUP_DB_WAIT_S seconds, and then the command runs with nothing else
+# (https://docs.docker.com/reference/cli/docker/compose/up/ : --wait-timeout).
+_BACKUP_DB_WAIT_S=60
+_backup_py_db() {
+    dc up -d --wait --wait-timeout "$_BACKUP_DB_WAIT_S" postgres || {
+        log_error "PostgreSQL did not become ready within ${_BACKUP_DB_WAIT_S} s; run ./openprocessor start and look at ./openprocessor logs postgres"
+        return 1
+    }
+    _backup_py_online "$@"
+}
+
 # The API answers when its container of this project runs and gives any HTTP answer, even a 503 in
 # maintenance; 000 means nothing answers (another stack on the port does not count).
 _backup_api_answers() {
@@ -73,10 +86,11 @@ _backup_down_offline() {
     _BACKUP_STARTED=()
 }
 
-# A restore that failed must not leave the stack stopped.
-_backup_resume() {
-    log_error "$1; bringing the stack back up"
-    dc up -d || log_error "could not start the stack; run ./openprocessor start"
+# A failed offline restore leaves the stack stopped: the library may be half restored, and an API started
+# over it would serve (and write to) that. Starting it again is the person's decision, and so is the retry.
+_backup_stay_stopped() {
+    log_error "$1; the stack stays stopped because the library may be only partly restored"
+    log_error "next: ./openprocessor backup maintenance status shows where it stopped; fix the cause and run the same command again (--offline works while the stack is stopped); ./openprocessor start brings the library up as it is now"
 }
 
 _backup_need_tty() {
@@ -252,7 +266,7 @@ _backup_gateway_cmd() {
         return
     fi
     if ((offline)) && _backup_api_answers; then
-        log_error "the API is answering, so a second runner is refused; leave out --offline (or stop the stack first, or use --direct)"
+        log_error "the API is answering, so a second runner is refused; run ./openprocessor stop first, or leave out --offline (or use --direct)"
         return 2
     fi
     local rc=0 mode=--offline
@@ -308,7 +322,7 @@ _backup_restore() {
     [[ -z "$target" ]] || pick=(--target "$target")
     if ((offline)); then
         if _backup_api_answers; then
-            log_error "the API is answering; --offline is for a stopped stack (stop it first, or leave out --offline)"
+            log_error "the API is answering; --offline is for a stopped stack: run ./openprocessor stop first, or leave out --offline"
             return 2
         fi
     else
@@ -336,20 +350,20 @@ _backup_restore() {
     done
     if ((${#stop[@]} > 0)); then
         dc stop "${stop[@]}" || {
-            _backup_resume "the apps could not be stopped"; return 1
+            _backup_stay_stopped "the apps could not be stopped"; return 1
         }
     fi
     dc up -d --wait postgres valkey || {
-        _backup_resume "postgres or valkey did not come up"; return 1
+        _backup_stay_stopped "postgres or valkey did not come up"; return 1
     }
     # The role bootstrap first, so the roles exist on a fresh host before pg_restore grants anything.
     dc run --rm --no-deps db-migrate || {
-        _backup_resume "the role bootstrap failed"; return 1
+        _backup_stay_stopped "the role bootstrap failed"; return 1
     }
     local -a args=(--target "${target:-local}" --run "$point")
     ((fresh)) && args+=(--fresh)
     if ! dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}"; then
-        _backup_resume "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
+        _backup_stay_stopped "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
         return 1
     fi
     dc up -d || return 1
@@ -430,7 +444,7 @@ cmd_backup() {
             shift || true
             case "$action" in
                 add) _backup_target_add "$@" ;;
-                list) _backup_py target list ;;
+                list) _backup_py_db target list ;;
                 password) _backup_target_password "$@" ;;
                 remove)
                     [[ -n "${1:-}" ]] || {
@@ -445,7 +459,7 @@ cmd_backup() {
             ;;
         now | verify | list) _backup_gateway_cmd "$sub" "$@" ;;
         restore) _backup_restore "$@" ;;
-        recovery-sheet) _backup_py recovery-sheet ;;
+        recovery-sheet) _backup_py_db recovery-sheet ;;
         maintenance) _backup_maintenance "$@" ;;
         *)
             log_error "$_BACKUP_USAGE"; return 2
