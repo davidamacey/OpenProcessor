@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 import subprocess  # nosec B404  the operator's own commands and the repo's loader, argv lists, no shell
 import sys
@@ -133,21 +134,45 @@ def request_headers(
     return headers
 
 
+def plan_sizes(files: int, seed: int) -> list[int]:
+    """The sizes of a plan of ``files`` files: one seeded draw, so ``--prepare upload`` and the row make the same plan."""
+    return live.size_plan(files, random.Random(seed))
+
+
 def plan_files(kit: Kit, files: int) -> list[Path]:
-    """The upload plan under ``<work>/upload/files`` (made once, kept: a second run reuses the same bytes)."""
+    """The upload plan of ``files`` files under ``<work>/upload/files``, smallest first. A plan already made with
+    the same sizes is reused (a second run sends the same bytes); one of another size (``--files`` changed) is
+    made again."""
     from scripts.bench.library_eval_completeness import Inputs
 
     tree = sets.WorkTree(kit.work.root)
+    sizes = plan_sizes(files, kit.seed)
     manifest = tree.under('upload', sets.MANIFEST_NAME)
-    if not manifest.is_file():
+    made = json.loads(manifest.read_text())['truth']['sizes'] if manifest.is_file() else None
+    if made != sizes:
         data_root = kit.option('data_root')
         if not data_root:
             raise SetupError(
-                'the upload plan is not made: pass --data-root (the folder of the public sets)'
+                f'no upload plan of {files} files is made: pass --data-root (the folder of the public sets)'
             )
         pool = Inputs(Path(data_root)).val_pool()
-        live.make_upload_plan(tree, pool, live.size_plan(files, kit.rng), kit.seed)
-    return sorted(tree.under('upload', 'files').glob(f'{live.PAD_NAME}_*.jpg'))
+        live.make_upload_plan(tree, pool, sizes, kit.seed)
+    return [tree.under('upload', 'files', f'{live.PAD_NAME}_{i:03d}.jpg') for i in range(files)]
+
+
+def require_within_limit(paths: Sequence[Path], limit: int | None) -> None:
+    """Refuse a plan the install cannot take: a file over the served limit is refused by design (413
+    ``upload_too_large``), so it would count as a failed upload, not as a resume that went wrong. The gate's
+    plan reaches 400 MiB; the install under test must serve at least that (``OP_PHONE_UPLOAD_MAX_BYTES``)."""
+    if limit is None or not paths:
+        return
+    largest = max(p.stat().st_size for p in paths)
+    if largest > limit:
+        over = sum(1 for p in paths if p.stat().st_size > limit)
+        raise SetupError(
+            f'{over} of {len(paths)} plan files are over the served upload_max_bytes {limit} (largest {largest}):'
+            f' run the install with OP_PHONE_UPLOAD_MAX_BYTES of at least {largest}'
+        )
 
 
 def run_one(
@@ -166,7 +191,9 @@ def row_upload(
     http = kit.http
     try:
         base = upload_base(kit)
+        limit = served_limit(kit)
         paths = plan_files(kit, kit.option('files') or FILES)
+        require_within_limit(paths, limit)
     except SetupError as exc:
         return [not_measured(bars, 'upload_files_failed', str(exc))]
     versions = tuple(int(v) for v in (kit.option('interop') or INTEROP_VERSIONS))
@@ -190,7 +217,7 @@ def row_upload(
                 for i, p in enumerate(paths)
             )
         )
-        refusals = refusal_rows(kit, bars, client, base, device, key)
+        refusals = refusal_rows(kit, bars, client, base, device, key, limit)
     failed = [i for i, o in enumerate(outcomes) if not (o.ok and o.result in TOLERATED_RESULTS)]
     items = [
         {'ref': str(i), 'image_id': f['image_id'], 'sha256': f['sha256']}
@@ -262,11 +289,16 @@ def creation_log_row(
 
 
 def refusal_rows(
-    kit: Kit, bars: Mapping[str, Bar], client: httpx.Client, base: str, device: str, key: str | None
+    kit: Kit,
+    bars: Mapping[str, Bar],
+    client: httpx.Client,
+    base: str,
+    device: str,
+    key: str | None,
+    limit: int | None,
 ) -> list[dict[str, Any]]:
     """A wrong declared digest, a file over the served limit, and a request with no credential."""
     out = [wrong_digest(kit, bars, base, device, key)]
-    limit = served_limit(kit)
     headers = request_headers(kit, device, {'sha256': '0' * 64}, 0, key=key)
     if limit is None:
         out.append(

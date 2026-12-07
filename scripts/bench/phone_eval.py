@@ -22,8 +22,9 @@ streams and uploads at random points, and compares what it holds with the server
 COCO photos, ``--data-root``). Every write is inside ``--work``.
 
 Rows that need something the run cannot make are ``not_measured`` with the one thing they wait for (exit code 8):
-``feed`` the floor case needs ``--prune-cmd`` and ``--psql-cmd`` (see ``--help``); ``upload`` needs ``--data-root`` and the served upload URL (or
-``--upload-url``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
+``feed`` the floor case needs ``--prune-cmd`` and ``--psql-cmd`` (see ``--help``); ``upload`` needs ``--data-root``, the served upload URL (or
+``--upload-url``), a served ``upload_max_bytes`` no smaller than the plan's largest file (400 MiB for the full plan:
+``OP_PHONE_UPLOAD_MAX_BYTES``) and, for the draft's creations, ``--tusd-log``; ``trigger_cost`` needs two ``--scratch-project``,
 ``--psql-cmd``, ``--trigger-fn-like`` and ``--ingest-folder``; ``compare`` needs ``--assets`` (the list
 the simulator's or, with ``--platform android``, the Android app's backup script exports) and ``--device``; ``restore`` needs chapter 11's kit (``--compose-project``,
 ``--restore-target``); ``connect`` and ``shared`` need ``--email``, ``--origin`` and the password in the environment variable named
@@ -38,7 +39,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import random
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -280,7 +280,11 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument(
         '--limit-bytes', type=int, help='the served upload limit (default: GET {L}/phone/config)'
     )
-    upload.add_argument('--files', type=int, help='files in the plan (default 200)')
+    upload.add_argument(
+        '--files',
+        type=int,
+        help='files in the upload plan, and SDR photos of the hdr row (default 200; fewer is a quick run)',
+    )
     upload.add_argument('--cuts', type=int, help='cut offsets per file (default 10)')
     upload.add_argument(
         '--interop',
@@ -359,7 +363,7 @@ def prepare(args: argparse.Namespace) -> dict[str, Any]:
         manifest = live.make_upload_plan(
             tree,
             pool,
-            live.size_plan(args.files or upload_rows.FILES, random.Random(args.seed)),
+            upload_rows.plan_sizes(args.files or upload_rows.FILES, args.seed),
             args.seed,
         )
     else:

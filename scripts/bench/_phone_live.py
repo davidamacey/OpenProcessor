@@ -123,7 +123,11 @@ def pad_jpeg(base: bytes, size: int, filler_seed: int) -> bytes:
 def make_upload_plan(
     tree: sets.WorkTree, pool: Sequence[Path], sizes: Sequence[int], seed: int
 ) -> dict[str, Any]:
-    """One padded public photo per size under ``<work>/upload/files``; the manifest names each file's size."""
+    """One padded public photo per size under ``<work>/upload/files``; the manifest names each file's size.
+
+    The files of an earlier plan are removed first, so a smaller plan leaves none of a larger one behind."""
+    for stale in tree.under('upload', 'files').glob(f'{PAD_NAME}_*.jpg'):
+        stale.unlink()
     rng = random.Random(seed)
     for index, size in enumerate(sizes):
         base = encode_base(pool[index % len(pool)], size)
