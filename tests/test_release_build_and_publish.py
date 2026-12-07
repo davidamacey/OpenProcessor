@@ -77,6 +77,7 @@ def sandbox(tmp_path: Path) -> Path:
     # the script smoke-tests the Cropwright image after building it; the fake docker answers its runs
     for name in (
         'audit_image_files.py',
+        'build_ffmpeg_base.sh',
         'image_audit_allowlist.txt',
         'smoke_cropwright_nginx.sh',
         'smoke_image_binaries.sh',
