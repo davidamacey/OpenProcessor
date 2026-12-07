@@ -15,6 +15,7 @@ import { personShareItems } from '$components/sharing/owner/personShareMenu';
 import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import StackBadge from '$components/library/stacks/StackBadge.svelte';
 import StackFilterControls from '$components/library/stacks/StackFilterControls.svelte';
+import ShowObjectsLink from '$components/library/viewer/ShowObjectsLink.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -49,6 +50,6 @@ export const SLOTS: LibrarySlots = {
   'viewer.banner': [ExcludedBanner],
   'info.panel': [ExcludedInfo, ThingsInPhoto],
   files: [MemberFiles],
-  actions: [],
+  actions: [ShowObjectsLink],
   'person.menu': [excludePersonItems, personShareItems],
 };
