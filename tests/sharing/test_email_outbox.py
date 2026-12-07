@@ -175,6 +175,18 @@ async def test_each_person_gets_one_row_naming_the_photos_all_due_at_the_end_of_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'spelling', ['a.jpg', 'ABCDEF0123456789ABCDEF0123456789', '{' + 'a' * 32 + '}']
+)
+async def test_a_photo_id_that_is_not_a_wire_id_is_refused(
+    mail_on: None, written: list[notifications.OutboxRow], spelling: str
+) -> None:
+    with pytest.raises(outbox.OutboxError, match='wire ids'):
+        await outbox.tell_photos_added(cast('Any', object()), SHARE, [5], [spelling])
+    assert written == []
+
+
+@pytest.mark.asyncio
 async def test_more_photos_than_one_row_may_name_are_split_over_rows(
     mail_on: None, written: list[notifications.OutboxRow]
 ) -> None:
