@@ -10,4 +10,4 @@ def _no_gpu_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
     """Importing the consumer builds a GPU app; it must not leave the inventory armed."""
     from src.tasks.runtime import gpu_app
 
-    monkeypatch.setattr(gpu_app, '_gpu_worker_device', None)
+    monkeypatch.setattr(gpu_app._STATE, 'worker_device', None)

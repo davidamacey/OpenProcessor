@@ -30,13 +30,18 @@ class QueueHooks(Protocol):
     def clear_queued(self, job_id: str) -> None: ...
 
 
-_queue_hooks: QueueHooks | None = None
+class _InstalledHooks:
+    """The producer of this process, installed at app import (one per process)."""
+
+    hooks: QueueHooks | None = None
+
+
+_INSTALLED = _InstalledHooks()
 
 
 def install_queue_hooks(hooks: QueueHooks | None) -> None:
-    global _queue_hooks  # noqa: PLW0603 - one producer per process, installed at app import
-    _queue_hooks = hooks
+    _INSTALLED.hooks = hooks
 
 
 def queue_hooks() -> QueueHooks | None:
-    return _queue_hooks
+    return _INSTALLED.hooks

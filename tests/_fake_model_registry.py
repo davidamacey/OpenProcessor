@@ -117,13 +117,21 @@ class FakeModelRegistry:
         return moved.sharing_revision
 
 
-CURRENT: FakeModelRegistry | None = None
+class _Installed:
+    fake: FakeModelRegistry | None = None
+
+
+_INSTALLED = _Installed()
+
+
+def current() -> FakeModelRegistry | None:
+    """The fake the last :func:`install` put in place, for the helpers of a test directory."""
+    return _INSTALLED.fake
 
 
 def install(monkeypatch: object) -> FakeModelRegistry:
     """Replace the module's functions with the fake's; ``monkeypatch`` is pytest's fixture."""
-    global CURRENT  # noqa: PLW0603 - the helpers of a test directory seed the installed fake
-    fake = CURRENT = FakeModelRegistry()
+    fake = _INSTALLED.fake = FakeModelRegistry()
     for name in (
         'live_model',
         'owner_slug',

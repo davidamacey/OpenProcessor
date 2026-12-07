@@ -51,14 +51,20 @@ _BOUND: contextvars.ContextVar[BoundProject | None] = contextvars.ContextVar(
 # not cross into threads a script starts itself, so a script binds the
 # process instead of a context. The API process never sets this: every
 # request binds through its route dependency.
-_PROCESS_BOUND: BoundProject | None = None
+class _ProcessBinding:
+    """The binding of this process; set once at an entry point, never in the API process."""
+
+    bound: BoundProject | None = None
+
+
+_PROCESS = _ProcessBinding()
 
 
 def current_project() -> BoundProject:
     """The bound project for this context (or, in a script process, the
     project its entry point bound). Raises :class:`ProjectNotBound` when
     nothing has bound one -- there is deliberately no default fallback."""
-    bound = _BOUND.get() or _PROCESS_BOUND
+    bound = _BOUND.get() or _PROCESS.bound
     if bound is None:
         raise ProjectNotBound
     return bound
@@ -104,7 +110,7 @@ def try_current_project() -> BoundProject | None:
     the event hub, which publishes an unbound event as a global
     (``project: null``) one. Project-scoped config never uses this: an
     unbound read there raises :class:`ProjectNotBound`."""
-    return _BOUND.get() or _PROCESS_BOUND
+    return _BOUND.get() or _PROCESS.bound
 
 
 @contextmanager
@@ -140,8 +146,7 @@ def bind_process_project(record: ProjectRecord | None, *, read_only: bool = Fals
     Only for script / worker entry points (``main()`` after parsing
     ``--project``); never called in the API process, where an unbound
     request must still fail closed."""
-    global _PROCESS_BOUND  # noqa: PLW0603 - one binding per script process
-    _PROCESS_BOUND = None if record is None else BoundProject(record=record, read_only=read_only)
+    _PROCESS.bound = None if record is None else BoundProject(record=record, read_only=read_only)
 
 
 class ProjectDirMismatchError(RuntimeError):

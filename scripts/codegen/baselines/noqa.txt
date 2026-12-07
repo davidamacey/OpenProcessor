@@ -16,7 +16,7 @@ src/app/factory.py	1	suppressions recorded when the ratchet landed; fix or justi
 src/clients/pe_encoder.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/task_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/triton_pool_core.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/config/project_context.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
+src/config/project_context.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/region_state.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/migrations/env.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/repos/events.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
@@ -51,10 +51,6 @@ src/services/labeling/vlm_pinning.py	3	suppressions recorded when the ratchet la
 src/services/labeling/vlm_prompts.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/lifecycle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/registry.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/tasks/runtime/gpu_app.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/tasks/runtime/hooks.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/tasks/runtime/register.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/_fake_model_registry.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bakeoff/test_bakeoff_start_job.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bench/test_run_baseline.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/conftest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
