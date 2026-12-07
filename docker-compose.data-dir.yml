@@ -9,7 +9,7 @@
 #
 # Long syntax with create_host_path: false: a missing directory is an error, never a silent
 # empty database (the short syntax would create it root-owned and start empty). The CLI
-# (scripts/lib/data_dir.sh) creates the four directories and refuses to start when a named
+# (scripts/lib/data_dir.sh) creates the directories and refuses to start when a named
 # volume still holds data and the directory is empty. Service volumes merge by container path,
 # so each entry below replaces the base file's named volume at the same path.
 # https://docs.docker.com/reference/compose-file/services/#volumes
@@ -23,15 +23,18 @@ services:
         target: /var/lib/postgresql
         bind:
           create_host_path: false
-  # The backup worker reads the free space of the Postgres folder through a read-only view of one empty
-  # folder of the cluster (`18` is the image's major version). Under OP_DATA_DIR the named volume it
-  # names in the base file stays empty and a `volume.subpath` of an empty volume fails the start, so
-  # the same folder is bound from the data directory. It exists once the postgres service is healthy,
-  # which the worker waits for.
+  # The backup worker reads the free space of the Postgres disk through a read-only view of an empty
+  # folder beside the cluster folder (the installer and the CLI create it, scripts/lib/data_dir.sh). Under
+  # OP_DATA_DIR the named volume the base file mounts stays empty, so its `volume.subpath` cannot be used.
+  # A path inside the cluster cannot be bound either: `compose up` creates every container before it
+  # starts any, the daemon checks a bind source at create time, and `initdb` makes the cluster folders
+  # only when postgres first runs (and refuses a data directory that is not empty). No cluster file is
+  # readable through this folder.
+  # https://docs.docker.com/engine/storage/bind-mounts/
   backup-worker:
     volumes:
       - type: bind
-        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres/18/docker/pg_twophase
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres-free-space
         target: /pgdata
         read_only: true
         bind:

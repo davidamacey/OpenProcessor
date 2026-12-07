@@ -98,7 +98,8 @@ OP_DATA_DIR=/srv/openprocessor
 
 The CLI, `make` and `scripts/setup.sh` then add `docker-compose.data-dir.yml` by themselves (with
 plain Compose add `-f docker-compose.data-dir.yml`). The data goes to `$OP_DATA_DIR/postgres`,
-`$OP_DATA_DIR/valkey` and `$OP_DATA_DIR/store`; `./openprocessor start` creates them. Without the setting nothing changes.
+`$OP_DATA_DIR/valkey` and `$OP_DATA_DIR/store`, plus an empty `$OP_DATA_DIR/postgres-free-space` the backup worker reads
+the disk's free space from; `./openprocessor start` creates them. Without the setting nothing changes.
 The installer and `./openprocessor status` warn when the data location is on a rotating disk
 (read from the kernel's `queue/rotational` flag, through md, LVM and device-mapper), or say they
 could not determine it.
