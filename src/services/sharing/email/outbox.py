@@ -73,11 +73,11 @@ def digest_due(now: dt.datetime) -> dt.datetime:
 
 
 def _dashed(value: object) -> str:
-    try:
-        return str(uuid.UUID(str(value)))
-    except ValueError:
+    found = parse_dashed(str(value))
+    if found is None:
         msg = 'photo ids must be wire ids'
-        raise OutboxError(msg) from None
+        raise OutboxError(msg)
+    return str(found)
 
 
 def _wire_id(name: str, value: object) -> None:
