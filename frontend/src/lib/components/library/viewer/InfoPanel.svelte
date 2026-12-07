@@ -428,7 +428,10 @@
   </section>
 
   {#if SLOTS.actions.length > 0}
-    <section class="flex flex-wrap gap-2 px-4 py-3" aria-label="More about this {noun}">
+    <section
+      class="flex flex-wrap gap-2 px-4 py-3 empty:hidden"
+      aria-label="More about this {noun}"
+    >
       {#each SLOTS.actions as Filler, i (i)}<Filler {photo} />{/each}
     </section>
   {/if}
