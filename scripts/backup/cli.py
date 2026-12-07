@@ -119,7 +119,8 @@ def recovery_sheet(rows: Sequence[TargetRow], credential_files: dict[str, list[s
         'Also keep: '
         + ' and '.join(f'`{item}`' for item in KEEP_ALSO)
         + ' in your install folder.',
-        'On a new machine, put these back before you install, then run',
+        'On a new machine, install first, then give each place its old password and restore:',
+        '  ./openprocessor backup target password NAME --file PATH_TO_THE_SAVED_repository_password',
         '  ./openprocessor backup restore latest --offline --fresh',
         'The photo folders you import from are not part of this copy: back them up separately.',
     ]
