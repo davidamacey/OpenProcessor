@@ -2,7 +2,7 @@
 //! separators, ASCII only (`ensure_ascii`), floats as `repr` spells them. The map is sorted
 //! because `serde_json` is built without `preserve_order` (a `BTreeMap`); this writer only fixes
 //! the spelling, through the documented `serde_json::ser::Formatter` hooks
-//! (<https://docs.rs/serde_json/1.0.154/serde_json/ser/trait.Formatter.html>).
+//! (<https://docs.rs/serde_json/1.0.157/serde_json/ser/trait.Formatter.html>).
 //!
 //! The engine parses the plan, it does not hash or cache by its text, so the spelling only has to
 //! read back to the same plan; matching the Python client byte for byte keeps one spelling on
