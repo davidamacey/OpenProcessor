@@ -62,6 +62,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.library import album_members, albums, annotations as photo_acts, query
 from src.services.library.metadata import keywords
 from src.services.record import human
+from src.services.sharing import audience
 from src.utils.timeutil import now_iso
 
 
@@ -163,6 +164,8 @@ class _Target:
 
     entity_key: int | None
     name: str | None
+    told: audience.Audience | None = None
+    """For an album that is shared: the people told of the photos added (read once for the run)."""
 
 
 async def _target(project: uuid.UUID, action: Action) -> _Target:
@@ -174,7 +177,7 @@ async def _target(project: uuid.UUID, action: Action) -> _Target:
     if action.kind == 'add_to_album':
         async with async_session_factory()() as session, project_tx(session, project):
             row = await albums.album_row(session, project, str(action.album_id))
-        return _Target(row.entity_key, row.name)
+        return _Target(row.entity_key, row.name, await audience.of_album(project, row.entity_key))
     if action.kind == 'add_keyword':
         found = await keywords.find_path(project, str(action.keyword))
         return _Target(None if found is None else found.entity_key, action.keyword)
@@ -216,16 +219,17 @@ async def _claims(
     session: AsyncSession,
     project: uuid.UUID,
     action: Action,
-    entity_key: int | None,
+    target: _Target,
     keys: list[int],
     op_id: uuid.UUID,
 ) -> None:
     """Write the claims of ``keys`` through the writer the person's own act uses, in the caller's transaction."""
+    entity_key = target.entity_key
     if action.kind == 'add_to_album':
         assert entity_key is not None  # resolved before the chunk
         last = await albums_repo.end_position(session, entity_key, 'last')
         build = await album_members.builder_for(
-            entity_key, 'add', keys, 0.0 if last is None else float(last)
+            entity_key, 'add', keys, 0.0 if last is None else float(last), target.told
         )(session, str(op_id))
         await human.write_gallery_chunk(
             session, project, human.GallerySubjects(tuple(keys), (entity_key,)), build
@@ -314,7 +318,7 @@ async def _act_on_slice(
                 params=_params(doc, action, target, 0),
                 op_id=op_id,
             )
-        await _claims(session, project, action, target.entity_key, recorded, op_id)
+        await _claims(session, project, action, target, recorded, op_id)
         total = run.n + len(recorded)
         await save_label_operation(
             session,

@@ -261,7 +261,7 @@ async def _record(
         )
         await _tell_owner(session, who, owner, added)
         album = await _album_wire_id(session, scope, who)
-    await _add_to_album(scope, album, added)
+    await _add_to_album(scope, album, added, who)
 
 
 async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str]) -> None:
@@ -270,11 +270,16 @@ async def _tell_owner(session: Any, who: Uploader, owner: int, added: list[str])
     await tell_photos_added(session, who.share_id, [owner], added)
 
 
-async def _add_to_album(scope: ShareScope, album: str, image_ids: list[str]) -> None:
+async def _add_to_album(scope: ShareScope, album: str, image_ids: list[str], who: Uploader) -> None:
+    """Add the photos to the album; the people it is shared with are told, but not the contributor who sent them."""
     if image_ids:
         selection = LibrarySelection(image_ids=image_ids)
         await album_members.change_members(
-            scope.project_id, album, 'add', TrashRequest(selection=selection)
+            scope.project_id,
+            album,
+            'add',
+            TrashRequest(selection=selection),
+            added_by=who.contributor,
         )
 
 
@@ -299,7 +304,7 @@ async def add_existing(scope: ShareScope, who: Uploader, image_ids: list[str]) -
             added = [i for i in image_ids if keys.get(i) in shown]
             await _tell_owner(session, who, owner, added)
             album = await _album_wire_id(session, scope, who)
-        await _add_to_album(scope, album, added)
+        await _add_to_album(scope, album, added, who)
     return len(added)
 
 
