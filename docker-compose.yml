@@ -1335,7 +1335,9 @@ services:
       - ./models:/models
       # Free space of the Postgres volume, read before a restore. An empty folder of the cluster
       # (`pg_twophase`, always there; `18` is the image's major version): the same filesystem, and no
-      # cluster file to read.
+      # cluster file to read. Docker checks a volume subpath when the container starts, after postgres
+      # (healthy, initdb done) which this service waits for; a bind source is checked at create, which is why
+      # docker-compose.data-dir.yml binds a folder beside the cluster instead.
       - type: volume
         source: openprocessor-pg
         target: /pgdata

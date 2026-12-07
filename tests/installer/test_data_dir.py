@@ -60,10 +60,13 @@ def test_start_creates_the_three_directories_and_uses_the_overlay(
     _set_data_dir(inst, str(fast))
     done = cli(shimmed, inst, 'start')
     assert done.returncode == 0, done.stderr
-    for sub in ('postgres', 'valkey', 'store'):
+    for sub in ('postgres', 'valkey', 'store', 'postgres-free-space'):
         assert (fast / sub).is_dir()
     assert (fast / 'store' / 'landing').is_dir()
     assert OVERLAY in _up_lines(shimmed)[0]
+    # initdb refuses a Postgres folder that is not empty, and the free-space folder must exist when
+    # `compose up` creates the containers: it is a sibling, never a child, of the cluster folder.
+    assert not any((fast / 'postgres').iterdir())
 
 
 def test_start_refuses_an_empty_directory_over_volumes_that_hold_data(
@@ -307,11 +310,11 @@ def test_overlay_file_resolves_the_three_mounts_and_leaves_the_base_alone(tmp_pa
         assert mounts(over[service])[target] == ('bind', f'/srv/fast/{sub}')
         assert mounts(base[service])[target][0] == 'volume'
 
-    # The backup worker reads the free space of the Postgres volume through a subpath of the named
-    # volume; under OP_DATA_DIR that volume stays empty, and Compose's `volume.subpath` needs the
-    # path to exist (Compose file reference, services > volumes), so the overlay binds the same
-    # folder from the data directory instead.
-    pg_folder = '/srv/fast/postgres/18/docker/pg_twophase'
+    # The backup worker reads the free space of the Postgres disk through a subpath of the named
+    # volume; under OP_DATA_DIR that volume stays empty, so the overlay binds a folder the installer
+    # creates beside the cluster instead (a path below the cluster does not exist before initdb and
+    # a bind source is checked when the container is created).
+    pg_folder = '/srv/fast/postgres-free-space'
     worker = {v['target']: v for v in over['backup-worker']['volumes']}['/pgdata']
     assert (worker['type'], worker['source'], worker.get('read_only')) == (
         'bind',

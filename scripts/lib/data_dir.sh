@@ -5,12 +5,18 @@
 # OP_DATA_DIR in .env roots the PostgreSQL, Valkey and upload-store data under one host
 # directory through docker-compose.data-dir.yml. This library
 #   - says whether that overlay applies           (data_dir_value)
-#   - creates the three directories               (data_dir_create, data_dir_prepare)
+#   - creates the data directories                (data_dir_create, data_dir_prepare)
 #   - refuses to start empty over an old volume   (data_dir_refuse_empty_over_volume)
 #   - reports whether a path is on a rotating disk (storage_rotational, storage_warn_if_rotational)
 # Needs log_warn / log_error (colors.sh or the installer's own).
 
 DATA_DIR_SUBDIRS=(postgres valkey store)
+# An empty folder beside the cluster, on the same disk: the backup worker mounts it read-only to read the
+# Postgres disk's free space (docker-compose.data-dir.yml). It is not a child of `postgres`: initdb
+# refuses a data directory that is not empty, and a path inside the cluster does not exist when
+# `compose up` creates the containers. Not in DATA_DIR_SUBDIRS: it holds no data, so an empty one says
+# nothing about a named volume that does.
+DATA_DIR_FREE_SPACE=postgres-free-space
 # Compose volume key per data directory (docker-compose.yml top-level `volumes:`).
 declare -A DATA_DIR_VOLUME=([postgres]=openprocessor-pg [valkey]=openprocessor-queue [store]=openprocessor-store)
 # The two images that write the store (the front and the engine) run as this uid; the directory
@@ -24,8 +30,8 @@ data_dir_value() {
     awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_DATA_DIR" { v = substr($0, i + 1) } END { print v }' "$file"
 }
 
-# data_dir_create DIR: refuse a relative path, then create the directories under it (and the
-# store's landing folder).
+# data_dir_create DIR: refuse a relative path, then create the directories under it (the store's
+# landing folder and the free-space folder too).
 data_dir_create() {
     local dir="$1" sub
     if [[ "$dir" != /* ]]; then
@@ -39,6 +45,9 @@ data_dir_create() {
     done
     mkdir -p "$dir/store/landing" || {
         log_error "cannot create ${dir}/store/landing"; return 1
+    }
+    mkdir -p "$dir/$DATA_DIR_FREE_SPACE" || {
+        log_error "cannot create ${dir}/${DATA_DIR_FREE_SPACE}"; return 1
     }
 }
 

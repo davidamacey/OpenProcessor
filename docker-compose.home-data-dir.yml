@@ -1,7 +1,8 @@
 # The home layout (docker-compose.home.yml) with OP_DATA_DIR (docker-compose.data-dir.yml): the merged
-# `worker` reads the free space of the Postgres folder through the same bound folder `backup-worker` uses
+# `worker` reads the free space of the Postgres disk through the same bound folder `backup-worker` uses
 # there, because the named volume of the base file stays empty under OP_DATA_DIR and a `volume.subpath`
-# of an empty volume fails the start. `compose_file_args` (scripts/lib/compose_files.sh) adds this file
+# of an empty volume fails the start; the folder is made beside the cluster, not in it, so it exists on a
+# first `up`. `compose_file_args` (scripts/lib/compose_files.sh) adds this file
 # only when both overlays are on. See docker-compose.data-dir.yml for the reasoning.
 # https://docs.docker.com/reference/compose-file/services/#volumes
 
@@ -9,7 +10,7 @@ services:
   worker:
     volumes:
       - type: bind
-        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres/18/docker/pg_twophase
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres-free-space
         target: /pgdata
         read_only: true
         bind:
