@@ -20,7 +20,7 @@ from src.db.repos.results import ResultWrite
 from src.domain.claim_builders import ItemView
 from src.domain.claim_builders_region import _box_draft
 from src.domain.claim_kinds import ClaimKind
-from src.domain.claim_payloads import BoxCreated, BoxStateSet, BoxTextSet
+from src.domain.claim_payloads import BoxCreated, BoxMoved, BoxStateSet, BoxTextSet
 from src.services.curation import identity_text_gate as gate
 from src.services.curation.identity_text_mode import IdentityTextOffError
 
@@ -48,6 +48,11 @@ def moved_state() -> Any:
         item_bbox=VIEW.bbox, state='accepted', rejection_reason=None, region_seq=1
     )
     return _box_draft(VIEW, 'b1', BOX, ClaimKind.BOX_STATE_SET, payload, None)
+
+
+def moved_box() -> Any:
+    payload = BoxMoved(item_bbox=VIEW.bbox, bbox=BOX, region_seq=1)
+    return _box_draft(VIEW, 'b1', BOX, ClaimKind.BOX_MOVED, payload, None)
 
 
 @pytest.fixture
@@ -207,6 +212,7 @@ def test_a_batch_that_can_change_a_boxs_text_asks_for_the_search_copy_to_be_rebu
     assert gate.changes_box_text([], [typed()])
     assert gate.changes_box_text([], [drawn(None)])
     assert gate.changes_box_text([], [moved_state()])
+    assert gate.changes_box_text([], [moved_box()])  # a line lies on the box it is moved onto
 
 
 def test_a_batch_that_leaves_every_boxs_text_alone_does_not() -> None:

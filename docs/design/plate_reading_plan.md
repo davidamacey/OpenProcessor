@@ -430,8 +430,22 @@ This is the first code lane. Everything else writes through it, so it is not rew
   Limit, stated plainly: whole-photo copy text (the lines of the OCR pass, `text_lines` with no item) is
   ordinary text of a library (L-12 and the note above) and is not weighted, so a plate that the copy-text pass also
   read as a line stays searchable by that line until the purge's S5 step deletes the lines lying on a box.
+  **Closed, 7 Dec 2026 (lane c-ceilsearch2, section 2.5 below):** a line that lies on a stored box no longer enters
+  the document at all.
 
 ### 2.5 Copy text when plate reading is off (the owner's decision, with a recommended answer)
+
+**Status, 7 Dec 2026 (lane c-ceilsearch2, G-15).** Built: the document half. `_REFRESH_SQL`'s `tx` lateral
+(`src/db/repos/search_copy.py`) leaves out every whole-photo line that lies on a stored box, a box of any state, by
+the one line rule now in `src/db/repos/line_on_box.py` (`LINE_OVERLAP = 0.5`, shared with the purge's S5 step and the
+text route), in every mode; revision `0068_plate_line_search` makes the stored documents of photos with such a line
+again; a box moved by a person (`box_moved`) now also rebuilds the document. Plate text reaches the word search
+through the box reading under weight C, which the query leaves out while the mode is `off` (G-15, revision 0067);
+a box with no reading, or a line a plate box covers, is therefore not searchable by that line in `raw` either.
+Measured by `tests/db/test_plate_search_mode_db.py`. **Not built, by the owner's answer of 6 Dec:** the text route
+and the info panel still serve every whole-photo line of a library, also while the mode is `off`
+(`lines_hidden` is false in a library, "Owner answers, 6 Dec 2026"); hiding them while `off` needs the owner's word
+(question 1 of this section). The purge's S5 step still deletes the lines on a box when plate reading goes `off`.
 
 Today a library stores, shows and searches plate characters through whole-photo copy text (1.3), so the
 default-off story of L-6 is false unless this closes. The recommended design (owner question 1) is that

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
-from src.db.repos.identity_text_purge import LINE_ON_BOX, LINE_OVERLAP
+from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
 

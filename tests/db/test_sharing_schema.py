@@ -14,6 +14,7 @@ import psycopg
 import pytest
 from _accounts_rows import person
 from _app_plan import as_app
+from _schema_head import HEAD
 from _sharing_rows import (
     bulk_photos,
     entity,
@@ -40,7 +41,6 @@ pytestmark = pytest.mark.db
 
 PREVIOUS_HEAD = '0037b_library_video_cutover'
 SHARING = '0038_sharing'
-HEAD = '0066_config_person_keys'
 TABLES = (
     'user_groups', 'user_group_members', 'album_shares', 'share_grants', 'share_grant_exits',
     'share_links', 'share_link_photos', 'share_link_sessions', 'share_activity',

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import _phone2_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
+from _schema_head import HEAD
 from _storage_render import _render, create_table_columns, create_tables, statements
 from alembic.script import ScriptDirectory
 
@@ -68,7 +69,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision == '0047_colour_strengths'
     assert module.down_revision in named
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

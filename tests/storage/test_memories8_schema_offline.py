@@ -18,6 +18,7 @@ import _library9_plan as chapter9
 import _memories8_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memory_event_plan as event_plan
 import pytest
+from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -67,7 +68,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

@@ -17,7 +17,10 @@ the default weight, so one document and one GIN index serve both questions of th
 readings an earlier ``raw`` period left in the document). The weight is the word search's own marker; the
 query side drops it (``public.op_search_query`` and ``public.op_search_doc``, revision
 ``0067_plate_search_weight``), so turning a library ``off`` hides its plate text from search at once, with no
-rebuild, and the purge job removes it from the documents afterwards.
+rebuild, and the purge job removes it from the documents afterwards. A whole-photo line that lies on a stored box
+(:mod:`src.db.repos.line_on_box`) is plate text read a second time as ordinary text: it is left out of the document in
+every mode (revision ``0068_plate_line_search`` made the stored documents again), so the plate reaches the search only
+through the box reading and its weight.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import text
 
+from src.db.repos.line_on_box import LINE_OVERLAP, line_on_box
 from src.db.search_config import SEARCH_CONFIG
 
 
@@ -40,6 +44,15 @@ CHUNK = 1000
 IDENTITY_TEXT_WEIGHT: Final = 'C'
 """The tsvector weight label of text read on objects. The query side keeps ``ABD`` while plate text is hidden
 (``0067_plate_search_weight``); the two must agree, which ``tests/db/test_plate_search_mode_db.py`` proves."""
+
+# A whole-photo line that lies on a stored box (src.db.repos.line_on_box, a box of any state) is plate text, and plate
+# text reaches the document only through the box reading under IDENTITY_TEXT_WEIGHT: the line is left out in every
+# mode, so a library that turns plate reading off cannot find the plate by the copy text that read the same
+# characters (the plate-reading plan, section 2.5). ix_items_photo_key, then uq_box_state_item_box.
+_LINE_ON_STORED_BOX = (
+    'EXISTS (SELECT 1 FROM items li JOIN box_state b ON b.item_key = li.item_key '  # nosec B608  constants
+    f'WHERE li.photo_key = tl.photo_key AND {line_on_box(str(LINE_OVERLAP))})'
+)
 
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
 # whole-photo text: the text_lines with no item (ix_text_lines_photo_key); text on an object: the folded
@@ -62,7 +75,7 @@ _DOC_SQL = """
     LEFT JOIN LATERAL (
         SELECT string_agg(tl.text, ' ' ORDER BY tl.seq) AS body
         FROM text_lines tl
-        WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL
+        WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL AND NOT {line_on_box}
     ) tx ON true
     LEFT JOIN LATERAL (
         SELECT string_agg(concat_ws(' ', bs.text, bs.text_fold), ' ' ORDER BY bs.item_key, bs.ordinal) AS body
@@ -71,7 +84,7 @@ _DOC_SQL = """
         WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'{boxes}
     ) bx ON true
     {scope}
-    """
+    """.replace('{line_on_box}', _LINE_ON_STORED_BOX)  # nosec B608  constant fragments; no braces in the fragment, so .format stays safe
 _REFRESH_SQL = (
     'INSERT INTO photo_search (photo_key, project_id, doc)'  # nosec B608  constant fragments
     + _DOC_SQL
@@ -81,7 +94,11 @@ _REFRESH_SQL = (
 _KEYS_SCOPE = 'WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
 _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
     _REFRESH_SQL.format(
-        config=SEARCH_CONFIG, weight=IDENTITY_TEXT_WEIGHT, scope=_KEYS_SCOPE, boxes=''
+        config=SEARCH_CONFIG,
+        weight=IDENTITY_TEXT_WEIGHT,
+        scope=_KEYS_SCOPE,
+        boxes='',
+        line_on_box=_LINE_ON_STORED_BOX,
     )
 )
 
@@ -96,11 +113,19 @@ HOLDING_OBJECT_TEXT = text(
         weight=IDENTITY_TEXT_WEIGHT,
         scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
         boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
+        line_on_box=_LINE_ON_STORED_BOX,
     )
     + ') d ON d.photo_key = s.photo_key '
     'WHERE s.project_id = :project AND s.doc IS DISTINCT FROM d.doc'
 )
 
+
+WHERE_LINE_ON_BOX: Final = (
+    'WHERE EXISTS (SELECT 1 FROM text_lines tl WHERE tl.photo_key = p.photo_key AND tl.item_key IS NULL '
+    f'AND {_LINE_ON_STORED_BOX})'  # nosec B608  constant fragments only
+)
+"""The scope of a rebuild that only the documents that once held a line on a box need (ix_text_lines_photo_key, then
+the box lookup of the line rule): revision ``0068_plate_line_search``."""
 
 WHERE_OBJECT_TEXT: Final = (
     'WHERE EXISTS (SELECT 1 FROM items xi JOIN box_state xb ON xb.item_key = xi.item_key '
@@ -115,7 +140,13 @@ def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
     configuration ``config``, in one pass; a row that would not change is not written. For a revision that
     changes the configuration or the weights, run by the owner role, which bypasses row security. The default
     scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
-    return _REFRESH_SQL.format(config=config, weight=IDENTITY_TEXT_WEIGHT, scope=scope, boxes='')  # nosec B608  the caller's constants
+    return _REFRESH_SQL.format(
+        config=config,
+        weight=IDENTITY_TEXT_WEIGHT,
+        scope=scope,
+        boxes='',
+        line_on_box=_LINE_ON_STORED_BOX,
+    )  # nosec B608  the caller's constants
 
 
 async def refresh(session: AsyncSession, photo_keys: Iterable[int]) -> None:

@@ -9,6 +9,7 @@ import importlib
 import io
 from typing import TYPE_CHECKING, cast
 
+from _schema_head import HEAD
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
@@ -37,7 +38,7 @@ def test_the_revision_follows_the_knowledge_graph_and_is_the_head() -> None:
     assert module.revision == '0052_ui_preferences'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0051_knowledge_graph'
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
 
 
 def test_the_column_is_a_not_null_object_with_a_constant_default() -> None:

@@ -55,10 +55,12 @@ def holds_reading(results: Sequence[ResultWrite], claims: Sequence[ClaimDraft]) 
     )
 
 
-#: Claims that can change what a photo's boxes read as text: a box drawn, rejected or deleted, or typed.
+#: Claims that can change what a photo's boxes read as text or which copy-text lines lie on them (the search copy
+#: leaves those out): a box drawn, moved, rejected or deleted, or typed.
 SEARCH_CLAIMS = frozenset(
     {
         ClaimKind.BOX_CREATED,
+        ClaimKind.BOX_MOVED,
         ClaimKind.BOX_STATE_SET,
         ClaimKind.BOX_TEXT_SET,
         ClaimKind.BOX_DELETED,

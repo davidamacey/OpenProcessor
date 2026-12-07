@@ -13,6 +13,7 @@ import re
 from functools import cache
 
 import _colour_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -52,7 +53,7 @@ def test_the_revision_follows_the_phone_marks_and_is_the_head() -> None:
     assert module.revision == '0047_colour_strengths'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0046_phone_marks_photo_content'
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
 
 
 def test_it_creates_the_one_planned_table_with_its_policy() -> None:

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 import psycopg
 import pytest
+from _schema_head import HEAD
 from fake_clock import ManualClock
 
 from src.db import schema_check
@@ -32,7 +33,7 @@ def test_a_database_at_head_passes(pg_env) -> None:
 
 
 def test_the_code_head_is_the_single_bundled_revision() -> None:
-    assert schema_check.code_head() == '0066_config_person_keys'
+    assert schema_check.code_head() == HEAD
 
 
 def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
@@ -42,9 +43,9 @@ def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
             with pytest.raises(SchemaNotCurrentError) as caught:
                 check_control_plane()
         finally:
-            conn.execute("UPDATE alembic_version SET version_num = '0066_config_person_keys'")
+            conn.execute('UPDATE alembic_version SET version_num = %s', (HEAD,))
     assert '0000_older' in str(caught.value)
-    assert '0066_config_person_keys' in str(caught.value)
+    assert HEAD in str(caught.value)
     assert str(caught.value).startswith('schema_not_current')
 
 

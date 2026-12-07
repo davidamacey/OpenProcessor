@@ -19,7 +19,7 @@ import pytest
 from _app_plan import app_explain, app_plan_with_bodies
 
 from src.db.repos import library_photo_reads as reads
-from src.db.repos.identity_text_purge import LINE_OVERLAP
+from src.db.repos.line_on_box import LINE_OVERLAP
 from src.domain.tallies import UNDATED_BUCKET
 
 
