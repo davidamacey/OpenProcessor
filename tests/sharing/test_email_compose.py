@@ -201,6 +201,39 @@ def test_a_failed_send_keeps_a_code_and_no_text_and_drops_the_connection(
     assert fake.calls[-1] == 'close' or code == 'smtp_recipient'
 
 
+@pytest.mark.parametrize(
+    ('error', 'permanent'),
+    [
+        (smtplib.SMTPResponseException(451, 'try later'), False),
+        (smtplib.SMTPResponseException(421, 'closing'), False),
+        (smtplib.SMTPSenderRefused(451, b'busy', 'a@example.test'), False),
+        (smtplib.SMTPSenderRefused(550, b'no', 'a@example.test'), True),
+        (smtplib.SMTPDataError(554, 'spam'), True),
+        (smtplib.SMTPRecipientsRefused({'a@example.test': (451, b'greylisted')}), False),
+        (smtplib.SMTPRecipientsRefused({'a@example.test': (550, b'no such user')}), True),
+        (
+            smtplib.SMTPRecipientsRefused(
+                {'a@example.test': (550, b'no'), 'b@example.test': (451, b'later')}
+            ),
+            False,
+        ),
+        (smtplib.SMTPAuthenticationError(535, b'bad password'), False),
+        (smtplib.SMTPServerDisconnected('gone'), False),
+        (TimeoutError('slow'), False),
+    ],
+)
+def test_only_a_5xx_answer_is_permanent_and_a_4xx_is_retried(
+    error: Exception, permanent: bool
+) -> None:
+    """RFC 5321 section 4.2.1: 4yz is transient (the sender tries again), 5yz is permanent (it does not). A bad
+    password is the owner's to fix, so the mail waits."""
+    mailer = send.Mailer(_settings(), connector=lambda _s: FakeSmtp(fail=error))
+    message = build_message(_mail('album_shared'), sender='photos@example.test')
+    with pytest.raises(send.SendError) as caught:
+        mailer.send(message)
+    assert caught.value.permanent is permanent
+
+
 @pytest.mark.asyncio
 async def test_none_security_to_a_public_host_is_refused_and_to_a_private_one_allowed(
     monkeypatch: pytest.MonkeyPatch,
