@@ -183,6 +183,29 @@ fn a_refusal_without_a_message_takes_the_served_sentence() {
     );
 }
 
+/// tusd checks `-max-size` before it runs the `pre-create` hook (`validateMaxSize` in `PostFile` and
+/// `PostFileV2`, tusd v2.10.4 `pkg/handler/unrouted_handler.go`), so an `Upload-Length` above the limit
+/// is answered by tusd itself: 413 with the plain text `ERR_MAX_SIZE_EXCEEDED: maximum size exceeded`,
+/// never the hook's JSON `upload_too_large`. A 4xx is a refusal that waiting does not change.
+#[test]
+fn tusds_own_plain_text_413_for_a_length_over_its_limit_is_a_refusal_not_a_retry() {
+    let verdict = parse(
+        &RawAnswer {
+            status: 413,
+            headers: &pairs(&[("Content-Type", "text/plain; charset=utf-8")]),
+            body: b"ERR_MAX_SIZE_EXCEEDED: maximum size exceeded\n",
+        },
+        &refusals(),
+    );
+    assert_eq!(
+        verdict,
+        Verdict::Refused {
+            code: "refused".into(),
+            sentence: None
+        }
+    );
+}
+
 #[test]
 fn at_most_sixty_four_kibibytes_of_the_body_are_read() {
     let mut body = br#"{"detail":{"error":"quota_exceeded","message":""#.to_vec();

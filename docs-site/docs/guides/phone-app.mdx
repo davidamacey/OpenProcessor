@@ -19,7 +19,9 @@ warns once at sign-in and you continue to the page. What to do, step by step, ho
 What the apps do:
 
 - **Back up** in the background and on "Back up now"; Wi-Fi only by default; nothing is stored twice. A video up to 4 GiB
-  backs up (`OP_PHONE_UPLOAD_MAX_BYTES`; the upload resumes after a break). Phones upload straight to the upload port, so a reverse proxy you put in front of that address must allow bodies of that size. A large
+  backs up (`OP_PHONE_UPLOAD_MAX_BYTES`; the upload resumes after a break) and is kept in the library as a video,
+  analyzed later in the background; a file above that limit is refused when the upload starts, and a photo too large
+  for the image engine to read (256 MiB a file by default) is refused with the limit in its sentence. Phones upload straight to the upload port, so a reverse proxy you put in front of that address must allow bodies of that size. A large
   "Back up now" asks first and shows the count. **Pause backup** stops it and keeps the queue until you resume.
 - **See where it stands** without the server: what is left and how big, what failed, why it is not sending
   (paused, no network, waiting for Wi-Fi) and the files still to go.

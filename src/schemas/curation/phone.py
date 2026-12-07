@@ -903,7 +903,8 @@ class AdoptRequest(BaseModel):
 
 
 class AdoptAnswer(BaseModel):
-    """What the front found: the landing key of the moved file and both hashes of it."""
+    """What the front found: the landing key of the moved file, both hashes of it and, when its first
+    bytes open a video container, the extension the library lists that video under."""
 
     model_config = ConfigDict(
         extra='forbid',
@@ -914,6 +915,7 @@ class AdoptAnswer(BaseModel):
                     'sha256': SHA256_HEX,
                     'imohash': '1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c',
                     'size': 3_481_920,
+                    'video_extension': None,
                 }
             ]
         },
@@ -923,6 +925,9 @@ class AdoptAnswer(BaseModel):
     sha256: Sha256Hex
     imohash: str = Field(pattern=r'^[0-9a-f]{32}$')
     size: int = Field(ge=0)
+    video_extension: str | None = Field(default=None, pattern=r'^\.[a-z0-9]{1,8}$')
+    """``.mp4``, ``.mov`` or ``.3gp`` for a file that opens as a video, ``None`` for anything else: the
+    landing name has no extension and a phone sends no file name, so the front names the kind."""
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals(), bases=frozenset({AdoptRequest, AdoptAnswer}))

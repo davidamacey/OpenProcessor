@@ -65,6 +65,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     ERROR_KIND_NO_EMBEDDED_JPEG,
     ERROR_KIND_NOT_A_RAW,
+    ERROR_KIND_TOO_LARGE,
     ERROR_KIND_UNDECODABLE_PICTURE,
     DetectorError,
 )
@@ -133,6 +134,8 @@ _SIZE_REFUSALS = {
 }
 #: Engine statuses that are the engine's load, not the file: a retry later can succeed.
 _TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
+#: The statuses of :data:`_SIZE_REFUSALS`: a photo the engine will not take for its size, not a damaged one.
+_SIZE_REFUSAL_STATUSES = frozenset(_SIZE_REFUSALS)
 
 
 @dataclass
@@ -238,11 +241,14 @@ def _undecodable(original: PhotoFile, given: bytes | PhotoFile, status: str) -> 
 
 
 def engine_failure_kind(failure: EngineFailure) -> str:
-    """The ingest error kind of an engine failure: transient when a retry later can succeed."""
+    """The ingest error kind of an engine failure: transient when a retry later can succeed, ``too_large``
+    for a photo the engine refuses for its size, ``decode_failed`` for one it cannot read."""
     if failure.reason in _TRANSIENT_REASONS:
         return ERROR_KIND_ENGINE_UNAVAILABLE
     if failure.reason in {*_RAW_REFUSAL_KINDS.values(), ERROR_KIND_UNDECODABLE_PICTURE}:
         return failure.reason
+    if failure.reason in _SIZE_REFUSAL_STATUSES:
+        return ERROR_KIND_TOO_LARGE
     if failure.reason == BRANCH_FAILED:
         return ERROR_KIND_DETECTOR_INFER
     return ERROR_KIND_DECODE_FAILED

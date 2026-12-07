@@ -36,6 +36,7 @@ from src.clients.photo_path_errors import (
     PhotoPathRefusedError,
     PhotoPathUnavailableError,
 )
+from src.config import frame_engine
 from src.core.exceptions import EngineUnavailableError
 from src.domain import phone_words
 from src.services.curation.ingest_models import IngestResult
@@ -81,12 +82,67 @@ async def test_a_new_original_is_adopted_and_ingested_as_one_phone_photo(world: 
     (photo,) = request.photos
     assert photo.identifier == LOCAL_REF
     assert photo.key == ADOPTED.landing_key
-    assert photo.extension == '.jpg'
+    assert photo.extension == '', (
+        'the landing name has no extension: the photo engine reads the bytes'
+    )
     assert (photo.size, photo.imohash, photo.sha256) == (
         ADOPTED.size,
         ADOPTED.imohash,
         ADOPTED.sha256,
     )
+
+
+VIDEO = ADOPTED.model_copy(update={'video_extension': '.mov'})
+
+
+@pytest.mark.asyncio
+async def test_a_video_original_is_handed_to_the_ingest_under_its_container_extension(
+    world: World,
+) -> None:
+    """The landing name ends in the upload's index (``.0``), never a type: only the extension the front
+    named from the file's first bytes lets the ingest register the file as a video (the one video path of the
+    folder scan) instead of sending it to the photo engine, which refused every phone video."""
+    world.adopt_answer = VIDEO
+    answer = await create(finish())
+
+    assert answer == {'HTTPResponse': {'Header': {'OP-Image-Id': IMAGE, 'OP-Result': 'ingested'}}}
+    (request,) = world.ingested
+    (video,) = request.photos
+    assert video.extension == '.mov'
+    assert (video.key, video.identifier, video.sha256) == (
+        VIDEO.landing_key,
+        LOCAL_REF,
+        VIDEO.sha256,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_video_the_library_already_holds_answers_duplicate(world: World) -> None:
+    world.adopt_answer = VIDEO
+    world.ingest = IngestResult(status='duplicate', image_id=IMAGE)
+    answer = await create(finish())
+    assert answer['HTTPResponse']['Header'] == {'OP-Image-Id': IMAGE, 'OP-Result': 'duplicate'}
+
+
+@pytest.mark.asyncio
+async def test_a_video_that_does_not_read_is_refused_in_words_about_a_video(world: World) -> None:
+    world.adopt_answer = VIDEO
+    world.ingest = IngestResult(status='failed', error='x', error_kind='decode_failed')
+    assert refusal_of(await create(finish())) == (
+        422,
+        'format_undetected',
+        phone_words.UPLOAD_UNREADABLE_VIDEO_WORDS,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_engine_refuses_for_its_size_is_refused_as_too_large_not_unreadable(
+    world: World,
+) -> None:
+    world.ingest = IngestResult(status='failed', error='big', error_kind='too_large')
+    status, code, message = refusal_of(await create(finish()))
+    assert (status, code) == (413, 'photo_too_large')
+    assert f'{frame_engine.max_message_mib()} MiB' in message
 
 
 @pytest.mark.asyncio

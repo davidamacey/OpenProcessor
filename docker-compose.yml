@@ -738,6 +738,9 @@ services:
       - -hooks-http-timeout=90s
       - -hooks-http-retry=0
       - -hooks-enabled-events=pre-create,pre-finish,post-terminate
+      # tusd checks -max-size before it runs the pre-create hook, so a creation above the limit is
+      # answered by tusd itself (413, plain text ERR_MAX_SIZE_EXCEEDED), not by the hook's JSON
+      # upload_too_large; the hook keeps the check for a service started with another limit.
       - -max-size=${OP_PHONE_UPLOAD_MAX_BYTES:-4294967296}
       - -network-timeout=120s
       - -disable-download

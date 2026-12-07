@@ -22,6 +22,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     ERROR_KIND_NO_EMBEDDED_JPEG,
     ERROR_KIND_NOT_A_RAW,
+    ERROR_KIND_TOO_LARGE,
     ERROR_KIND_UNDECODABLE_PICTURE,
 )
 
@@ -171,7 +172,7 @@ async def test_a_raw_the_engine_refuses_for_its_size_or_memory_keeps_the_engines
 
     assert isinstance(failure, ingest_gpu_decode.EngineFailure)
     assert failure.reason == 'huge'
-    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_DECODE_FAILED
+    assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_TOO_LARGE
 
 
 @pytest.mark.asyncio

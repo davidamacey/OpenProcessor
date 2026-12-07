@@ -40,6 +40,7 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
         'The phone will send it again.'
     ),
     'upload_too_large': 'This file is larger than this server accepts from a phone.',
+    'photo_too_large': 'This photo is too large for this server to read, so it was not kept.',
     'upload_role_invalid': 'The phone named a part of a photo that this server does not know.',
     'upload_original_unknown': 'This part names an original that this server does not know.',
     'library_not_writable': (
@@ -119,7 +120,18 @@ UPLOAD_REQUEST_WORDS: Final = (
     'Update the app or the server so they match.'
 )
 UPLOAD_UNREADABLE_WORDS: Final = 'This file could not be read as a photo, so it was not kept.'
+UPLOAD_UNREADABLE_VIDEO_WORDS: Final = 'This file could not be read as a video, so it was not kept.'
+PHOTO_TOO_LARGE_WORDS: Final = (
+    'This photo is too large for this server to read, so it was not kept. The server reads photo '
+    'files up to {cap_mib} MiB, and only pictures it has the memory to decode. Make the photo '
+    'smaller, or ask the person who runs the server to raise the limit.'
+)
 UPLOAD_BUSY_WORDS: Final = 'The server cannot take this file just now. The phone will try again.'
+
+
+def photo_too_large_words(cap_mib: int) -> str:
+    """The sentence for a photo the engine will not read for its size; ``cap_mib`` is the file limit."""
+    return PHOTO_TOO_LARGE_WORDS.format(cap_mib=cap_mib)
 
 
 def upload_request_words(what: str) -> str:

@@ -21,8 +21,10 @@ from src.clients import frame_engine
 from src.domain import frame_engine_wire as wire
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_models import (
+    ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_TOO_LARGE,
 )
 
 
@@ -82,6 +84,27 @@ async def test_an_outage_stays_transient(
 ) -> None:
     failure = await _call(monkeypatch, _engine_call_error(error))
     assert ingest_gpu_decode.engine_failure_kind(failure) == ERROR_KIND_ENGINE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ('status', 'kind'),
+    [
+        ('too_large', ERROR_KIND_TOO_LARGE),  # a file above OP_FRAME_ENGINE_MAX_MESSAGE_MIB
+        ('huge', ERROR_KIND_TOO_LARGE),  # past the engine's pixel ceiling
+        ('over_budget', ERROR_KIND_TOO_LARGE),  # more memory than one photo may hold
+        ('corrupt', ERROR_KIND_DECODE_FAILED),
+        ('decoder', ERROR_KIND_DECODE_FAILED),
+    ],
+)
+def test_a_photo_the_engine_refuses_for_its_size_fails_as_too_large_not_as_unreadable(
+    status: str, kind: str
+) -> None:
+    """A size refusal is the photo's own fault a retry cannot change, but it is not a damaged file: its
+    kind lets a caller (the phone's upload) say so instead of calling a fine photo unreadable."""
+    failure = ingest_gpu_decode.EngineFailure(
+        status, f'the engine could not read the image: {status}'
+    )
+    assert ingest_gpu_decode.engine_failure_kind(failure) == kind
 
 
 def _engine_call_error(error: InferenceServerException) -> frame_engine.EngineCallError:

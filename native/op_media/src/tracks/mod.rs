@@ -32,7 +32,7 @@ use embedded::{
     EMBEDDED_TAGS, MAX_GOPRO_DOP, SpeedUnit, drop_jumps, gopro_speed_unit, read_points,
     thin_per_second,
 };
-pub use streams::{AudioStream, Container, Streams, Transfer, VideoStream};
+pub use streams::{AudioStream, Container, HEAD_BYTES, Streams, Transfer, VideoStream};
 use streams::{FIRST_PASS_TAGS, read_streams};
 use time::iso_utc;
 

@@ -12,7 +12,13 @@
 //! 3. reads it once for the SHA-256 on tokio's blocking pool and takes the duplicate hash
 //!    (`imohash`), the same two functions every other photo-path call uses;
 //! 4. removes the landed file and answers `digest_mismatch` when the SHA-256 is not the declared
-//!    one, else gives it its content name and answers the landing key and both hashes.
+//!    one, else gives it its content name and answers the landing key, both hashes and, for a file
+//!    that opens as a video, the extension the library lists that kind under.
+//!
+//! The landing name carries no extension and a phone sends no file name, so the file's first bytes
+//! are the only evidence of what it is: a video is told from a photo by its container's first box
+//! ([`op_media::tracks::Container::of_head`]), the same family the library's own video reader
+//! maps, and the Python side routes it to the video registration instead of the photo engine.
 //!
 //! One item per call, so a refusal is the whole call's: a 409 `{"detail": {"error": <code>,
 //! "message": <text>}}`, which the Python client reads as `PhotoPathRefusedError`; an
@@ -28,6 +34,7 @@ use axum::{Json, Router};
 use http::StatusCode;
 use op_config::Env;
 use op_media::imohash::hash_file;
+use op_media::tracks::{Container, HEAD_BYTES};
 use op_storage::keys::ProjectId;
 use op_storage::landing::{LandedPart, Landing};
 use uuid::Uuid;
@@ -96,7 +103,7 @@ pub struct AdoptRequest {
     pub expect_sha256: String,
 }
 
-/// What the front found in the file it took: its landing key and both hashes.
+/// What the front found in the file it took: its landing key, both hashes and whether it is a video.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdoptAnswer {
@@ -108,6 +115,9 @@ pub struct AdoptAnswer {
     pub imohash: String,
     /// Its size in bytes.
     pub size: u64,
+    /// The extension (`.mp4`, `.mov`, `.3gp`) of a file whose first bytes open a video container;
+    /// `null` for anything else, which the photo engine reads by its content.
+    pub video_extension: Option<String>,
 }
 
 async fn handler(
@@ -246,6 +256,11 @@ async fn keep_if_declared(
             )
         })?
         .to_hex();
+    let head_of = part_path.to_path_buf();
+    let video_extension = on_blocking(move || head_of_file(&head_of))
+        .await??
+        .and_then(|head| Container::of_head(&head))
+        .map(|container| container.extension().to_owned());
     let part = LandedPart {
         upload_id: upload,
         index: 0,
@@ -262,7 +277,23 @@ async fn keep_if_declared(
         sha256: sha256_hex,
         imohash,
         size,
+        video_extension,
     })
+}
+
+/// The first [`HEAD_BYTES`] bytes of the plain file at `path` (fewer for a shorter file); `None`
+/// for an empty one.
+fn head_of_file(path: &Path) -> Result<Option<Vec<u8>>, ItemError> {
+    use std::io::Read;
+
+    let read = |e: std::io::Error| ItemError::new(ErrorKind::NotReadable, e.to_string());
+    let mut head = Vec::with_capacity(HEAD_BYTES);
+    fs::File::open(path)
+        .map_err(read)?
+        .take(HEAD_BYTES as u64)
+        .read_to_end(&mut head)
+        .map_err(read)?;
+    Ok((!head.is_empty()).then_some(head))
 }
 
 async fn discard(landing: &Landing, part_path: &Path) {
@@ -384,12 +415,13 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_has_the_four_fields_python_reads() {
+    fn the_answer_has_the_five_fields_python_reads() {
         let answer = AdoptAnswer {
             landing_key: "landing/7/0f3a9c1e5b7d.jpg".into(),
             sha256: SHA256.into(),
             imohash: "1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c".into(),
             size: 3_481_920,
+            video_extension: Some(".mp4".into()),
         };
         let value = serde_json::to_value(&answer).unwrap();
         assert_eq!(
@@ -399,6 +431,7 @@ mod tests {
                 "sha256": SHA256,
                 "imohash": "1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c",
                 "size": 3_481_920,
+                "video_extension": ".mp4",
             })
         );
         assert_eq!(
@@ -537,6 +570,32 @@ mod tests {
                     format!("7/{sha256}.{}.0", Uuid::from_u128(5))
                 ]
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_opens_as_a_video_answers_its_extension_and_a_photo_answers_none() {
+        let mut quicktime = b"\0\0\0\x14ftypqt  \0\0\0\0qt  ".to_vec();
+        quicktime.extend(pattern(500));
+        let mut heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".to_vec();
+        heic.extend(pattern(500));
+        let mut jpeg = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0, 1,
+        ];
+        jpeg.extend(pattern(500));
+        for (name, data, want) in [
+            ("12-mov", quicktime, Some(".mov")),
+            ("12-heic", heic, None),
+            ("12-jpeg", jpeg, None),
+            ("12-tiny", b"abc".to_vec(), None),
+        ] {
+            let world = World::new();
+            let path = world.upload(name, &data);
+            let sha = sha256_of(&path).unwrap().1.to_string();
+
+            let answer = world.adopt(&path, &sha).await.unwrap();
+
+            assert_eq!(answer.video_extension.as_deref(), want, "{name}");
         }
     }
 
