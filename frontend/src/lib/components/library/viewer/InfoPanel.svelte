@@ -44,6 +44,7 @@
     onchanged: () => void;
   }
   let { photo, onedit, onchanged }: Props = $props();
+  const actions = $derived(SLOTS.actions.filter((a) => a.applies(photo)));
 
   // The sources of the values come from a second read; the values themselves show at once.
   let meta = $state.raw<MediaMetadata | null>(null);
@@ -427,12 +428,9 @@
     {#each SLOTS.files as Filler, i (i)}<Filler {photo} />{/each}
   </section>
 
-  {#if SLOTS.actions.length > 0}
-    <section
-      class="flex flex-wrap gap-2 px-4 py-3 empty:hidden"
-      aria-label="More about this {noun}"
-    >
-      {#each SLOTS.actions as Filler, i (i)}<Filler {photo} />{/each}
+  {#if actions.length > 0}
+    <section class="flex flex-wrap gap-2 px-4 py-3" aria-label="More about this {noun}">
+      {#each actions as Action, i (i)}<Action.component {photo} />{/each}
     </section>
   {/if}
   <PhoneHints hints={photo.phone_hints} {noun} />

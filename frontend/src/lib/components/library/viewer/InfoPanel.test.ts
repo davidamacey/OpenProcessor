@@ -66,20 +66,21 @@ const photo = {
 };
 
 const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
-const real: { [N in (typeof SLOT_NAMES)[number]]?: (typeof SLOTS)[N] } = {};
+const real: Partial<Record<(typeof SLOT_NAMES)[number], unknown[]>> = {};
+const slotList = (name: (typeof SLOT_NAMES)[number]) => SLOTS[name] as unknown[];
 
 // The real fillers (`files` holds `MemberFiles`) are kept aside so a test starts from an empty
 // slot and puts them back after.
 beforeEach(() => {
   for (const name of SLOT_NAMES) {
-    real[name] = [...SLOTS[name]];
-    SLOTS[name].length = 0;
+    real[name] = [...slotList(name)];
+    slotList(name).length = 0;
   }
 });
 
 afterEach(() => {
   for (const name of SLOT_NAMES) {
-    SLOTS[name].splice(0, SLOTS[name].length, ...(real[name] ?? []));
+    slotList(name).splice(0, slotList(name).length, ...(real[name] ?? []));
   }
 });
 
@@ -170,7 +171,7 @@ describe('the info panel mount points', () => {
 
   it('draw a filler with the photo, in the section of its slot', () => {
     SLOTS.files.push(SlotProbe);
-    SLOTS.actions.push(SlotProbe);
+    SLOTS.actions.push({ component: SlotProbe, applies: () => true });
     SLOTS['info.panel'].push(SlotProbe);
     const panel = mountUi(InfoPanel, { photo });
     const probes = [...panel.querySelectorAll('[data-testid=slot-probe]')];

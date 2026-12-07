@@ -15,7 +15,9 @@ import { personShareItems } from '$components/sharing/owner/personShareMenu';
 import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import StackBadge from '$components/library/stacks/StackBadge.svelte';
 import StackFilterControls from '$components/library/stacks/StackFilterControls.svelte';
-import ShowObjectsLink from '$components/library/viewer/ShowObjectsLink.svelte';
+import ShowObjectsLink, {
+  showsObjects,
+} from '$components/library/viewer/ShowObjectsLink.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -23,6 +25,11 @@ import type {
   PhotoDetail,
   PhotoTile,
 } from '$contracts/ts/libraryWire';
+
+export interface LibraryAction {
+  component: Component<{ photo: PhotoDetail }>;
+  applies: (photo: PhotoDetail) => boolean;
+}
 
 export interface LibrarySlots {
   /** Drawn beside the served badges of a tile (`PhotoTile`). */
@@ -37,8 +44,11 @@ export interface LibrarySlots {
   'info.panel': Component<{ photo: PhotoDetail }>[];
   /** Drawn in the info panel's Files section, after the photo's own file (`InfoPanel`). */
   files: Component<{ photo: PhotoDetail }>[];
-  /** Drawn in the info panel's row of links to what else the photo is in (`InfoPanel`). */
-  actions: Component<{ photo: PhotoDetail }>[];
+  /**
+   * Drawn in the info panel's row of links to what else the photo is in (`InfoPanel`). An action
+   * declares whether it has anything to show for the item; the row is drawn only when one does.
+   */
+  actions: LibraryAction[];
   /** Items added to the menu of a person's page (`PersonMenu`). */
   'person.menu': ((person: Person) => MenuItem[])[];
 }
@@ -50,6 +60,6 @@ export const SLOTS: LibrarySlots = {
   'viewer.banner': [ExcludedBanner],
   'info.panel': [ExcludedInfo, ThingsInPhoto],
   files: [MemberFiles],
-  actions: [ShowObjectsLink],
+  actions: [{ component: ShowObjectsLink, applies: showsObjects }],
   'person.menu': [excludePersonItems, personShareItems],
 };
