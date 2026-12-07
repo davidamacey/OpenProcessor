@@ -1,4 +1,4 @@
--- alembic revision: 0030_collection_words
+-- alembic revision: 0068_plate_line_search
 --
 -- PostgreSQL database dump
 --
@@ -63,6 +63,20 @@ COMMENT ON EXTENSION btree_gin IS 'support for indexing common datatypes in GIN'
 
 
 --
+-- Name: fuzzystrmatch; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION fuzzystrmatch; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION fuzzystrmatch IS 'determine similarities and distance between strings';
+
+
+--
 -- Name: pg_stat_statements; Type: EXTENSION; Schema: -; Owner: -
 --
 
@@ -119,6 +133,20 @@ COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access met
 
 
 --
+-- Name: vchord; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS vchord WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION vchord; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION vchord IS 'vchord: Vector database plugin for Postgres, written in Rust, specifically designed for LLM';
+
+
+--
 -- Name: analysers_immutable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -129,6 +157,23 @@ CREATE FUNCTION public.analysers_immutable() RETURNS trigger
         RAISE EXCEPTION 'analyser_immutable: a new model build or configuration is a new row (%)', TG_OP
           USING ERRCODE = 'integrity_constraint_violation';
       END $$;
+
+
+--
+-- Name: audit_events_append_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.audit_events_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND op_audit_prune_allows() THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'audit_events_append_only: an audit event is never changed or deleted (%)', TG_OP
+    USING ERRCODE = 'integrity_constraint_violation';
+END $$;
 
 
 --
@@ -315,6 +360,132 @@ CREATE FUNCTION public.near_dup_children_project_from_run() RETURNS trigger
 
 
 --
+-- Name: op_actor_is_system(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_actor_is_system() RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT coalesce(current_setting('op.actor_kind', true) = 'system', false) $$;
+
+
+--
+-- Name: op_audit_prune(timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_audit_prune(before timestamp with time zone) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  removed bigint;
+BEGIN
+  PERFORM set_config('op.audit_prune', 'on', true);
+  -- never a row younger than the retention, whatever the argument says
+  DELETE FROM audit_events
+  WHERE at < least(before, now() - interval '400 days');
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  PERFORM set_config('op.audit_prune', '', true);
+  RETURN removed;
+END $$;
+
+
+--
+-- Name: op_audit_prune_allows(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_audit_prune_allows() RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT coalesce(current_setting('op.audit_prune', true) = 'on', false)
+         AND current_user <> session_user $$;
+
+
+--
+-- Name: op_bind_scope(text, uuid, text, bigint, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_bind_scope(scope text, pid uuid, actor_kind text, actor_user bigint, share_ref text DEFAULT NULL::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  bound_user text := '';
+  bound_ref text := '';
+  person record;
+  ref_form text;
+  ref_key bigint;
+  live boolean := false;
+BEGIN
+  IF actor_kind IS DISTINCT FROM 'system' AND actor_kind IS DISTINCT FROM 'share'
+     AND (actor_kind IS DISTINCT FROM 'user' OR actor_user IS NULL) THEN
+    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF (actor_kind IS NOT DISTINCT FROM 'share') <> (share_ref IS NOT NULL) THEN
+    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF scope IS NULL OR scope NOT IN ('project', 'deployment') THEN
+    RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF actor_kind = 'user' THEN
+    SELECT u.is_owner INTO person FROM users u WHERE u.user_key = actor_user AND u.state = 'active';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'user_not_active' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF scope = 'project' AND NOT EXISTS (
+      SELECT 1 FROM projects p
+      WHERE p.id = pid
+        AND CASE WHEN p.reserved THEN person.is_owner
+                 ELSE EXISTS (SELECT 1 FROM project_members m
+                              WHERE m.project_id = p.id AND m.user_key = actor_user) END
+    ) THEN
+      RAISE EXCEPTION 'not_a_member' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    bound_user := actor_user::text;
+  END IF;
+  IF actor_kind = 'share' THEN
+    IF scope <> 'project' OR pid IS NULL OR share_ref !~ '^(album|link|partner):[0-9]{1,18}$' THEN
+      RAISE EXCEPTION 'share_not_live' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    ref_form := split_part(share_ref, ':', 1);
+    ref_key := split_part(share_ref, ':', 2)::bigint;
+    IF ref_form = 'album' THEN
+      live := actor_user IS NOT NULL
+        AND EXISTS (SELECT 1 FROM album_shares s WHERE s.share_key = ref_key AND s.project_id = pid)
+        AND op_share_role(ref_key, actor_user) IS NOT NULL;
+    ELSIF ref_form = 'link' THEN
+      live := actor_user IS NULL
+        AND EXISTS (SELECT 1 FROM share_link_sessions t
+                    JOIN share_links l ON l.link_key = t.link_key
+                    WHERE t.session_key = ref_key AND t.project_id = pid AND l.project_id = pid
+                      AND t.state = 'open' AND t.expires_at > now()
+                      AND l.revoked_at IS NULL AND l.expires_at > now())
+        AND op_library_owner_active(pid);
+    ELSE
+      live := actor_user IS NOT NULL
+        AND EXISTS (SELECT 1 FROM partner_shares ps
+                    JOIN users u ON u.user_key = ps.partner_user_key
+                    WHERE ps.partner_key = ref_key AND ps.project_id = pid
+                      AND ps.partner_user_key = actor_user AND u.state = 'active')
+        AND op_library_owner_active(pid);
+    END IF;
+    IF NOT live THEN
+      RAISE EXCEPTION 'share_not_live' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    bound_user := coalesce(actor_user::text, '');
+    bound_ref := share_ref;
+  END IF;
+  PERFORM set_config('op.scope', scope, true),
+          set_config('op.project_id', CASE WHEN scope = 'project' THEN coalesce(pid::text, '') ELSE '' END, true),
+          set_config('op.actor_kind', actor_kind, true),
+          set_config('op.user_key', bound_user, true),
+          set_config('op.share_ref', bound_ref, true);
+END $_$;
+
+
+--
 -- Name: op_bound_project_strict(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -398,6 +569,55 @@ CREATE FUNCTION public.op_erasure_allows(pid uuid) RETURNS boolean
 
 
 --
+-- Name: op_group_member_limit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_group_member_limit() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM 1 FROM user_groups WHERE group_key = NEW.group_key FOR UPDATE;
+  IF (SELECT count(*) FROM user_group_members WHERE group_key = NEW.group_key) >= 200 THEN
+    RAISE EXCEPTION 'group_full: a group holds at most 200 people'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: op_library_owner_active(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_library_owner_active(pid uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM project_members m
+                 JOIN users o ON o.user_key = m.user_key
+                 WHERE m.project_id = pid AND m.role = 'owner' AND o.state = 'active') $$;
+
+
+--
+-- Name: op_link_photo_limit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_link_photo_limit() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM 1 FROM share_links WHERE link_key = NEW.link_key FOR UPDATE;
+  IF (SELECT count(*) FROM share_link_photos WHERE link_key = NEW.link_key) >= 2000 THEN
+    RAISE EXCEPTION 'link_full: a link holds at most 2000 photos'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: op_model_project(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -409,10 +629,67 @@ CREATE FUNCTION public.op_model_project(mid uuid) RETURNS uuid
 
 
 --
--- Name: op_photos_matching(tsquery); Type: FUNCTION; Schema: public; Owner: -
+-- Name: op_people_by_name(text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.op_photos_matching(q_query tsquery) RETURNS SETOF bigint
+CREATE FUNCTION public.op_people_by_name(pattern text, max_rows integer) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+BEGIN
+  IF NOT (SELECT op_scope_is_deployment() AND op_actor_is_system()) THEN
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT u.user_key FROM users u
+    WHERE u.state = 'active' AND lower(u.display_name) LIKE pattern ESCAPE '/'
+    ORDER BY lower(u.display_name), u.user_key LIMIT max_rows;
+END $$;
+
+
+--
+-- Name: op_phone_shared_marks(bigint, xid8, bigint, bigint, xid8, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_phone_shared_marks(wanted_user bigint, after_xid xid8, after_key1 bigint, after_key2 bigint, horizon xid8, page_size integer) RETURNS TABLE(project_id uuid, kind smallint, key1 bigint, key2 bigint, wire1 uuid, wire2 uuid, deleted boolean, sync_xid xid8)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+BEGIN
+  IF NOT (SELECT public.op_scope_is_deployment() AND public.op_actor_is_system()) THEN
+    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY
+  WITH candidates AS (
+    SELECT g.share_key FROM public.share_grants g WHERE g.grantee_user_key = wanted_user
+    UNION
+    SELECT g.share_key FROM public.share_grants g
+    JOIN public.user_group_members gm ON gm.group_key = g.grantee_group_key
+    WHERE gm.user_key = wanted_user
+  ), readable AS (
+    SELECT s.project_id, s.album_entity_key FROM public.album_shares s
+    JOIN candidates c ON c.share_key = s.share_key
+    WHERE public.op_share_role(s.share_key, wanted_user) IS NOT NULL
+  )
+  SELECT m.project_id, m.kind, m.key1, m.key2, m.wire1, m.wire2, m.deleted, m.sync_xid
+  FROM readable r
+  JOIN public.phone_sync_marks m ON m.project_id = r.project_id
+   AND m.kind IN (2, 3) AND m.key1 = r.album_entity_key
+  WHERE m.sync_xid >= after_xid
+    AND (m.sync_xid > after_xid OR m.key1 > after_key1 OR (m.key1 = after_key1 AND m.key2 > after_key2))
+    AND m.sync_xid < horizon
+  ORDER BY m.sync_xid, m.key1, m.key2
+  LIMIT page_size;
+END $$;
+
+
+--
+-- Name: op_photos_matching(tsquery, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_photos_matching(q_query tsquery, q_plates boolean) RETURNS SETOF bigint
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
     SET plan_cache_mode TO 'force_custom_plan'
@@ -420,7 +697,7 @@ CREATE FUNCTION public.op_photos_matching(q_query tsquery) RETURNS SETOF bigint
 #variable_conflict error
 DECLARE v_project uuid := public.op_bound_project_strict();
 BEGIN
-  RETURN QUERY SELECT ps.photo_key FROM public.photo_search AS ps WHERE ps.project_id = v_project AND ps.doc @@ q_query;
+  RETURN QUERY SELECT ps.photo_key FROM public.photo_search AS ps WHERE ps.project_id = v_project AND ps.doc @@ public.op_search_query(q_query, q_plates);
 END $$;
 
 
@@ -434,6 +711,22 @@ CREATE FUNCTION public.op_project_delete_allows(pid uuid) RETURNS boolean
       SELECT pid IS NOT NULL
         AND coalesce(current_setting('op.project_delete', true), '') = pid::text
         AND EXISTS (SELECT 1 FROM projects p WHERE p.id = pid AND p.status = 'deleting') $$;
+
+
+--
+-- Name: op_relations_touching(text, bigint[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_relations_touching(q_relation text, q_events bigint[]) RETURNS TABLE(src_key bigint, dst_key bigint)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT r.src_key, r.dst_key FROM public.entity_relations AS r WHERE r.project_id = v_project AND r.relation = q_relation AND r.support && q_events;
+END $$;
 
 
 --
@@ -493,6 +786,86 @@ CREATE FUNCTION public.op_scope_project() RETURNS uuid
 
 
 --
+-- Name: op_scope_user(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_scope_user() RETURNS bigint
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT nullif(current_setting('op.user_key', true), '')::bigint $$;
+
+
+--
+-- Name: op_search_doc(tsvector, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_search_doc(q_doc tsvector, q_plates boolean) RETURNS tsvector
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $$
+  SELECT CASE WHEN q_plates THEN q_doc
+         ELSE ts_filter(q_doc, ARRAY['a', 'b', 'd']::"char"[]) END
+$$;
+
+
+--
+-- Name: op_search_query(tsquery, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_search_query(q_query tsquery, q_plates boolean) RETURNS tsquery
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE
+    AS $_$
+  SELECT CASE WHEN q_plates THEN q_query
+         ELSE regexp_replace(q_query::text, $r$('(?:[^']|'')*')(?::[A-Da-d]*(\*)?[A-Da-d]*)?$r$, '\1:\2ABD', 'g')::tsquery END
+$_$;
+
+
+--
+-- Name: op_share_forget_user(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_share_forget_user() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  DELETE FROM user_groups WHERE owner_user_key = NEW.user_key;
+  DELETE FROM user_group_members WHERE user_key = NEW.user_key;
+  DELETE FROM share_grants WHERE grantee_user_key = NEW.user_key;
+  DELETE FROM share_grant_exits WHERE user_key = NEW.user_key;
+  DELETE FROM partner_shares WHERE owner_user_key = NEW.user_key OR partner_user_key = NEW.user_key;
+  DELETE FROM notification_outbox WHERE user_key = NEW.user_key;
+  DELETE FROM notification_prefs WHERE user_key = NEW.user_key;
+  UPDATE share_activity SET author_user_key = NULL WHERE author_user_key = NEW.user_key;
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: op_share_role(bigint, bigint); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_share_role(wanted_share bigint, wanted_user bigint) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT (ARRAY['viewer', 'contributor', 'editor'])[max(CASE g.role
+                                                          WHEN 'editor' THEN 3
+                                                          WHEN 'contributor' THEN 2
+                                                          ELSE 1 END)]
+  FROM album_shares s
+  JOIN share_grants g ON g.share_key = s.share_key AND g.project_id = s.project_id
+  WHERE s.share_key = wanted_share
+    AND EXISTS (SELECT 1 FROM users u WHERE u.user_key = wanted_user AND u.state = 'active')
+    AND op_library_owner_active(s.project_id)
+    AND (g.grantee_user_key = wanted_user
+         OR (g.grantee_group_key IN (SELECT m.group_key FROM user_group_members m
+                                     WHERE m.user_key = wanted_user)
+             AND NOT EXISTS (SELECT 1 FROM share_grant_exits x
+                             WHERE x.share_key = s.share_key AND x.user_key = wanted_user))) $$;
+
+
+--
 -- Name: op_state_photos_in_box(box); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -525,6 +898,730 @@ END $$;
 
 
 --
+-- Name: op_updated_by(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_updated_by() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  NEW.updated_by_user_key := op_scope_user();
+  RETURN NEW;
+END $$;
+
+
+--
+-- Name: op_user_key_by_email(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_user_key_by_email(wanted text) RETURNS bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RETURN (SELECT u.user_key FROM users u
+          WHERE (SELECT op_scope_is_deployment() AND op_actor_is_system())
+            AND lower(u.email) = lower(wanted));
+END $$;
+
+
+--
+-- Name: op_users_never_deleted(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_users_never_deleted() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  RAISE EXCEPTION
+    'op_users_never_deleted: a person is never deleted, the row becomes a tombstone (accounts/deletion.py)'
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
+
+--
+-- Name: op_video_cues_matching(tsquery, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_video_cues_matching(q_query tsquery, q_max integer) RETURNS TABLE(caption_key bigint, seq integer)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT c.caption_key, c.seq FROM public.video_caption_text AS c WHERE c.project_id = v_project AND c.text_fold @@ q_query LIMIT q_max;
+END $$;
+
+
+--
+-- Name: op_video_frames_matching(tsquery, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.op_video_frames_matching(q_query tsquery, q_max integer) RETURNS SETOF bigint
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  RETURN QUERY SELECT DISTINCT l.video_frame_key FROM public.text_lines AS l WHERE l.project_id = v_project AND l.video_frame_key IS NOT NULL AND to_tsvector('public.op_simple', l.text) @@ q_query LIMIT q_max;
+END $$;
+
+
+--
+-- Name: phone_marks_analysis_ledger(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_analysis_ledger() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t WHERE t.kind IN ('face_detector', 'face_grouping') AND t.state = 'done') t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key AND n.kind = o.kind WHERE ROW((n.state = 'done')) IS DISTINCT FROM ROW((o.state = 'done'))) t WHERE t.kind IN ('face_detector', 'face_grouping')) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_entities(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_entities() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT t.project_id, 2, t.entity_key, 0, t.entity_id, NULL, true
+    FROM old_rows t JOIN public.projects pr ON pr.id = t.project_id AND pr.kind = 'library'
+    WHERE t.kind = 'album'
+    ORDER BY t.project_id, t.entity_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_entity_state(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_entity_state() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT e.project_id, 2, e.entity_key, 0, e.entity_id, NULL, false
+    FROM public.entities e JOIN public.projects pr ON pr.id = e.project_id AND pr.kind = 'library'
+    WHERE e.kind = 'album' AND e.entity_key IN (SELECT t.entity_key FROM new_rows t WHERE t.kind = 'album')
+    ORDER BY e.project_id, e.entity_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_exclusion_candidates(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_exclusion_candidates() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT t.* FROM new_rows t UNION ALL SELECT t.* FROM old_rows t) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_face_state(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_face_state() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT f.photo_key ORDER BY f.photo_key) INTO v_keys FROM public.faces f WHERE f.face_key IN (SELECT t.face_key FROM (SELECT t.* FROM new_rows t) t);
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT f.photo_key ORDER BY f.photo_key) INTO v_keys FROM public.faces f WHERE f.face_key IN (SELECT t.face_key FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.face_key = o.face_key WHERE ROW(n.person_entity_key, n.person_state) IS DISTINCT FROM ROW(o.person_entity_key, o.person_state)) t) t);
+    ELSIF TG_OP = 'DELETE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT f.photo_key ORDER BY f.photo_key) INTO v_keys FROM public.faces f WHERE f.face_key IN (SELECT t.face_key FROM (SELECT t.* FROM old_rows t) t);
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_faces(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_faces() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                       AND r.enabled AND r.subject_kind = 'person' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_item_state(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_item_state() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'class' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'class' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.item_key = o.item_key WHERE ROW(n.class_id) IS DISTINCT FROM ROW(o.class_id)) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                       AND r.enabled AND r.subject_kind = 'class' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_library_videos(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_library_videos() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.duration_s) IS DISTINCT FROM ROW(o.duration_s)) t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_membership_state(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_membership_state() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'DELETE' THEN
+      UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id(), deleted = true
+      FROM old_rows t
+      WHERE t.subject_kind = 'photo' AND m.project_id = t.project_id AND m.kind = 3
+        AND m.key1 = t.entity_key AND m.key2 = t.subject_key AND NOT m.deleted;
+      IF EXISTS (SELECT 1 FROM public.exclusion_rules r
+                 WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                   AND r.enabled AND r.subject_kind = 'album' AND r.level IN ('hide')) THEN
+        SELECT array_agg(DISTINCT t.subject_key ORDER BY t.subject_key) INTO v_keys FROM old_rows t
+        WHERE t.subject_kind = 'photo' AND EXISTS (
+          SELECT 1 FROM public.exclusion_rules r
+          WHERE r.project_id = t.project_id AND r.enabled AND r.subject_kind = 'album'
+            AND r.level IN ('hide') AND (r.subject ->> 'entity_key')::bigint = t.entity_key);
+      END IF;
+    ELSE
+      INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+      SELECT t.project_id, 3, t.entity_key, t.subject_key, e.entity_id, p.image_id, false
+      FROM new_rows t
+      JOIN public.entities e ON e.entity_key = t.entity_key AND e.kind = 'album'
+      JOIN public.photos p ON p.photo_key = t.subject_key
+      JOIN public.projects pr ON pr.id = t.project_id AND pr.kind = 'library'
+      WHERE t.subject_kind = 'photo'
+      ORDER BY t.project_id, t.entity_key, t.subject_key
+      ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+      IF EXISTS (SELECT 1 FROM public.exclusion_rules r
+                 WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                   AND r.enabled AND r.subject_kind = 'album' AND r.level IN ('hide')) THEN
+        SELECT array_agg(DISTINCT t.subject_key ORDER BY t.subject_key) INTO v_keys FROM new_rows t
+        WHERE t.subject_kind = 'photo' AND EXISTS (
+          SELECT 1 FROM public.exclusion_rules r
+          WHERE r.project_id = t.project_id AND r.enabled AND r.subject_kind = 'album'
+            AND r.level IN ('hide') AND (r.subject ->> 'entity_key')::bigint = t.entity_key);
+      END IF;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_capture(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_capture() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.taken_local, n.taken_utc, n.offset_minutes, n.has_location, n.lat, n.lon, n.projection, n.hdr_kind) IS DISTINCT FROM ROW(o.taken_local, o.taken_utc, o.offset_minutes, o.has_location, o.lat, o.lon, o.projection, o.hdr_kind)) t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_derivatives(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_derivatives() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.thumbhash, n.aspect) IS DISTINCT FROM ROW(o.thumbhash, o.aspect)) t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_exclusions(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_exclusions() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT t.* FROM new_rows t UNION ALL SELECT t.* FROM old_rows t) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_files(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_files() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT t.* FROM new_rows t UNION ALL SELECT t.* FROM old_rows t) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_places(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_places() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.geonames_id, n.country_code, n.admin1, n.admin2, n.locality, n.point_gers_id) IS DISTINCT FROM ROW(o.geonames_id, o.country_code, o.admin1, o.admin2, o.locality, o.point_gers_id)) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_search(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_search() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'text' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM new_rows t)
+                       AND r.enabled AND r.subject_kind = 'text' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.doc) IS DISTINCT FROM ROW(o.doc)) t) t;
+    ELSIF TG_OP = 'DELETE' THEN
+      IF NOT EXISTS (SELECT 1 FROM public.exclusion_rules r
+                     WHERE r.project_id IN (SELECT t.project_id FROM old_rows t)
+                       AND r.enabled AND r.subject_kind = 'text' AND r.level IN ('hide')) THEN
+        RETURN NULL;
+      END IF;
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM old_rows t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photo_state(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photo_state() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'INSERT' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM new_rows t) t;
+    ELSIF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT t.photo_key ORDER BY t.photo_key) INTO v_keys FROM (SELECT t.* FROM (SELECT n.* FROM new_rows n JOIN old_rows o ON n.photo_key = o.photo_key WHERE ROW(n.taken_local, n.taken_utc, n.favourite, n.pick, n.hidden, n.archived, n.trashed_at, n.title, n.caption, n.stack_pick_group, n.lat, n.lon, n.media_kind, n.locked) IS DISTINCT FROM ROW(o.taken_local, o.taken_utc, o.favourite, o.pick, o.hidden, o.archived, o.trashed_at, o.title, o.caption, o.stack_pick_group, o.lat, o.lon, o.media_kind, o.locked)) t) t;
+    END IF;
+    IF v_keys IS NULL THEN
+      RETURN NULL;
+    END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id()
+    FROM public.photos p
+    WHERE p.photo_key = ANY(v_keys) AND m.project_id = p.project_id AND m.kind = 3
+      AND m.key2 = p.photo_key AND NOT m.deleted;
+    RETURN NULL;
+  END $$;
+
+
+--
+-- Name: phone_marks_photos(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.phone_marks_photos() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  DECLARE
+    v_keys bigint[];
+  BEGIN
+    IF TG_OP = 'UPDATE' THEN
+      SELECT array_agg(DISTINCT n.photo_key ORDER BY n.photo_key) INTO v_keys
+      FROM new_rows n JOIN old_rows o ON o.photo_key = n.photo_key
+      WHERE ROW(n.content_sha256, n.imohash) IS DISTINCT FROM ROW(o.content_sha256, o.imohash);
+      IF v_keys IS NULL THEN
+        RETURN NULL;
+      END IF;
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT p.project_id, 1, p.photo_key, 0, p.image_id, NULL, false
+    FROM public.photos p JOIN public.projects pr ON pr.id = p.project_id AND pr.kind = 'library'
+    WHERE p.photo_key = ANY(v_keys)
+    ORDER BY p.project_id, p.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    ELSE
+    INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
+    SELECT t.project_id, 1, t.photo_key, 0, t.image_id, NULL, true
+    FROM old_rows t JOIN public.projects pr ON pr.id = t.project_id AND pr.kind = 'library'
+    ORDER BY t.project_id, t.photo_key
+    ON CONFLICT (project_id, kind, key1, key2) DO UPDATE SET sync_xid = pg_current_xact_id(), deleted = EXCLUDED.deleted;
+    UPDATE public.phone_sync_marks m SET sync_xid = pg_current_xact_id(), deleted = true
+    FROM old_rows t
+    WHERE m.project_id = t.project_id AND m.kind = 3 AND m.key2 = t.photo_key
+      AND NOT m.deleted;
+    END IF;
+    RETURN NULL;
+  END $$;
+
+
+--
 -- Name: project_data_sizes_apply(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -534,23 +1631,30 @@ CREATE FUNCTION public.project_data_sizes_apply() RETURNS trigger
     AS $_$
   DECLARE
     the_slot smallint := (hashtext(TG_TABLE_NAME::text || pg_current_xact_id()::text) & 15)::smallint;
-    row_size text := CASE TG_ARGV[0] WHEN 'items' THEN '8 + 16 + 8 + 16 + 4 + 4 + 4 + 8 + 4 + 2' WHEN 'text_lines' THEN '8 + 16 + 8 + 8 + 4 + 2 + octet_length(r.text) + coalesce(octet_length(r.text_raw), 0) + 4 * cardinality(r.box_norm) + 4 * coalesce(cardinality(r.polygon), 0) + 4 + 4 + 4 + coalesce(octet_length(r.language), 0)' WHEN 'vector' THEN '8 + 16 + 4 + 2 * vector_dims(r.embedding)' END;
+    row_size text := CASE TG_ARGV[0] WHEN 'items' THEN '8 + 16 + 8 + 16 + 4 + 4 + 4 + 8 + 4 + 2' WHEN 'text_lines' THEN '8 + 16 + 8 + 8 + 4 + 2 + octet_length(r.text) + coalesce(octet_length(r.text_raw), 0) + 4 * cardinality(r.box_norm) + 4 * coalesce(cardinality(r.polygon), 0) + 4 + 4 + 4 + coalesce(octet_length(r.language), 0) + 8' WHEN 'vector' THEN '8 + 16 + 4 + 2 * vector_dims(r.embedding)' WHEN 'uploaded_originals' THEN 'r.size_bytes' END;
+    row_keep text := CASE TG_ARGV[0] WHEN 'uploaded_originals' THEN 'starts_with(r.storage_key, ''store/'')' ELSE 'true' END;
+    counted text := CASE WHEN TG_ARGV[0] = 'vector' THEN TG_TABLE_NAME::text ELSE TG_ARGV[0] END;
+    bytes_of text;
+    rows_of text;
     delta text;
     changed record;
   BEGIN
     IF row_size IS NULL THEN
       RAISE EXCEPTION 'size counter: no row size named %', TG_ARGV[0];
     END IF;
+    -- a row the kind does not count adds nothing, whichever statement moved it
+    bytes_of := format('CASE WHEN %s THEN %s ELSE 0 END', row_keep, row_size);
+    rows_of := format('CASE WHEN %s THEN 1 ELSE 0 END', row_keep);
     IF TG_OP = 'INSERT' THEN
-      delta := format('SELECT r.project_id, sum(%s)::bigint AS bytes, count(*) AS rows FROM new_rows r GROUP BY r.project_id', row_size);
+      delta := format('SELECT r.project_id, sum(%1$s)::bigint AS bytes, sum(%2$s)::bigint AS rows FROM new_rows r GROUP BY r.project_id HAVING sum(%1$s) <> 0 OR sum(%2$s) <> 0', bytes_of, rows_of);
     ELSIF TG_OP = 'DELETE' THEN
-      delta := format('SELECT r.project_id, -sum(%s)::bigint AS bytes, -count(*) AS rows FROM old_rows r GROUP BY r.project_id', row_size);
+      delta := format('SELECT r.project_id, -sum(%1$s)::bigint AS bytes, -sum(%2$s)::bigint AS rows FROM old_rows r GROUP BY r.project_id HAVING sum(%1$s) <> 0 OR sum(%2$s) <> 0', bytes_of, rows_of);
     ELSE
       delta := format(
         'SELECT u.project_id, sum(u.bytes)::bigint AS bytes, sum(u.rows)::bigint AS rows FROM ('
-        'SELECT r.project_id, (%1$s)::bigint AS bytes, 1 AS rows FROM new_rows r UNION ALL '
-        'SELECT r.project_id, -(%1$s)::bigint, -1 FROM old_rows r) u GROUP BY u.project_id '
-        'HAVING sum(u.bytes) <> 0 OR sum(u.rows) <> 0', row_size);
+        'SELECT r.project_id, (%1$s)::bigint AS bytes, (%2$s)::bigint AS rows FROM new_rows r UNION ALL '
+        'SELECT r.project_id, -(%1$s)::bigint, -(%2$s)::bigint FROM old_rows r) u GROUP BY u.project_id '
+        'HAVING sum(u.bytes) <> 0 OR sum(u.rows) <> 0', bytes_of, rows_of);
     END IF;
     FOR changed IN EXECUTE format(
       'SELECT g.* FROM (%s) g WHERE EXISTS (SELECT 1 FROM projects p WHERE p.id = g.project_id) '
@@ -559,15 +1663,15 @@ CREATE FUNCTION public.project_data_sizes_apply() RETURNS trigger
       -- a slot row nobody holds: a writer never waits for a lock here, so two transactions that
       -- touch two counted tables in opposite orders cannot deadlock on the counters
       UPDATE project_data_sizes d SET bytes = d.bytes + changed.bytes, rows = d.rows + changed.rows
-      WHERE d.project_id = changed.project_id AND d.kind = TG_TABLE_NAME::text AND d.slot = (
+      WHERE d.project_id = changed.project_id AND d.kind = counted AND d.slot = (
         SELECT s.slot FROM project_data_sizes s
-        WHERE s.project_id = changed.project_id AND s.kind = TG_TABLE_NAME::text
+        WHERE s.project_id = changed.project_id AND s.kind = counted
         ORDER BY s.slot FOR UPDATE SKIP LOCKED LIMIT 1);
       IF NOT FOUND THEN
         -- no slot row, or every one is held: take the slot of this transaction (waits only when that
         -- very row is held)
         INSERT INTO project_data_sizes AS d (project_id, kind, slot, bytes, rows)
-        VALUES (changed.project_id, TG_TABLE_NAME::text, the_slot, changed.bytes, changed.rows)
+        VALUES (changed.project_id, counted, the_slot, changed.bytes, changed.rows)
         ON CONFLICT (project_id, kind, slot) DO UPDATE SET bytes = d.bytes + EXCLUDED.bytes, rows = d.rows + EXCLUDED.rows;
       END IF;
     END LOOP;
@@ -584,9 +1688,36 @@ CREATE FUNCTION public.project_data_sizes_truncate() RETURNS trigger
     SET search_path TO 'public', 'pg_temp'
     AS $$
   BEGIN
-    DELETE FROM project_data_sizes WHERE kind = TG_TABLE_NAME::text;
+    -- a trigger made before the kinds had names has no argument: its kind is its table's
+    DELETE FROM project_data_sizes WHERE kind = CASE
+      WHEN coalesce(TG_ARGV[0], 'vector') = 'vector' THEN TG_TABLE_NAME::text ELSE TG_ARGV[0] END;
     RETURN NULL;
   END $$;
+
+
+--
+-- Name: box_text_count(bigint[], integer); Type: FUNCTION; Schema: txt; Owner: -
+--
+
+CREATE FUNCTION txt.box_text_count(q_item_keys bigint[], q_cap integer) RETURNS integer
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict();
+BEGIN
+  IF q_cap IS NULL OR q_cap NOT BETWEEN 1 AND 100000
+     OR (q_item_keys IS NOT NULL AND cardinality(q_item_keys) > 10000) THEN
+    RAISE EXCEPTION 'text_count_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  -- The rows of the bound project's copy for the given items (every row of the project when the keys are null),
+  -- at most q_cap: the purge's count of the plate text this copy holds, read only.
+  RETURN (SELECT count(*)::integer FROM
+            (SELECT 1 FROM txt.item_box_text AS t
+              WHERE t.project_id = v_project AND (q_item_keys IS NULL OR t.item_key = ANY(q_item_keys))
+              LIMIT q_cap) AS c);
+END $$;
 
 
 --
@@ -606,6 +1737,39 @@ BEGIN
   END IF;
   RETURN EXISTS (SELECT 1 FROM txt.item_box_text AS t
                  WHERE t.item_key = q_item_key AND t.project_id = v_project AND t.folds LIKE '%' || q_frag || '%');
+END $$;
+
+
+--
+-- Name: deletion_keys(text, integer); Type: FUNCTION; Schema: txt; Owner: -
+--
+
+CREATE FUNCTION txt.deletion_keys(q_text text, q_max_edits integer) RETURNS text[]
+    LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+#variable_conflict error
+BEGIN
+  IF q_max_edits NOT BETWEEN 0 AND 2 THEN
+    RAISE EXCEPTION 'text_deletion_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  -- SymSpell's deletion neighbourhood: every string of one to twelve characters left when up to q_max_edits
+  -- characters are removed from a space-separated token (the token itself too). Two strings within that many
+  -- edits share a key, so an overlap of the arrays finds every candidate and levenshtein_less_equal rules out
+  -- the rest. A longer token is not keyed, and the empty string is never a key.
+  RETURN (SELECT coalesce(array_agg(DISTINCT v.k ORDER BY v.k), '{}'::text[])
+            FROM unnest(string_to_array(q_text, ' ')) AS w(tok)
+            CROSS JOIN LATERAL (
+              SELECT w.tok AS k
+              UNION ALL
+              SELECT substr(w.tok, 1, g.i - 1) || substr(w.tok, g.i + 1)
+                FROM generate_series(1, length(w.tok)) AS g(i) WHERE q_max_edits >= 1
+              UNION ALL
+              SELECT substr(w.tok, 1, g.i - 1) || substr(w.tok, g.i + 1, h.j - g.i - 1) || substr(w.tok, h.j + 1)
+                FROM generate_series(1, length(w.tok)) AS g(i)
+                CROSS JOIN generate_series(1, length(w.tok)) AS h(j) WHERE q_max_edits >= 2 AND h.j > g.i
+            ) AS v
+           WHERE length(w.tok) BETWEEN 1 AND 12 AND v.k <> '');
 END $$;
 
 
@@ -685,6 +1849,40 @@ END $$;
 
 
 --
+-- Name: near_folds(text, integer, integer); Type: FUNCTION; Schema: txt; Owner: -
+--
+
+CREATE FUNCTION txt.near_folds(q_key text, q_max_edits integer, q_max integer) RETURNS SETOF text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    SET plan_cache_mode TO 'force_custom_plan'
+    SET gin_fuzzy_search_limit TO '0'
+    AS $$
+#variable_conflict error
+DECLARE v_project uuid := public.op_bound_project_strict(); v_keys text[];
+BEGIN
+  IF q_key IS NULL OR length(q_key) NOT BETWEEN 3 AND 12 OR strpos(q_key, ' ') > 0
+     OR q_max_edits IS NULL OR q_max_edits NOT BETWEEN 1 AND 2
+     OR q_max IS NULL OR q_max NOT BETWEEN 1 AND 10001 THEN
+    RAISE EXCEPTION 'text_near_invalid' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  v_keys := txt.deletion_keys(q_key, q_max_edits);
+  -- One GIN probe a key (`del_keys @> ARRAY[key]`), never one overlap of all the keys at once: the planner prices an array
+  -- overlap as the union of the keys' independent frequencies (array_selfuncs.c, mcelem_array_overlap_selec),
+  -- which for ~70 keys that rows share is a large share of the table, and it then reads the table in order
+  -- instead of the index. A probe by one key is priced by that key and always uses the index.
+  RETURN QUERY SELECT d.tok FROM
+                 (SELECT DISTINCT u.tok FROM unnest(v_keys) AS k(del_key)
+                    CROSS JOIN LATERAL (SELECT t.folds FROM txt.item_box_text AS t
+                                         WHERE t.project_id = v_project AND t.del_keys @> ARRAY[k.del_key]) AS m
+                    CROSS JOIN LATERAL unnest(string_to_array(m.folds, ' ')) AS u(tok)
+                   WHERE length(u.tok) <= 12
+                     AND public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits) AS d
+               LIMIT q_max;
+END $$;
+
+
+--
 -- Name: put_box_text(bigint[], text[]); Type: FUNCTION; Schema: txt; Owner: -
 --
 
@@ -703,11 +1901,11 @@ BEGIN
     (SELECT u.k FROM unnest(q_item_keys, q_folds) AS u(k, f)
        JOIN public.items AS i ON i.item_key = u.k AND i.project_id = v_project WHERE u.f IS NULL) AS d
   WHERE t.item_key = d.k AND t.project_id = v_project;
-  INSERT INTO txt.item_box_text AS t (item_key, project_id, folds)
-    SELECT u.k, v_project, u.f FROM unnest(q_item_keys, q_folds) AS u(k, f)
+  INSERT INTO txt.item_box_text AS t (item_key, project_id, folds, del_keys)
+    SELECT u.k, v_project, u.f, txt.deletion_keys(u.f, 2) FROM unnest(q_item_keys, q_folds) AS u(k, f)
       JOIN public.items AS i ON i.item_key = u.k AND i.project_id = v_project
      WHERE u.f IS NOT NULL ORDER BY u.k
-  ON CONFLICT (item_key) DO UPDATE SET folds = EXCLUDED.folds
+  ON CONFLICT (item_key) DO UPDATE SET folds = EXCLUDED.folds, del_keys = EXCLUDED.del_keys
     WHERE t.project_id = v_project AND t.folds IS DISTINCT FROM EXCLUDED.folds;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n;
@@ -847,6 +2045,41 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: album_shares; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.album_shares (
+    share_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    share_id uuid DEFAULT uuidv7() NOT NULL,
+    album_entity_key bigint NOT NULL,
+    details text NOT NULL,
+    allow_download boolean DEFAULT true NOT NULL,
+    comments_enabled boolean DEFAULT true NOT NULL,
+    created_by_user_key bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    include_plate_text boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_album_shares_details CHECK ((details = ANY (ARRAY['keep'::text, 'coarse'::text, 'drop'::text, 'strip'::text])))
+);
+
+ALTER TABLE ONLY public.album_shares FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: album_shares_share_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.album_shares ALTER COLUMN share_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.album_shares_share_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: alembic_version; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -867,7 +2100,7 @@ CREATE TABLE public.analysers (
     config_sha256 text NOT NULL,
     config_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text, 'face_grouping'::text, 'geocoder'::text, 'events'::text, 'memories'::text, 'exclusion_sweep'::text, 'text_vote'::text, 'meanings'::text, 'signals'::text])))
+    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text, 'face_grouping'::text, 'geocoder'::text, 'events'::text, 'memories'::text, 'exclusion_sweep'::text, 'text_vote'::text, 'meanings'::text, 'signals'::text, 'face_drawn'::text, 'face_region_import'::text, 'video_analysis'::text, 'video_tracks'::text, 'video_captions'::text, 'video_highlight'::text, 'video_objects'::text, 'video_transcript'::text, 'graph'::text, 'identity_text_boxes'::text, 'identity_text_read'::text])))
 );
 
 
@@ -902,6 +2135,53 @@ CREATE TABLE public.analysis_ledger (
 WITH (fillfactor='90');
 
 ALTER TABLE ONLY public.analysis_ledger FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: api_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.api_keys (
+    key_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    kind text NOT NULL,
+    user_key bigint,
+    service_name text,
+    job_id uuid,
+    project_id uuid,
+    name text NOT NULL,
+    prefix text NOT NULL,
+    secret_sha256 bytea NOT NULL,
+    scopes text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT ck_api_keys_job_expires CHECK (((kind <> 'job'::text) OR (expires_at IS NOT NULL))),
+    CONSTRAINT ck_api_keys_job_id CHECK (((kind = 'job'::text) = (job_id IS NOT NULL))),
+    CONSTRAINT ck_api_keys_kind CHECK ((kind = ANY (ARRAY['person'::text, 'job'::text, 'service'::text]))),
+    CONSTRAINT ck_api_keys_prefix_len CHECK ((length(prefix) = 8)),
+    CONSTRAINT ck_api_keys_scopes CHECK (((scopes <@ ARRAY['library.read'::text, 'library.write'::text, 'upload'::text, 'curation.read'::text, 'curation.write'::text, 'inference'::text, 'admin'::text, 'events.publish'::text]) AND (cardinality(scopes) >= 1))),
+    CONSTRAINT ck_api_keys_secret_len CHECK ((length(secret_sha256) = 32)),
+    CONSTRAINT ck_api_keys_service_name CHECK (((kind = 'service'::text) = (service_name IS NOT NULL))),
+    CONSTRAINT ck_api_keys_service_no_user CHECK (((kind = 'service'::text) = (user_key IS NULL)))
+);
+
+ALTER TABLE ONLY public.api_keys FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: api_keys_key_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.api_keys ALTER COLUMN key_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.api_keys_key_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -1086,7 +2366,7 @@ CREATE TABLE public.assist_loop_reviews (
     batch_size smallint DEFAULT '1'::smallint NOT NULL,
     label_op_id uuid,
     reviewer text NOT NULL,
-    reviewer_user_id uuid,
+    reviewer_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_assist_loop_reviews_active_ms CHECK (((active_ms >= 0) AND (active_ms <= 600000))),
     CONSTRAINT ck_assist_loop_reviews_batch_size CHECK (((batch_size >= 1) AND (batch_size <= 200))),
     CONSTRAINT ck_assist_loop_reviews_blind_audit_hides_class CHECK (((queue <> 'blind_audit'::text) OR (shown_class_name IS NULL))),
@@ -1116,7 +2396,7 @@ CREATE TABLE public.assist_loop_runs (
     stop_reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by text NOT NULL,
-    created_by_user_id uuid,
+    created_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_assist_loop_runs_preset_pair CHECK (((preset_config_id IS NULL) = (preset_revision IS NULL))),
     CONSTRAINT ck_assist_loop_runs_stop_reason CHECK ((stop_reason = ANY (ARRAY['done'::text, 'budget_crops'::text, 'budget_requests'::text, 'budget_tokens'::text, 'budget_time'::text, 'vlm_failed'::text]))),
     CONSTRAINT ck_assist_loop_runs_strategy CHECK ((strategy = 'cluster_sampled'::text))
@@ -1142,6 +2422,218 @@ CREATE TABLE public.assist_loop_selections (
 );
 
 ALTER TABLE ONLY public.assist_loop_selections FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: audit_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_events (
+    event_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text NOT NULL,
+    outcome text NOT NULL,
+    actor_user_key bigint,
+    subject_user_key bigint,
+    session_id uuid,
+    api_key_id uuid,
+    project_id uuid,
+    ip inet,
+    user_agent text DEFAULT ''::text NOT NULL,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT ck_audit_events_detail_len CHECK ((octet_length((detail)::text) <= 2048)),
+    CONSTRAINT ck_audit_events_kind CHECK ((kind = ANY (ARRAY['sign_in'::text, 'sign_in_failed'::text, 'sign_out'::text, 'session_revoked'::text, 'reauth'::text, 'setup_link_issued'::text, 'setup_completed'::text, 'password_changed'::text, 'passkey_added'::text, 'passkey_removed'::text, 'api_key_created'::text, 'api_key_revoked'::text, 'pin_set'::text, 'pin_failed'::text, 'locked_unlocked'::text, 'locked_moved_in'::text, 'locked_moved_out'::text, 'user_created'::text, 'user_changed'::text, 'user_disabled'::text, 'user_enabled'::text, 'user_delete_scheduled'::text, 'user_delete_cancelled'::text, 'user_deleted'::text, 'source_roots_changed'::text, 'oidc_claims_applied'::text, 'owner_setup'::text, 'rate_limited'::text, 'device_connected'::text, 'device_forgotten'::text, 'share_granted'::text, 'share_grant_changed'::text, 'share_revoked'::text, 'share_left'::text, 'share_link_created'::text, 'share_link_changed'::text, 'share_link_revoked'::text, 'share_link_opened'::text, 'share_link_password_failed'::text, 'partner_added'::text, 'partner_revoked'::text, 'person_link_accepted'::text, 'person_link_removed'::text, 'device_pairing_approved'::text, 'device_pairing_denied'::text]))),
+    CONSTRAINT ck_audit_events_outcome CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text]))),
+    CONSTRAINT ck_audit_events_user_agent_len CHECK ((octet_length(user_agent) <= 512))
+);
+
+ALTER TABLE ONLY public.audit_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: audit_events_event_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_events ALTER COLUMN event_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.audit_events_event_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: auth_flows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_flows (
+    flow_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    kind text NOT NULL,
+    token_sha256 bytea,
+    user_key bigint,
+    session_key bigint,
+    challenge bytea,
+    nonce text,
+    code_verifier text,
+    browser_sha256 bytea,
+    return_to text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    CONSTRAINT ck_auth_flows_kind CHECK ((kind = ANY (ARRAY['setup'::text, 'passkey_register'::text, 'passkey_sign_in'::text, 'passkey_reauth'::text, 'oidc_sign_in'::text, 'oidc_reauth'::text]))),
+    CONSTRAINT ck_auth_flows_oidc_bound CHECK (((kind !~~ 'oidc%'::text) OR ((token_sha256 IS NOT NULL) AND (browser_sha256 IS NOT NULL)))),
+    CONSTRAINT ck_auth_flows_return_to CHECK (((return_to IS NULL) OR ((return_to ~ '^/[A-Za-z0-9._~!$&''()*+,;=:@%/?-]*$'::text) AND (return_to !~ '^//'::text)))),
+    CONSTRAINT ck_auth_flows_setup_link CHECK (((kind <> 'setup'::text) OR ((token_sha256 IS NOT NULL) AND (user_key IS NOT NULL))))
+);
+
+ALTER TABLE ONLY public.auth_flows FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: auth_flows_flow_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.auth_flows ALTER COLUMN flow_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.auth_flows_flow_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: automation_cursors; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.automation_cursors (
+    rule_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    rule_revision integer NOT NULL,
+    after_xid xid8 DEFAULT '0'::xid8 NOT NULL,
+    after_key bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.automation_cursors FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: automation_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.automation_runs (
+    project_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    action_id text NOT NULL,
+    action text NOT NULL,
+    photo_key bigint NOT NULL,
+    op_id uuid NOT NULL,
+    ran_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.automation_runs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: backup_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.backup_runs (
+    run_key bigint NOT NULL,
+    run_id uuid NOT NULL,
+    target_key bigint NOT NULL,
+    job_id uuid,
+    kind text NOT NULL,
+    status text NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    db_snapshot text,
+    files_snapshots text[] DEFAULT '{}'::text[] NOT NULL,
+    schema_revision text,
+    manifest jsonb,
+    bytes_added bigint,
+    error_code text,
+    verified_at timestamp with time zone,
+    verify jsonb,
+    forgotten_at timestamp with time zone,
+    detail jsonb,
+    CONSTRAINT ck_backup_runs_kind CHECK ((kind = ANY (ARRAY['backup'::text, 'verify'::text, 'prune'::text, 'restore'::text, 'restore_undo'::text, 'restore_discard'::text]))),
+    CONSTRAINT ck_backup_runs_status CHECK ((status = ANY (ARRAY['running'::text, 'succeeded'::text, 'failed'::text, 'partial'::text])))
+);
+
+
+--
+-- Name: backup_runs_run_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.backup_runs ALTER COLUMN run_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.backup_runs_run_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: backup_targets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.backup_targets (
+    target_key bigint NOT NULL,
+    target_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    repository text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    time_zone text DEFAULT 'UTC'::text NOT NULL,
+    schedule_hour smallint DEFAULT 3 NOT NULL,
+    every_hours smallint DEFAULT 24 NOT NULL,
+    keep_daily smallint DEFAULT 14 NOT NULL,
+    keep_weekly smallint DEFAULT 8 NOT NULL,
+    keep_monthly smallint DEFAULT 12 NOT NULL,
+    include_originals boolean DEFAULT false NOT NULL,
+    include_state_files boolean DEFAULT true NOT NULL,
+    include_promoted_models boolean DEFAULT true NOT NULL,
+    include_install_files boolean DEFAULT false NOT NULL,
+    include_sources text[] DEFAULT '{}'::text[] NOT NULL,
+    verify_every_days smallint DEFAULT 7 NOT NULL,
+    check_next_group smallint DEFAULT 1 NOT NULL,
+    check_groups smallint DEFAULT 28 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_backup_targets_check_group CHECK (((check_groups >= 1) AND ((check_next_group >= 1) AND (check_next_group <= check_groups)))),
+    CONSTRAINT ck_backup_targets_every_hours CHECK (((every_hours >= 1) AND (every_hours <= 168))),
+    CONSTRAINT ck_backup_targets_keep_daily CHECK (((keep_daily >= 0) AND (keep_daily <= 1000))),
+    CONSTRAINT ck_backup_targets_keep_monthly CHECK (((keep_monthly >= 0) AND (keep_monthly <= 1000))),
+    CONSTRAINT ck_backup_targets_keep_weekly CHECK (((keep_weekly >= 0) AND (keep_weekly <= 1000))),
+    CONSTRAINT ck_backup_targets_kind CHECK ((kind = ANY (ARRAY['local'::text, 's3'::text, 'rest'::text]))),
+    CONSTRAINT ck_backup_targets_name_format CHECK ((name ~ '^[a-z0-9][a-z0-9_-]{0,31}$'::text)),
+    CONSTRAINT ck_backup_targets_repository_no_credentials CHECK ((repository !~ '^(rest|s3):([a-z][a-z0-9+.-]*://)?[^/]*@'::text)),
+    CONSTRAINT ck_backup_targets_schedule_hour CHECK (((schedule_hour >= 0) AND (schedule_hour <= 23))),
+    CONSTRAINT ck_backup_targets_verify_every_days CHECK (((verify_every_days >= 1) AND (verify_every_days <= 365)))
+);
+
+
+--
+-- Name: backup_targets_target_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.backup_targets ALTER COLUMN target_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.backup_targets_target_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -1237,7 +2729,7 @@ CREATE TABLE public.box_texts (
     vote_id uuid,
     n_frames smallint,
     n_agree smallint,
-    CONSTRAINT ck_box_texts_reader CHECK ((reader = ANY (ARRAY['ocr'::text, 'vlm'::text, 'vote'::text]))),
+    CONSTRAINT ck_box_texts_reader CHECK ((reader = ANY (ARRAY['ocr'::text, 'vlm'::text, 'vote'::text, 'line_reader'::text]))),
     CONSTRAINT ck_box_texts_tier CHECK (((tier IS NULL) OR (tier = ANY (ARRAY['confident'::text, 'partial'::text, 'none'::text]))))
 );
 
@@ -1431,7 +2923,6 @@ CREATE TABLE public.claims (
     at timestamp with time zone DEFAULT now() NOT NULL,
     actor_kind text NOT NULL,
     actor text NOT NULL,
-    actor_user_id uuid,
     op_id uuid,
     kind text NOT NULL,
     subject_kind text NOT NULL,
@@ -1440,7 +2931,6 @@ CREATE TABLE public.claims (
     subject_box_id text,
     subject_face_id uuid,
     subject_pair_id uuid,
-    subject_video_key bigint,
     subject_entity_key bigint,
     subject_bbox real[],
     subject_machine_bbox real[],
@@ -1449,11 +2939,13 @@ CREATE TABLE public.claims (
     withdraws_claim_id bigint,
     payload jsonb DEFAULT '{}'::jsonb NOT NULL,
     carried_actor_kind text,
+    added_xid xid8 DEFAULT pg_current_xact_id() NOT NULL,
+    actor_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_claims_actor_kind CHECK ((actor_kind = ANY (ARRAY['human'::text, 'import'::text, 'combine'::text]))),
     CONSTRAINT ck_claims_box_subject CHECK (((subject_kind <> 'box'::text) OR (subject_box_id IS NOT NULL))),
     CONSTRAINT ck_claims_carried_actor_kind CHECK (((carried_actor_kind IS NULL) OR ((actor_kind = 'combine'::text) AND (carried_actor_kind = ANY (ARRAY['human'::text, 'import'::text]))))),
     CONSTRAINT ck_claims_item_subject CHECK (((subject_kind <> ALL (ARRAY['item'::text, 'box'::text])) OR ((photo_key IS NOT NULL) AND (subject_crop_id IS NOT NULL) AND (subject_bbox IS NOT NULL) AND (subject_frame IS NOT NULL)))),
-    CONSTRAINT ck_claims_media_subject CHECK (((subject_kind <> 'media'::text) OR ((photo_key IS NULL) <> (subject_video_key IS NULL)))),
+    CONSTRAINT ck_claims_media_subject CHECK (((subject_kind <> 'media'::text) OR (photo_key IS NOT NULL))),
     CONSTRAINT ck_claims_subject_bbox CHECK (((subject_bbox IS NULL) OR (cardinality(subject_bbox) = 4))),
     CONSTRAINT ck_claims_subject_machine_bbox CHECK (((subject_machine_bbox IS NULL) OR (cardinality(subject_machine_bbox) = 4))),
     CONSTRAINT ck_claims_withdraw_target CHECK (((kind = 'withdraw'::text) = (withdraws_claim_id IS NOT NULL)))
@@ -1770,6 +3262,7 @@ CREATE TABLE public.config_activation_events (
     reason text NOT NULL,
     at timestamp with time zone DEFAULT now() NOT NULL,
     by text NOT NULL,
+    by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_config_activation_events_reason CHECK ((reason = ANY (ARRAY['activate'::text, 'rollback'::text, 'clone'::text, 'upgrade'::text]))),
     CONSTRAINT ck_config_activation_events_to_pair CHECK (((to_config_id IS NULL) = (to_revision IS NULL)))
 );
@@ -1803,6 +3296,7 @@ CREATE TABLE public.config_activations (
     revision integer NOT NULL,
     activated_at timestamp with time zone DEFAULT now() NOT NULL,
     activated_by text NOT NULL,
+    activated_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_config_activations_axis CHECK ((axis = ANY (ARRAY['prompt_pack'::text, 'detection_profile'::text, 'vlm'::text, 'open_vocab'::text, 'ingest_profile'::text, 'clustering_item'::text, 'clustering_region_box'::text, 'assist_loop_preset'::text, 'near_dup'::text]))),
     CONSTRAINT ck_config_activations_axis_kind CHECK (((((((((((axis = 'prompt_pack'::text) AND (kind = 'prompt_pack'::text)) OR ((axis = 'detection_profile'::text) AND (kind = 'region_profile'::text))) OR ((axis = 'vlm'::text) AND (kind = 'vlm_endpoint'::text))) OR ((axis = 'open_vocab'::text) AND (kind = 'open_vocab_set'::text))) OR ((axis = 'ingest_profile'::text) AND (kind = 'ingest_profile'::text))) OR ((axis = 'clustering_item'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'clustering_region_box'::text) AND (kind = 'cluster_profile'::text))) OR ((axis = 'assist_loop_preset'::text) AND (kind = 'assist_loop_preset'::text))) OR ((axis = 'near_dup'::text) AND (kind = 'near_dup_profile'::text))))
 );
@@ -1826,9 +3320,9 @@ CREATE TABLE public.config_documents (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
-    updated_by_user_id uuid,
+    updated_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_config_documents_current_revision CHECK ((current_revision >= 1)),
-    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text, 'culling_profile'::text, 'memories_profile'::text, 'meaning_set'::text, 'memories_ranking'::text]))),
+    CONSTRAINT ck_config_documents_kind CHECK ((kind = ANY (ARRAY['prompt_pack'::text, 'region_profile'::text, 'open_vocab_set'::text, 'ingest_profile'::text, 'vlm_endpoint'::text, 'serving_profile'::text, 'cluster_profile'::text, 'assist_loop_preset'::text, 'near_dup_profile'::text, 'culling_profile'::text, 'memories_profile'::text, 'meaning_set'::text, 'memories_ranking'::text, 'library_automation'::text]))),
     CONSTRAINT ck_config_documents_name CHECK ((name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text)),
     CONSTRAINT ck_config_documents_scope CHECK (((kind = ANY (ARRAY['vlm_endpoint'::text, 'serving_profile'::text])) = (project_id IS NULL)))
 );
@@ -1848,6 +3342,7 @@ CREATE TABLE public.config_revisions (
     description text DEFAULT ''::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by text NOT NULL,
+    created_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_config_revisions_revision CHECK ((revision >= 1))
 );
 
@@ -1986,7 +3481,7 @@ CREATE TABLE public.deployment_settings (
     revision bigint DEFAULT '1'::bigint NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
-    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text])))
+    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text, 'triton_model_residency'::text])))
 );
 
 
@@ -2111,7 +3606,7 @@ CREATE TABLE public.embedding_reindex_runs (
     bytes_estimate bigint,
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
-    CONSTRAINT ck_embedding_reindex_runs_mode CHECK ((mode = ANY (ARRAY['build'::text, 'backfill'::text, 'clear'::text])))
+    CONSTRAINT ck_embedding_reindex_runs_mode CHECK ((mode = ANY (ARRAY['build'::text, 'backfill'::text, 'clear'::text, 'relist'::text])))
 );
 
 ALTER TABLE ONLY public.embedding_reindex_runs FORCE ROW LEVEL SECURITY;
@@ -2144,7 +3639,7 @@ CREATE TABLE public.embedding_spaces (
     CONSTRAINT ck_embedding_spaces_role CHECK ((role = ANY (ARRAY['primary'::text, 'optional'::text, 'candidate'::text]))),
     CONSTRAINT ck_embedding_spaces_space_key CHECK ((space_key ~ '^[a-z][a-z0-9_]{2,47}$'::text)),
     CONSTRAINT ck_embedding_spaces_status CHECK ((status = ANY (ARRAY['pending'::text, 'building'::text, 'ready'::text, 'retiring'::text, 'retired'::text, 'failed'::text]))),
-    CONSTRAINT ck_embedding_spaces_target CHECK ((target = ANY (ARRAY['item'::text, 'box'::text, 'frame'::text, 'item_text'::text, 'face'::text])))
+    CONSTRAINT ck_embedding_spaces_target CHECK ((target = ANY (ARRAY['item'::text, 'box'::text, 'frame'::text, 'item_text'::text, 'face'::text, 'video_frame'::text])))
 );
 
 ALTER TABLE ONLY public.embedding_spaces FORCE ROW LEVEL SECURITY;
@@ -2164,7 +3659,7 @@ CREATE TABLE public.entities (
     geonames_id integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     machine_name text,
-    CONSTRAINT ck_entities_kind CHECK ((kind = ANY (ARRAY['person'::text, 'place'::text, 'event'::text, 'trip'::text, 'album'::text, 'keyword'::text, 'memory'::text, 'meaning'::text])))
+    CONSTRAINT ck_entities_kind CHECK ((kind = ANY (ARRAY['person'::text, 'place'::text, 'event'::text, 'trip'::text, 'album'::text, 'keyword'::text, 'memory'::text, 'meaning'::text, 'frequent_place'::text, 'social_group'::text, 'holiday'::text])))
 );
 
 ALTER TABLE ONLY public.entities FORCE ROW LEVEL SECURITY;
@@ -2196,9 +3691,40 @@ CREATE TABLE public.entity_edges (
     analyser_id integer NOT NULL,
     weight real,
     CONSTRAINT ck_entity_edges_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'face'::text, 'item'::text])))
-);
+)
+WITH (autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
 
 ALTER TABLE ONLY public.entity_edges FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: entity_relations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.entity_relations (
+    project_id uuid NOT NULL,
+    src_key bigint NOT NULL,
+    relation text NOT NULL,
+    dst_key bigint NOT NULL,
+    weight real NOT NULL,
+    basis text,
+    n_events integer DEFAULT 0 NOT NULL,
+    n_days integer DEFAULT 0 NOT NULL,
+    n_photos integer DEFAULT 0 NOT NULL,
+    first_at timestamp without time zone,
+    last_at timestamp without time zone,
+    support bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    analyser_id integer NOT NULL,
+    built_on date NOT NULL,
+    CONSTRAINT ck_entity_relations_basis CHECK (((basis IS NULL) OR (basis = ANY (ARRAY['located'::text, 'estimated'::text, 'timezone'::text, 'inferred'::text, 'setting'::text])))),
+    CONSTRAINT ck_entity_relations_counts CHECK (((n_events >= 0) AND (n_days >= 0) AND (n_photos >= 0))),
+    CONSTRAINT ck_entity_relations_not_self CHECK ((src_key <> dst_key)),
+    CONSTRAINT ck_entity_relations_relation CHECK ((relation = ANY (ARRAY['present_at'::text, 'with'::text, 'at'::text, 'within'::text, 'member'::text, 'gathered_at'::text, 'celebrates'::text, 'birthday_of'::text, 'about'::text]))),
+    CONSTRAINT ck_entity_relations_weight CHECK ((weight >= (0)::double precision))
+)
+WITH (autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
+
+ALTER TABLE ONLY public.entity_relations FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2225,7 +3751,8 @@ CREATE TABLE public.entity_state (
     note text,
     CONSTRAINT ck_entity_state_note CHECK (((note IS NULL) OR (char_length(note) <= 2000))),
     CONSTRAINT ck_entity_state_sort CHECK (((sort IS NULL) OR (sort = ANY (ARRAY['position'::text, 'taken_asc'::text, 'taken_desc'::text]))))
-);
+)
+WITH (autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
 
 ALTER TABLE ONLY public.entity_state FORCE ROW LEVEL SECURITY;
 
@@ -2238,7 +3765,10 @@ CREATE TABLE public.erased_originals (
     project_id uuid NOT NULL,
     content_sha256 bytea NOT NULL,
     size_bytes bigint,
-    erased_at timestamp with time zone DEFAULT now() NOT NULL
+    erased_at timestamp with time zone DEFAULT now() NOT NULL,
+    source_key text,
+    quarantine_key text,
+    quarantined_at timestamp with time zone
 );
 
 ALTER TABLE ONLY public.erased_originals FORCE ROW LEVEL SECURITY;
@@ -2283,8 +3813,11 @@ CREATE TABLE public.event_details (
     away_from_home boolean NOT NULL,
     parent_trip_key bigint,
     segmenter_version text NOT NULL,
-    analyser_id integer NOT NULL
-);
+    analyser_id integer NOT NULL,
+    away_evidence text,
+    CONSTRAINT ck_event_details_away_evidence CHECK (((away_evidence IS NULL) OR (away_evidence = ANY (ARRAY['located'::text, 'estimated'::text, 'timezone'::text]))))
+)
+WITH (autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
 
 ALTER TABLE ONLY public.event_details FORCE ROW LEVEL SECURITY;
 
@@ -2456,7 +3989,8 @@ CREATE TABLE public.face_state (
     assign_score real,
     assign_source text,
     CONSTRAINT ck_face_state_person_state CHECK ((person_state = ANY (ARRAY['unassigned'::text, 'suggested'::text, 'assigned'::text, 'confirmed'::text])))
-);
+)
+WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_analyze_scale_factor='0.01');
 
 ALTER TABLE ONLY public.face_state FORCE ROW LEVEL SECURITY;
 
@@ -2473,15 +4007,20 @@ CREATE TABLE public.faces (
     analyser_id integer NOT NULL,
     person_item_key bigint,
     bbox real[] NOT NULL,
-    landmarks real[] NOT NULL,
-    det_score real NOT NULL,
+    landmarks real[],
+    det_score real,
     quality real,
     yaw_deg real,
     eyes_open boolean,
     side_px integer,
     sharpness real,
-    CONSTRAINT ck_faces_landmarks CHECK ((cardinality(landmarks) = 10))
-);
+    video_frame_key bigint,
+    track_no integer,
+    CONSTRAINT ck_faces_detection_pair CHECK (((landmarks IS NULL) = (det_score IS NULL))),
+    CONSTRAINT ck_faces_landmarks CHECK (((landmarks IS NULL) OR (cardinality(landmarks) = 10))),
+    CONSTRAINT ck_faces_track_needs_frame CHECK (((track_no IS NULL) OR (video_frame_key IS NOT NULL)))
+)
+WITH (autovacuum_vacuum_scale_factor='0.05', autovacuum_analyze_scale_factor='0.02');
 
 ALTER TABLE ONLY public.faces FORCE ROW LEVEL SECURITY;
 
@@ -2528,6 +4067,19 @@ CREATE TABLE public.geo_country_shapes (
 
 
 --
+-- Name: geo_place_aliases; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geo_place_aliases (
+    key_name text NOT NULL,
+    country_code character(2) NOT NULL,
+    admin1_code text NOT NULL,
+    name text NOT NULL,
+    source text NOT NULL
+);
+
+
+--
 -- Name: geo_places; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2542,6 +4094,22 @@ CREATE TABLE public.geo_places (
     lat double precision NOT NULL,
     lon double precision NOT NULL,
     population integer,
+    dataset_version text NOT NULL,
+    parent_geonames_id integer
+);
+
+
+--
+-- Name: geo_points; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geo_points (
+    point_id bigint NOT NULL,
+    gers_id uuid NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    lat double precision NOT NULL,
+    lon double precision NOT NULL,
     dataset_version text NOT NULL
 );
 
@@ -2579,6 +4147,25 @@ CREATE TABLE public.gpu_reservations (
 );
 
 ALTER TABLE ONLY public.gpu_reservations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: group_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.group_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    analyser_id integer NOT NULL,
+    member_count smallint NOT NULL,
+    n_gatherings integer NOT NULL,
+    n_days integer NOT NULL,
+    first_at date,
+    last_at date,
+    level smallint NOT NULL
+);
+
+ALTER TABLE ONLY public.group_details FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2636,6 +4223,22 @@ ALTER TABLE public.holdout_near_dup_moves ALTER COLUMN id ADD GENERATED ALWAYS A
 
 
 --
+-- Name: holiday_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.holiday_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    analyser_id integer NOT NULL,
+    holiday_key text NOT NULL,
+    country_code character(2) NOT NULL,
+    subdivision text
+);
+
+ALTER TABLE ONLY public.holiday_details FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: identity_text_policies; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2646,7 +4249,7 @@ CREATE TABLE public.identity_text_policies (
     revision bigint DEFAULT 1 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
-    updated_by_user_id uuid,
+    updated_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_identity_text_policies_mode CHECK ((mode = ANY (ARRAY['off'::text, 'raw'::text]))),
     CONSTRAINT ck_identity_text_policies_raw_retention_days CHECK (((raw_retention_days IS NULL) OR (raw_retention_days >= 1)))
 );
@@ -2961,17 +4564,17 @@ CREATE TABLE public.jobs (
     idempotency_key text,
     parent_job_id uuid,
     requested_by text NOT NULL,
-    requested_by_user_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     queued_at timestamp with time zone,
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    requested_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_jobs_finished_iff_terminal CHECK (((status = ANY (ARRAY['cancelled'::text, 'completed'::text, 'completed_with_errors'::text, 'failed'::text])) = (finished_at IS NOT NULL))),
     CONSTRAINT ck_jobs_idempotency_key CHECK (((length(idempotency_key) >= 8) AND (length(idempotency_key) <= 200))),
     CONSTRAINT ck_jobs_live_has_lease CHECK (((status <> ALL (ARRAY['running'::text, 'cancelling'::text])) OR ((owner IS NOT NULL) AND (lease_expires_at IS NOT NULL)))),
     CONSTRAINT ck_jobs_max_attempts CHECK (((max_attempts >= 1) AND (max_attempts <= 10))),
-    CONSTRAINT ck_jobs_pause_reason CHECK ((pause_reason = ANY (ARRAY['user'::text, 'audit'::text, 'budget'::text, 'project_paused'::text, 'vlm_unavailable'::text]))),
+    CONSTRAINT ck_jobs_pause_reason CHECK ((pause_reason = ANY (ARRAY['user'::text, 'audit'::text, 'budget'::text, 'project_paused'::text, 'vlm_unavailable'::text, 'queue_paused'::text]))),
     CONSTRAINT ck_jobs_paused_has_reason CHECK (((status <> 'paused'::text) OR (pause_reason IS NOT NULL))),
     CONSTRAINT ck_jobs_status CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text, 'cancelling'::text, 'completed'::text, 'completed_with_errors'::text, 'failed'::text, 'cancelled'::text, 'interrupted'::text])))
 )
@@ -3003,13 +4606,83 @@ ALTER TABLE ONLY public.label_operations FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: library_health_findings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_health_findings (
+    finding_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    job_id uuid,
+    kind text NOT NULL,
+    photo_key bigint,
+    path text,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    found_at timestamp with time zone DEFAULT now() NOT NULL,
+    dismissed_at timestamp with time zone,
+    resolved_at timestamp with time zone,
+    CONSTRAINT ck_library_health_findings_kind CHECK ((kind = ANY (ARRAY['unknown_file'::text, 'missing_original'::text, 'checksum_mismatch'::text, 'orphan_derived'::text, 'root_unmounted'::text])))
+);
+
+ALTER TABLE ONLY public.library_health_findings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: library_health_findings_finding_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_health_findings ALTER COLUMN finding_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.library_health_findings_finding_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: library_import_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_import_items (
+    project_id uuid NOT NULL,
+    source_kind text NOT NULL,
+    subject_kind text NOT NULL,
+    source_ref text NOT NULL,
+    photo_key bigint,
+    entity_key bigint,
+    fields jsonb NOT NULL,
+    op_id uuid,
+    job_id uuid,
+    imported_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_library_import_items_one_subject CHECK (((photo_key IS NULL) <> (entity_key IS NULL))),
+    CONSTRAINT ck_library_import_items_source_kind CHECK ((source_kind = ANY (ARRAY['takeout'::text, 'immich'::text, 'apple_photos'::text, 'phone'::text]))),
+    CONSTRAINT ck_library_import_items_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'album'::text, 'person'::text])))
+);
+
+ALTER TABLE ONLY public.library_import_items FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: library_statistics; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_statistics (
+    project_id uuid NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL,
+    body jsonb NOT NULL
+);
+
+ALTER TABLE ONLY public.library_statistics FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: library_videos; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.library_videos (
     video_key bigint NOT NULL,
     project_id uuid NOT NULL,
-    video_id uuid DEFAULT uuidv7() NOT NULL,
     content_key text NOT NULL,
     path text NOT NULL,
     size_bytes bigint NOT NULL,
@@ -3030,10 +4703,17 @@ CREATE TABLE public.library_videos (
     transfer text,
     frame_rate real,
     rotation_deg smallint,
-    trashed_at timestamp with time zone,
     tracks_reader text,
+    photo_key bigint NOT NULL,
+    analysed_at timestamp with time zone,
+    analysis_version text,
+    poster_t_s real,
+    storyboard jsonb,
+    analysed_to_s real,
+    start_offset_s real,
     CONSTRAINT ck_library_videos_rotation_deg CHECK (((rotation_deg IS NULL) OR (rotation_deg = ANY (ARRAY[0, 90, 180, 270])))),
     CONSTRAINT ck_library_videos_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text]))),
+    CONSTRAINT ck_library_videos_start_offset_s CHECK (((start_offset_s IS NULL) OR (start_offset_s >= (0)::double precision))),
     CONSTRAINT ck_library_videos_transfer CHECK (((transfer IS NULL) OR (transfer = ANY (ARRAY['sdr'::text, 'hlg'::text, 'pq'::text]))))
 );
 
@@ -3162,10 +4842,11 @@ CREATE TABLE public.membership_state (
     subject_kind text NOT NULL,
     subject_key bigint NOT NULL,
     source text NOT NULL,
-    "position" numeric,
+    "position" double precision,
     weight real,
     CONSTRAINT ck_membership_state_source CHECK ((source = ANY (ARRAY['machine'::text, 'human'::text])))
-);
+)
+WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_analyze_scale_factor='0.01');
 
 ALTER TABLE ONLY public.membership_state FORCE ROW LEVEL SECURITY;
 
@@ -3209,7 +4890,7 @@ CREATE TABLE public.memory_details (
     n_new_photos integer DEFAULT 0 NOT NULL,
     score_terms jsonb,
     event_entity_key bigint,
-    CONSTRAINT ck_memory_details_kind CHECK ((kind = ANY (ARRAY['on_this_day'::text, 'trip'::text, 'event'::text, 'person'::text, 'holiday'::text, 'birthday'::text, 'calendar'::text, 'theme'::text, 'prompt'::text, 'period'::text, 'rediscover'::text, 'tradition'::text]))),
+    CONSTRAINT ck_memory_details_kind CHECK ((kind = ANY (ARRAY['on_this_day'::text, 'trip'::text, 'event'::text, 'person'::text, 'holiday'::text, 'birthday'::text, 'calendar'::text, 'theme'::text, 'prompt'::text, 'period'::text, 'rediscover'::text, 'tradition'::text, 'group'::text, 'last_seen'::text]))),
     CONSTRAINT ck_memory_details_mood CHECK (((mood IS NULL) OR (mood = ANY (ARRAY['calm'::text, 'warm'::text, 'upbeat'::text])))),
     CONSTRAINT ck_memory_details_stage CHECK ((stage = ANY (ARRAY['draft'::text, 'ready'::text]))),
     CONSTRAINT ck_memory_details_title_source CHECK ((title_source = ANY (ARRAY['calendar'::text, 'holiday'::text, 'birthday'::text, 'vlm'::text, 'template'::text])))
@@ -3267,6 +4948,25 @@ CREATE TABLE public.memory_timelines (
 );
 
 ALTER TABLE ONLY public.memory_timelines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memory_title_drafts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memory_title_drafts (
+    memory_entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    device_key bigint,
+    draft text NOT NULL,
+    facts_revision bigint NOT NULL,
+    state text NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_memory_title_drafts_draft CHECK (((char_length(draft) >= 1) AND (char_length(draft) <= 80))),
+    CONSTRAINT ck_memory_title_drafts_state CHECK ((state = ANY (ARRAY['offered'::text, 'used'::text, 'dismissed'::text])))
+);
+
+ALTER TABLE ONLY public.memory_title_drafts FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3344,6 +5044,34 @@ CREATE TABLE public.models (
 );
 
 ALTER TABLE ONLY public.models FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: motion_clips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.motion_clips (
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    storage_key text NOT NULL,
+    tracks_reader text NOT NULL,
+    size_bytes bigint NOT NULL,
+    duration_s real,
+    codec text,
+    width integer,
+    height integer,
+    container text,
+    codec_string text,
+    audio_codec text,
+    bit_depth smallint,
+    transfer text,
+    frame_rate real,
+    rotation_deg smallint,
+    CONSTRAINT ck_motion_clips_rotation_deg CHECK (((rotation_deg IS NULL) OR (rotation_deg = ANY (ARRAY[0, 90, 180, 270])))),
+    CONSTRAINT ck_motion_clips_transfer CHECK (((transfer IS NULL) OR (transfer = ANY (ARRAY['sdr'::text, 'hlg'::text, 'pq'::text]))))
+);
+
+ALTER TABLE ONLY public.motion_clips FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3438,7 +5166,9 @@ CREATE TABLE public.near_dup_groups (
     run_id uuid NOT NULL,
     project_id uuid NOT NULL,
     auto_top_key bigint,
+    reason text DEFAULT 'near_copy'::text NOT NULL,
     CONSTRAINT ck_near_dup_groups_purpose CHECK ((purpose = ANY (ARRAY['dedup'::text, 'leak'::text]))),
+    CONSTRAINT ck_near_dup_groups_reason CHECK ((reason = ANY (ARRAY['near_copy'::text, 'edited_copy'::text]))),
     CONSTRAINT ck_near_dup_groups_size CHECK ((member_count >= 2))
 );
 
@@ -3535,6 +5265,58 @@ ALTER TABLE ONLY public.near_dup_runs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: notification_outbox; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_outbox (
+    outbox_key bigint NOT NULL,
+    user_key bigint NOT NULL,
+    kind text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    dedupe_key text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    send_after timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error_code text,
+    CONSTRAINT ck_notification_outbox_attempts CHECK ((attempts >= 0)),
+    CONSTRAINT ck_notification_outbox_kind CHECK ((kind = ANY (ARRAY['album_shared'::text, 'photos_added'::text, 'comment_added'::text, 'partner_added'::text, 'account_link'::text])))
+);
+
+ALTER TABLE ONLY public.notification_outbox FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: notification_outbox_outbox_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notification_outbox ALTER COLUMN outbox_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.notification_outbox_outbox_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: notification_prefs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notification_prefs (
+    user_key bigint NOT NULL,
+    kind text NOT NULL,
+    email boolean DEFAULT true NOT NULL,
+    unsubscribe_hash bytea NOT NULL,
+    CONSTRAINT ck_notification_prefs_kind CHECK ((kind = ANY (ARRAY['album_shared'::text, 'photos_added'::text, 'comment_added'::text, 'partner_added'::text]))),
+    CONSTRAINT ck_notification_prefs_unsubscribe_hash_len CHECK ((octet_length(unsubscribe_hash) = 32))
+);
+
+ALTER TABLE ONLY public.notification_prefs FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: orphan_files; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3546,7 +5328,7 @@ CREATE TABLE public.orphan_files (
     size_bytes bigint NOT NULL,
     source_state text DEFAULT 'present'::text NOT NULL,
     found_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_orphan_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text]))),
+    CONSTRAINT ck_orphan_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text, 'subtitle'::text]))),
     CONSTRAINT ck_orphan_files_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text])))
 );
 
@@ -3590,6 +5372,80 @@ ALTER TABLE ONLY public.partition_clusters FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: partner_shares; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.partner_shares (
+    partner_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    partner_id uuid DEFAULT uuidv7() NOT NULL,
+    owner_user_key bigint NOT NULL,
+    partner_user_key bigint NOT NULL,
+    details text NOT NULL,
+    allow_download boolean NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    include_plate_text boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_partner_shares_details CHECK ((details = ANY (ARRAY['keep'::text, 'coarse'::text, 'drop'::text, 'strip'::text]))),
+    CONSTRAINT ck_partner_shares_two_people CHECK ((owner_user_key <> partner_user_key))
+);
+
+ALTER TABLE ONLY public.partner_shares FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: partner_shares_partner_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.partner_shares ALTER COLUMN partner_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.partner_shares_partner_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: passkeys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.passkeys (
+    passkey_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_key bigint NOT NULL,
+    credential_id bytea NOT NULL,
+    public_key bytea NOT NULL,
+    sign_count bigint NOT NULL,
+    transports text[] DEFAULT '{}'::text[] NOT NULL,
+    aaguid uuid,
+    backup_eligible boolean NOT NULL,
+    backed_up boolean NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone,
+    CONSTRAINT ck_passkeys_name_len CHECK (((octet_length(name) >= 1) AND (octet_length(name) <= 100))),
+    CONSTRAINT ck_passkeys_sign_count CHECK ((sign_count >= 0))
+);
+
+ALTER TABLE ONLY public.passkeys FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: passkeys_passkey_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.passkeys ALTER COLUMN passkey_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.passkeys_passkey_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: person_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3599,6 +5455,7 @@ CREATE TABLE public.person_details (
     birth_month smallint,
     birth_day smallint,
     birth_year smallint,
+    pinned_at timestamp with time zone,
     CONSTRAINT ck_person_details_birth_day CHECK (((birth_day IS NULL) OR ((birth_day >= 1) AND (birth_day <= 31)))),
     CONSTRAINT ck_person_details_birth_month CHECK (((birth_month IS NULL) OR ((birth_month >= 1) AND (birth_month <= 12)))),
     CONSTRAINT ck_person_details_birth_month_day CHECK (((birth_month IS NULL) = (birth_day IS NULL))),
@@ -3606,6 +5463,195 @@ CREATE TABLE public.person_details (
 );
 
 ALTER TABLE ONLY public.person_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: person_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.person_links (
+    link_key bigint NOT NULL,
+    link_id uuid DEFAULT uuidv7() NOT NULL,
+    project_id uuid NOT NULL,
+    person_entity_key bigint NOT NULL,
+    other_project_id uuid NOT NULL,
+    other_person_entity_id uuid NOT NULL,
+    state text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    decided_at timestamp with time zone,
+    CONSTRAINT ck_person_links_state CHECK ((state = ANY (ARRAY['proposed'::text, 'accepted'::text, 'refused'::text])))
+);
+
+ALTER TABLE ONLY public.person_links FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: person_links_link_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.person_links ALTER COLUMN link_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.person_links_link_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: person_share_optouts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.person_share_optouts (
+    project_id uuid NOT NULL,
+    person_entity_key bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.person_share_optouts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_connect_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_connect_codes (
+    code_sha256 bytea NOT NULL,
+    user_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    device_name text,
+    platform text,
+    challenge text,
+    state text,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    pairing_id uuid,
+    claimed_at timestamp with time zone,
+    approved_at timestamp with time zone,
+    denied_at timestamp with time zone,
+    polled_at timestamp with time zone,
+    CONSTRAINT ck_phone_connect_codes_challenge CHECK ((char_length(challenge) = 43)),
+    CONSTRAINT ck_phone_connect_codes_code_sha256 CHECK ((octet_length(code_sha256) = 32)),
+    CONSTRAINT ck_phone_connect_codes_device_name CHECK (((char_length(device_name) >= 1) AND (char_length(device_name) <= 80))),
+    CONSTRAINT ck_phone_connect_codes_kind CHECK ((((pairing_id IS NULL) AND (device_name IS NOT NULL) AND (platform IS NOT NULL) AND (challenge IS NOT NULL) AND (state IS NOT NULL) AND (claimed_at IS NULL) AND (approved_at IS NULL) AND (denied_at IS NULL) AND (polled_at IS NULL)) OR ((pairing_id IS NOT NULL) AND (state IS NULL) AND ((claimed_at IS NULL) = (device_name IS NULL)) AND ((claimed_at IS NULL) = (platform IS NULL)) AND ((claimed_at IS NULL) = (challenge IS NULL))))),
+    CONSTRAINT ck_phone_connect_codes_platform CHECK ((platform = ANY (ARRAY['ios'::text, 'android'::text]))),
+    CONSTRAINT ck_phone_connect_codes_verdict CHECK ((((approved_at IS NULL) OR (denied_at IS NULL)) AND ((claimed_at IS NOT NULL) OR ((approved_at IS NULL) AND (denied_at IS NULL)))))
+);
+
+ALTER TABLE ONLY public.phone_connect_codes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_devices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_devices (
+    device_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    credential_ref uuid NOT NULL,
+    name text NOT NULL,
+    platform text NOT NULL,
+    os_version text NOT NULL,
+    app_version text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_backup_at timestamp with time zone,
+    backed_up integer DEFAULT 0 NOT NULL,
+    waiting integer DEFAULT 0 NOT NULL,
+    failed integer DEFAULT 0 NOT NULL,
+    last_error text,
+    settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT ck_phone_devices_last_error CHECK (((last_error IS NULL) OR (char_length(last_error) <= 500))),
+    CONSTRAINT ck_phone_devices_platform CHECK ((platform = ANY (ARRAY['ios'::text, 'android'::text])))
+);
+
+ALTER TABLE ONLY public.phone_devices FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_devices_device_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_devices ALTER COLUMN device_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.phone_devices_device_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: phone_hints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_hints (
+    photo_key bigint NOT NULL,
+    kind text NOT NULL,
+    project_id uuid NOT NULL,
+    device_key bigint,
+    model text NOT NULL,
+    payload jsonb NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_phone_hints_kind CHECK ((kind = ANY (ARRAY['text'::text, 'labels'::text, 'quality'::text, 'aesthetics'::text]))),
+    CONSTRAINT ck_phone_hints_payload CHECK ((jsonb_typeof(payload) = 'object'::text)),
+    CONSTRAINT ck_phone_hints_payload_size CHECK ((octet_length((payload)::text) <= 65536))
+);
+
+ALTER TABLE ONLY public.phone_hints FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_sync_checkpoints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_sync_checkpoints (
+    device_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    kind smallint NOT NULL,
+    ack_xid xid8 NOT NULL,
+    ack_key1 bigint NOT NULL,
+    ack_key2 bigint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    chain_floor xid8 DEFAULT '0'::xid8 NOT NULL,
+    CONSTRAINT ck_phone_sync_checkpoints_kind CHECK ((kind = ANY (ARRAY[1, 2, 3, 4, 5])))
+);
+
+ALTER TABLE ONLY public.phone_sync_checkpoints FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_sync_floors; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_sync_floors (
+    project_id uuid NOT NULL,
+    pruned_below xid8 NOT NULL
+);
+
+ALTER TABLE ONLY public.phone_sync_floors FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: phone_sync_marks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.phone_sync_marks (
+    project_id uuid NOT NULL,
+    kind smallint NOT NULL,
+    key1 bigint NOT NULL,
+    key2 bigint DEFAULT 0 NOT NULL,
+    wire1 uuid NOT NULL,
+    wire2 uuid,
+    deleted boolean NOT NULL,
+    sync_xid xid8 DEFAULT pg_current_xact_id() NOT NULL,
+    CONSTRAINT ck_phone_sync_marks_kind CHECK ((kind = ANY (ARRAY[1, 2, 3]))),
+    CONSTRAINT ck_phone_sync_marks_member CHECK (((kind = 3) = (wire2 IS NOT NULL)))
+);
+
+ALTER TABLE ONLY public.phone_sync_marks FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3645,10 +5691,31 @@ CREATE TABLE public.photo_capture (
     gps_speed_mps real,
     gps_direction_ref text,
     gps_datum text,
-    CONSTRAINT ck_photo_capture_position_pair CHECK (((lat IS NULL) = (lon IS NULL)))
+    projection text,
+    content_identifier text,
+    hdr_kind text,
+    CONSTRAINT ck_photo_capture_hdr_kind CHECK (((hdr_kind IS NULL) OR (hdr_kind = ANY (ARRAY['none'::text, 'gain_map'::text, 'pq'::text, 'hlg'::text])))),
+    CONSTRAINT ck_photo_capture_position_pair CHECK (((lat IS NULL) = (lon IS NULL))),
+    CONSTRAINT ck_photo_capture_projection CHECK (((projection IS NULL) OR (projection = 'equirectangular'::text)))
 );
 
 ALTER TABLE ONLY public.photo_capture FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: photo_colours; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.photo_colours (
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    colour smallint NOT NULL,
+    strength real NOT NULL,
+    CONSTRAINT ck_photo_colours_colour CHECK (((colour >= 0) AND (colour <= 10))),
+    CONSTRAINT ck_photo_colours_strength CHECK (((strength > (0)::double precision) AND (strength <= (1)::double precision)))
+);
+
+ALTER TABLE ONLY public.photo_colours FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3795,7 +5862,7 @@ CREATE TABLE public.photo_files (
     content_sha256 bytea,
     source_state text DEFAULT 'present'::text NOT NULL,
     recipe jsonb,
-    CONSTRAINT ck_photo_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text]))),
+    CONSTRAINT ck_photo_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text, 'subtitle'::text]))),
     CONSTRAINT ck_photo_files_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text])))
 );
 
@@ -3814,7 +5881,8 @@ CREATE TABLE public.photo_places (
     country_code text,
     admin1 text,
     admin2 text,
-    locality text
+    locality text,
+    point_gers_id uuid
 );
 
 ALTER TABLE ONLY public.photo_places FORCE ROW LEVEL SECURITY;
@@ -3884,7 +5952,8 @@ CREATE TABLE public.photo_signals (
     project_id uuid NOT NULL,
     analyser_id integer NOT NULL,
     sharpness real,
-    exposure real
+    exposure real,
+    colours_read boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.photo_signals FORCE ROW LEVEL SECURITY;
@@ -3913,8 +5982,15 @@ CREATE TABLE public.photo_state (
     stack_pick_group uuid,
     revision bigint NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    utility_by_metadata boolean DEFAULT false NOT NULL
-);
+    utility_by_metadata boolean DEFAULT false NOT NULL,
+    locked boolean DEFAULT false NOT NULL,
+    locked_at timestamp with time zone,
+    media_kind text DEFAULT 'photo'::text NOT NULL,
+    "trim" jsonb,
+    CONSTRAINT ck_photo_state_locked_hidden CHECK (((NOT locked) OR hidden)),
+    CONSTRAINT ck_photo_state_media_kind CHECK ((media_kind = ANY (ARRAY['photo'::text, 'video'::text])))
+)
+WITH (autovacuum_vacuum_scale_factor='0.02', autovacuum_analyze_scale_factor='0.01');
 
 ALTER TABLE ONLY public.photo_state FORCE ROW LEVEL SECURITY;
 
@@ -3943,10 +6019,15 @@ CREATE TABLE public.photos (
     ingest_request_id text,
     client_metadata jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    checked_at timestamp with time zone,
+    added_xid xid8 DEFAULT pg_current_xact_id() NOT NULL,
+    media_kind text DEFAULT 'photo'::text NOT NULL,
+    source_version text,
     CONSTRAINT ck_photos_content_sha256 CHECK (((content_sha256 IS NULL) OR (length(content_sha256) = 32))),
     CONSTRAINT ck_photos_frame CHECK (((frame >= 1) AND (frame <= 8))),
     CONSTRAINT ck_photos_height CHECK ((height > 0)),
     CONSTRAINT ck_photos_imohash CHECK ((length(imohash) = 16)),
+    CONSTRAINT ck_photos_media_kind CHECK ((media_kind = ANY (ARRAY['photo'::text, 'video'::text]))),
     CONSTRAINT ck_photos_size CHECK ((size_bytes >= 0)),
     CONSTRAINT ck_photos_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text]))),
     CONSTRAINT ck_photos_width CHECK ((width > 0))
@@ -3961,6 +6042,130 @@ ALTER TABLE ONLY public.photos FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE public.photos ALTER COLUMN photo_key ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.photos_photo_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: place_details; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.place_details (
+    entity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    analyser_id integer NOT NULL,
+    place_kind text NOT NULL,
+    place_key text,
+    centre_lat double precision,
+    centre_lon double precision,
+    radius_m real,
+    first_seen date,
+    last_seen date,
+    visit_days integer DEFAULT 0 NOT NULL,
+    active_from date,
+    active_to date,
+    source text NOT NULL,
+    CONSTRAINT ck_place_details_place_kind CHECK ((place_kind = ANY (ARRAY['locality'::text, 'admin1'::text, 'country'::text, 'home'::text, 'work'::text, 'frequent'::text]))),
+    CONSTRAINT ck_place_details_source CHECK ((source = ANY (ARRAY['gazetteer'::text, 'inferred'::text, 'setting'::text])))
+);
+
+ALTER TABLE ONLY public.place_details FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: print_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.print_documents (
+    print_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    print_id uuid DEFAULT uuidv7() NOT NULL,
+    kind text NOT NULL,
+    title text NOT NULL,
+    source_kind text NOT NULL,
+    source_entity_key bigint,
+    source_body jsonb NOT NULL,
+    profile_id text NOT NULL,
+    page_size_id text NOT NULL,
+    options jsonb NOT NULL,
+    layout jsonb NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    state text NOT NULL,
+    job_id uuid,
+    n_photos integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_print_documents_kind CHECK ((kind = ANY (ARRAY['book'::text, 'calendar'::text, 'prints'::text, 'collage'::text, 'contact_sheet'::text]))),
+    CONSTRAINT ck_print_documents_source_kind CHECK ((source_kind = ANY (ARRAY['memory'::text, 'album'::text, 'range'::text, 'selection'::text]))),
+    CONSTRAINT ck_print_documents_state CHECK ((state = ANY (ARRAY['laying_out'::text, 'draft'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.print_documents FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: print_documents_print_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.print_documents ALTER COLUMN print_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.print_documents_print_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: print_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.print_members (
+    print_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL
+);
+
+ALTER TABLE ONLY public.print_members FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: print_outputs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.print_outputs (
+    output_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    output_id uuid DEFAULT uuidv7() NOT NULL,
+    print_key bigint NOT NULL,
+    layout_revision integer NOT NULL,
+    media text NOT NULL,
+    status text NOT NULL,
+    job_id uuid,
+    output_key_store text,
+    size_bytes bigint,
+    page_count integer,
+    report jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    file_deleted_at timestamp with time zone,
+    CONSTRAINT ck_print_outputs_media CHECK ((media = ANY (ARRAY['pdf'::text, 'zip'::text]))),
+    CONSTRAINT ck_print_outputs_status CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.print_outputs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: print_outputs_output_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.print_outputs ALTER COLUMN output_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.print_outputs_output_key_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -4064,6 +6269,21 @@ ALTER TABLE ONLY public.project_keymaps FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: project_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_members (
+    project_id uuid NOT NULL,
+    user_key bigint NOT NULL,
+    role text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_project_members_role CHECK ((role = 'owner'::text))
+);
+
+ALTER TABLE ONLY public.project_members FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: project_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4080,6 +6300,7 @@ CREATE TABLE public.project_settings (
     updated_by text NOT NULL,
     training_set jsonb,
     library jsonb DEFAULT '{}'::jsonb NOT NULL,
+    updated_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_project_settings_location_policy CHECK ((location_policy = ANY (ARRAY['drop'::text, 'store_coarse'::text, 'store'::text])))
 );
 
@@ -4157,9 +6378,9 @@ CREATE TABLE public.projects (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by text NOT NULL,
-    created_by_user_id uuid,
     kind text DEFAULT 'workspace'::text NOT NULL,
     reserved boolean DEFAULT false NOT NULL,
+    created_by_user_key bigint DEFAULT public.op_scope_user(),
     CONSTRAINT ck_projects_deleting_has_prior_status CHECK (((status = 'deleting'::text) = (pre_delete_status IS NOT NULL))),
     CONSTRAINT ck_projects_kind CHECK ((kind = ANY (ARRAY['workspace'::text, 'library'::text]))),
     CONSTRAINT ck_projects_pre_delete_status CHECK ((pre_delete_status = ANY (ARRAY['active'::text, 'archived'::text, 'failed'::text]))),
@@ -4200,6 +6421,18 @@ CREATE TABLE public.promotions (
 );
 
 ALTER TABLE ONLY public.promotions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: queue_controls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.queue_controls (
+    queue text NOT NULL,
+    paused_at timestamp with time zone,
+    paused_by text,
+    CONSTRAINT ck_queue_controls_queue CHECK ((queue = ANY (ARRAY['jobs'::text, 'interactive'::text, 'periodic'::text, 'arbiter'::text, 'open_vocab'::text, 'autolabel'::text, 'assist_loop'::text, 'gpu_train'::text, 'gpu_export'::text, 'gpu_eval'::text, 'cluster'::text, 'library'::text, 'media_remux'::text, 'media_transcode'::text, 'media_render'::text, 'gpu_probe'::text, 'backup'::text, 'media_analyse'::text, 'library_scan'::text])))
+);
 
 
 --
@@ -4279,7 +6512,7 @@ CREATE TABLE public.region_text_runs (
     finished_at timestamp with time zone,
     created_by text NOT NULL,
     CONSTRAINT ck_region_text_runs_profile_pair CHECK (((profile_config_id IS NULL) = (profile_revision IS NULL))),
-    CONSTRAINT ck_region_text_runs_trigger CHECK ((trigger = ANY (ARRAY['region_pass'::text, 'reread'::text, 'vote'::text])))
+    CONSTRAINT ck_region_text_runs_trigger CHECK ((trigger = ANY (ARRAY['region_pass'::text, 'reread'::text, 'vote'::text, 'library_pass'::text])))
 );
 
 ALTER TABLE ONLY public.region_text_runs FORCE ROW LEVEL SECURITY;
@@ -4357,6 +6590,215 @@ CREATE TABLE public.serving_reports (
 
 
 --
+-- Name: share_activity; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_activity (
+    activity_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    activity_id uuid DEFAULT uuidv7() NOT NULL,
+    share_key bigint NOT NULL,
+    photo_key bigint,
+    kind text NOT NULL,
+    author_user_key bigint,
+    body text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_share_activity_body CHECK ((((kind = 'comment'::text) AND (body IS NOT NULL) AND ((char_length(body) >= 1) AND (char_length(body) <= 2000))) OR ((kind = 'like'::text) AND (body IS NULL)))),
+    CONSTRAINT ck_share_activity_kind CHECK ((kind = ANY (ARRAY['comment'::text, 'like'::text])))
+);
+
+ALTER TABLE ONLY public.share_activity FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_activity_activity_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_activity ALTER COLUMN activity_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.share_activity_activity_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: share_contributions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_contributions (
+    share_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    contributor_user_key bigint,
+    link_key bigint,
+    guest_name text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_share_contributions_guest_name_len CHECK (((guest_name IS NULL) OR (char_length(guest_name) <= 40)))
+);
+
+ALTER TABLE ONLY public.share_contributions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_grant_exits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_grant_exits (
+    share_key bigint NOT NULL,
+    user_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.share_grant_exits FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_grants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_grants (
+    grant_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    grant_id uuid DEFAULT uuidv7() NOT NULL,
+    share_key bigint NOT NULL,
+    grantee_user_key bigint,
+    grantee_group_key bigint,
+    role text NOT NULL,
+    created_by_user_key bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_share_grants_one_grantee CHECK (((grantee_user_key IS NULL) <> (grantee_group_key IS NULL))),
+    CONSTRAINT ck_share_grants_role CHECK ((role = ANY (ARRAY['viewer'::text, 'contributor'::text, 'editor'::text])))
+);
+
+ALTER TABLE ONLY public.share_grants FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_grants_grant_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_grants ALTER COLUMN grant_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.share_grants_grant_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: share_link_photos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_link_photos (
+    link_key bigint NOT NULL,
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    CONSTRAINT ck_share_link_photos_position CHECK (("position" >= 0))
+);
+
+ALTER TABLE ONLY public.share_link_photos FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_link_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_link_sessions (
+    session_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    link_key bigint NOT NULL,
+    token_hash bytea NOT NULL,
+    state text NOT NULL,
+    guest_name text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_share_link_sessions_guest_name_len CHECK (((guest_name IS NULL) OR (char_length(guest_name) <= 40))),
+    CONSTRAINT ck_share_link_sessions_state CHECK ((state = ANY (ARRAY['gate'::text, 'open'::text]))),
+    CONSTRAINT ck_share_link_sessions_token_hash_len CHECK ((octet_length(token_hash) = 32))
+);
+
+ALTER TABLE ONLY public.share_link_sessions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_link_sessions_session_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_link_sessions ALTER COLUMN session_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.share_link_sessions_session_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: share_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.share_links (
+    link_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    link_id uuid DEFAULT uuidv7() NOT NULL,
+    share_key bigint,
+    target text NOT NULL,
+    key_hash bytea,
+    slug text,
+    title text,
+    password_hash text,
+    password_changed_at timestamp with time zone,
+    expires_at timestamp with time zone NOT NULL,
+    details text NOT NULL,
+    allow_download boolean NOT NULL,
+    allow_upload boolean DEFAULT false NOT NULL,
+    upload_max_files integer DEFAULT 0 NOT NULL,
+    upload_max_bytes bigint DEFAULT 0 NOT NULL,
+    uploaded_files integer DEFAULT 0 NOT NULL,
+    uploaded_bytes bigint DEFAULT 0 NOT NULL,
+    revoked_at timestamp with time zone,
+    created_by_user_key bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_opened_at timestamp with time zone,
+    include_plate_text boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_share_links_album_has_share CHECK (((target = 'album'::text) = (share_key IS NOT NULL))),
+    CONSTRAINT ck_share_links_details CHECK ((details = ANY (ARRAY['keep'::text, 'coarse'::text, 'drop'::text, 'strip'::text]))),
+    CONSTRAINT ck_share_links_key_hash_len CHECK (((key_hash IS NULL) OR (octet_length(key_hash) = 32))),
+    CONSTRAINT ck_share_links_key_or_slug CHECK (((key_hash IS NULL) <> (slug IS NULL))),
+    CONSTRAINT ck_share_links_slug_has_password CHECK (((slug IS NULL) OR (password_hash IS NOT NULL))),
+    CONSTRAINT ck_share_links_slug_pattern CHECK (((slug IS NULL) OR (slug ~ '^[a-z0-9][a-z0-9-]{6,62}[a-z0-9]$'::text))),
+    CONSTRAINT ck_share_links_target CHECK ((target = ANY (ARRAY['album'::text, 'photos'::text]))),
+    CONSTRAINT ck_share_links_title_len CHECK (((title IS NULL) OR (char_length(title) <= 200))),
+    CONSTRAINT ck_share_links_upload_album_only CHECK (((NOT allow_upload) OR (target = 'album'::text))),
+    CONSTRAINT ck_share_links_upload_limits CHECK ((((upload_max_files >= 0) AND (upload_max_files <= 2000)) AND ((upload_max_bytes >= 0) AND (upload_max_bytes <= '21474836480'::bigint)) AND (uploaded_files >= 0) AND (uploaded_bytes >= 0)))
+);
+
+ALTER TABLE ONLY public.share_links FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: share_links_link_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_links ALTER COLUMN link_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.share_links_link_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: smart_album_overrides; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4411,6 +6853,21 @@ ALTER TABLE public.smart_albums ALTER COLUMN smart_album_key ADD GENERATED ALWAY
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: storage_tree_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.storage_tree_links (
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    link_path text NOT NULL,
+    template_rev integer NOT NULL,
+    written_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.storage_tree_links FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -4894,7 +7351,8 @@ CREATE TABLE public.text_lines (
     det_score real,
     rec_score real,
     rel_height real,
-    language text
+    language text,
+    video_frame_key bigint
 );
 
 ALTER TABLE ONLY public.text_lines FORCE ROW LEVEL SECURITY;
@@ -4958,6 +7416,161 @@ CREATE TABLE public.upgrade_runs (
 
 
 --
+-- Name: user_group_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_group_members (
+    group_key bigint NOT NULL,
+    user_key bigint NOT NULL
+);
+
+ALTER TABLE ONLY public.user_group_members FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: user_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_groups (
+    group_key bigint NOT NULL,
+    group_id uuid DEFAULT uuidv7() NOT NULL,
+    owner_user_key bigint NOT NULL,
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_user_groups_name_len CHECK (((char_length(name) >= 1) AND (char_length(name) <= 80)))
+);
+
+ALTER TABLE ONLY public.user_groups FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: user_groups_group_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_groups ALTER COLUMN group_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.user_groups_group_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: user_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_sessions (
+    session_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_key bigint NOT NULL,
+    token_sha256 bytea NOT NULL,
+    auth_method text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    idle_expires_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    reauth_at timestamp with time zone,
+    elevated_at timestamp with time zone,
+    elevated_until timestamp with time zone,
+    revoked_at timestamp with time zone,
+    revoked_reason text,
+    ip inet,
+    user_agent text DEFAULT ''::text NOT NULL,
+    oidc_issuer text,
+    CONSTRAINT ck_user_sessions_auth_method CHECK ((auth_method = ANY (ARRAY['password'::text, 'passkey'::text, 'oidc'::text, 'setup'::text]))),
+    CONSTRAINT ck_user_sessions_revoked_reason CHECK ((revoked_reason = ANY (ARRAY['sign_out'::text, 'revoked'::text, 'password_changed'::text, 'user_disabled'::text, 'user_deleted'::text, 'restore'::text, 'expired'::text]))),
+    CONSTRAINT ck_user_sessions_token_len CHECK ((length(token_sha256) = 32)),
+    CONSTRAINT ck_user_sessions_user_agent_len CHECK ((octet_length(user_agent) <= 512))
+);
+
+ALTER TABLE ONLY public.user_sessions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: user_sessions_session_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_sessions ALTER COLUMN session_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.user_sessions_session_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: user_source_roots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_source_roots (
+    user_key bigint NOT NULL,
+    root_name text NOT NULL,
+    granted_by_user_key bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_user_source_roots_root_name CHECK ((root_name ~ '^[a-z0-9_-]{1,64}$'::text))
+);
+
+ALTER TABLE ONLY public.user_source_roots FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.users (
+    user_key bigint NOT NULL,
+    id uuid DEFAULT uuidv7() NOT NULL,
+    email text,
+    display_name text DEFAULT ''::text NOT NULL,
+    role text NOT NULL,
+    is_owner boolean DEFAULT false NOT NULL,
+    state text NOT NULL,
+    password_hash text,
+    password_changed_at timestamp with time zone,
+    pin_hash text,
+    oidc_issuer text,
+    oidc_subject text,
+    quota_bytes bigint,
+    require_passkey boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_sign_in_at timestamp with time zone,
+    disabled_at timestamp with time zone,
+    delete_after timestamp with time zone,
+    deleted_at timestamp with time zone,
+    created_by_user_key bigint,
+    ui_preferences jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT ck_users_deleted_clean CHECK (((state <> 'deleted'::text) OR ((email IS NULL) AND (password_hash IS NULL) AND (pin_hash IS NULL) AND (oidc_subject IS NULL)))),
+    CONSTRAINT ck_users_oidc_pair CHECK (((oidc_issuer IS NULL) = (oidc_subject IS NULL))),
+    CONSTRAINT ck_users_owner_admin CHECK (((NOT is_owner) OR ((role = 'admin'::text) AND (state = ANY (ARRAY['pending'::text, 'active'::text]))))),
+    CONSTRAINT ck_users_quota CHECK ((quota_bytes >= 0)),
+    CONSTRAINT ck_users_role CHECK ((role = ANY (ARRAY['admin'::text, 'user'::text]))),
+    CONSTRAINT ck_users_state CHECK ((state = ANY (ARRAY['pending'::text, 'active'::text, 'disabled'::text, 'deleting'::text, 'deleted'::text]))),
+    CONSTRAINT ck_users_ui_preferences CHECK (((jsonb_typeof(ui_preferences) = 'object'::text) AND (pg_column_size(ui_preferences) <= 4096)))
+);
+
+ALTER TABLE ONLY public.users FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: users_user_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.users ALTER COLUMN user_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.users_user_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: vector_gaps; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4973,13 +7586,155 @@ ALTER TABLE ONLY public.vector_gaps FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: video_caption_text; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_caption_text (
+    caption_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    seq integer NOT NULL,
+    start_s real NOT NULL,
+    end_s real NOT NULL,
+    text text NOT NULL,
+    text_fold tsvector GENERATED ALWAYS AS (to_tsvector('public.op_simple'::regconfig, text)) STORED,
+    speaker text
+);
+
+ALTER TABLE ONLY public.video_caption_text FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_captions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_captions (
+    caption_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    source text NOT NULL,
+    language text,
+    label text NOT NULL,
+    vtt_key text NOT NULL,
+    cue_count integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    external_ref text,
+    CONSTRAINT ck_video_captions_source CHECK ((source = ANY (ARRAY['embedded'::text, 'sidecar'::text, 'speech'::text])))
+);
+
+ALTER TABLE ONLY public.video_captions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_captions_caption_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_captions ALTER COLUMN caption_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.video_captions_caption_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: video_face_tracks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_face_tracks (
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    track_no integer NOT NULL,
+    start_s real NOT NULL,
+    end_s real NOT NULL,
+    exemplar_face_key bigint NOT NULL,
+    n_faces integer NOT NULL
+);
+
+ALTER TABLE ONLY public.video_face_tracks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_frames; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_frames (
+    video_frame_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    t_s real NOT NULL,
+    segment_no integer NOT NULL,
+    quality real,
+    motion real,
+    faces smallint DEFAULT 0 NOT NULL,
+    has_text boolean DEFAULT false NOT NULL,
+    still_key text
+);
+
+ALTER TABLE ONLY public.video_frames FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_frames_video_frame_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_frames ALTER COLUMN video_frame_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.video_frames_video_frame_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: video_highlights; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_highlights (
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    start_s real NOT NULL,
+    end_s real NOT NULL,
+    score real NOT NULL,
+    reasons text[] NOT NULL,
+    method text NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.video_highlights FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_object_tracks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_object_tracks (
+    project_id uuid NOT NULL,
+    photo_key bigint NOT NULL,
+    track_no integer NOT NULL,
+    class_name text NOT NULL,
+    start_s real NOT NULL,
+    end_s real NOT NULL,
+    best_t_s real NOT NULL,
+    best_box real[] NOT NULL,
+    score real NOT NULL,
+    n_frames integer NOT NULL,
+    CONSTRAINT ck_video_object_tracks_best_box CHECK ((cardinality(best_box) = 4))
+);
+
+ALTER TABLE ONLY public.video_object_tracks FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: video_playables; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.video_playables (
     playable_key bigint NOT NULL,
     project_id uuid NOT NULL,
-    video_key bigint NOT NULL,
     mode text NOT NULL,
     state text NOT NULL,
     job_id uuid,
@@ -4989,8 +7744,11 @@ CREATE TABLE public.video_playables (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     last_played_at timestamp with time zone DEFAULT now() NOT NULL,
+    photo_key bigint NOT NULL,
+    attempts smallint DEFAULT 1 NOT NULL,
+    facts_digest text,
     CONSTRAINT ck_video_playables_failure CHECK (((failure IS NULL) OR (failure = ANY (ARRAY['source_unreadable'::text, 'unsupported_input'::text, 'out_of_space'::text, 'timeout'::text, 'encoder_unavailable'::text, 'cancelled'::text, 'job_lost'::text, 'store_unavailable'::text])))),
-    CONSTRAINT ck_video_playables_mode CHECK ((mode = ANY (ARRAY['remux'::text, 'transcode'::text]))),
+    CONSTRAINT ck_video_playables_mode CHECK ((mode = ANY (ARRAY['remux'::text, 'transcode'::text, 'preview'::text, 'clip'::text, 'analysis'::text]))),
     CONSTRAINT ck_video_playables_state CHECK ((state = ANY (ARRAY['preparing'::text, 'ready'::text, 'failed'::text])))
 );
 
@@ -5067,7 +7825,8 @@ CREATE TABLE public.worker_capabilities (
 CREATE TABLE txt.item_box_text (
     item_key bigint NOT NULL,
     project_id uuid NOT NULL,
-    folds text NOT NULL
+    folds text NOT NULL,
+    del_keys text[]
 );
 
 
@@ -5091,6 +7850,14 @@ ALTER TABLE ONLY public.alembic_version
 
 
 --
+-- Name: album_shares pk_album_shares; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT pk_album_shares PRIMARY KEY (share_key);
+
+
+--
 -- Name: analysers pk_analysers; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5104,6 +7871,14 @@ ALTER TABLE ONLY public.analysers
 
 ALTER TABLE ONLY public.analysis_ledger
     ADD CONSTRAINT pk_analysis_ledger PRIMARY KEY (photo_key, kind);
+
+
+--
+-- Name: api_keys pk_api_keys; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT pk_api_keys PRIMARY KEY (key_key);
 
 
 --
@@ -5176,6 +7951,54 @@ ALTER TABLE ONLY public.assist_loop_runs
 
 ALTER TABLE ONLY public.assist_loop_selections
     ADD CONSTRAINT pk_assist_loop_selections PRIMARY KEY (run_id, item_id, purpose);
+
+
+--
+-- Name: audit_events pk_audit_events; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_events
+    ADD CONSTRAINT pk_audit_events PRIMARY KEY (event_key);
+
+
+--
+-- Name: auth_flows pk_auth_flows; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_flows
+    ADD CONSTRAINT pk_auth_flows PRIMARY KEY (flow_key);
+
+
+--
+-- Name: automation_cursors pk_automation_cursors; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_cursors
+    ADD CONSTRAINT pk_automation_cursors PRIMARY KEY (rule_id);
+
+
+--
+-- Name: automation_runs pk_automation_runs; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT pk_automation_runs PRIMARY KEY (rule_id, action_id, photo_key);
+
+
+--
+-- Name: backup_runs pk_backup_runs; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_runs
+    ADD CONSTRAINT pk_backup_runs PRIMARY KEY (run_key);
+
+
+--
+-- Name: backup_targets pk_backup_targets; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_targets
+    ADD CONSTRAINT pk_backup_targets PRIMARY KEY (target_key);
 
 
 --
@@ -5491,6 +8314,14 @@ ALTER TABLE ONLY public.entity_edges
 
 
 --
+-- Name: entity_relations pk_entity_relations; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_relations
+    ADD CONSTRAINT pk_entity_relations PRIMARY KEY (src_key, relation, dst_key);
+
+
+--
 -- Name: entity_state pk_entity_state; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5595,11 +8426,27 @@ ALTER TABLE ONLY public.geo_country_shapes
 
 
 --
+-- Name: geo_place_aliases pk_geo_place_aliases; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geo_place_aliases
+    ADD CONSTRAINT pk_geo_place_aliases PRIMARY KEY (key_name, country_code, admin1_code);
+
+
+--
 -- Name: geo_places pk_geo_places; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.geo_places
     ADD CONSTRAINT pk_geo_places PRIMARY KEY (geonames_id);
+
+
+--
+-- Name: geo_points pk_geo_points; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geo_points
+    ADD CONSTRAINT pk_geo_points PRIMARY KEY (point_id);
 
 
 --
@@ -5619,6 +8466,14 @@ ALTER TABLE ONLY public.gpu_reservations
 
 
 --
+-- Name: group_details pk_group_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_details
+    ADD CONSTRAINT pk_group_details PRIMARY KEY (entity_key);
+
+
+--
 -- Name: holdout_freezes pk_holdout_freezes; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5632,6 +8487,14 @@ ALTER TABLE ONLY public.holdout_freezes
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT pk_holdout_near_dup_moves PRIMARY KEY (id);
+
+
+--
+-- Name: holiday_details pk_holiday_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.holiday_details
+    ADD CONSTRAINT pk_holiday_details PRIMARY KEY (entity_key);
 
 
 --
@@ -5739,6 +8602,30 @@ ALTER TABLE ONLY public.label_operations
 
 
 --
+-- Name: library_health_findings pk_library_health_findings; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_health_findings
+    ADD CONSTRAINT pk_library_health_findings PRIMARY KEY (finding_key);
+
+
+--
+-- Name: library_import_items pk_library_import_items; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_import_items
+    ADD CONSTRAINT pk_library_import_items PRIMARY KEY (project_id, source_kind, subject_kind, source_ref);
+
+
+--
+-- Name: library_statistics pk_library_statistics; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_statistics
+    ADD CONSTRAINT pk_library_statistics PRIMARY KEY (project_id);
+
+
+--
 -- Name: library_videos pk_library_videos; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5827,6 +8714,14 @@ ALTER TABLE ONLY public.memory_timelines
 
 
 --
+-- Name: memory_title_drafts pk_memory_title_drafts; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_title_drafts
+    ADD CONSTRAINT pk_memory_title_drafts PRIMARY KEY (memory_entity_key);
+
+
+--
 -- Name: model_engines pk_model_engines; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5848,6 +8743,14 @@ ALTER TABLE ONLY public.model_shares
 
 ALTER TABLE ONLY public.models
     ADD CONSTRAINT pk_models PRIMARY KEY (id);
+
+
+--
+-- Name: motion_clips pk_motion_clips; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.motion_clips
+    ADD CONSTRAINT pk_motion_clips PRIMARY KEY (photo_key);
 
 
 --
@@ -5899,6 +8802,22 @@ ALTER TABLE ONLY public.near_dup_runs
 
 
 --
+-- Name: notification_outbox pk_notification_outbox; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_outbox
+    ADD CONSTRAINT pk_notification_outbox PRIMARY KEY (outbox_key);
+
+
+--
+-- Name: notification_prefs pk_notification_prefs; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_prefs
+    ADD CONSTRAINT pk_notification_prefs PRIMARY KEY (user_key, kind);
+
+
+--
 -- Name: orphan_files pk_orphan_files; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5915,6 +8834,22 @@ ALTER TABLE ONLY public.partition_clusters
 
 
 --
+-- Name: partner_shares pk_partner_shares; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT pk_partner_shares PRIMARY KEY (partner_key);
+
+
+--
+-- Name: passkeys pk_passkeys; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.passkeys
+    ADD CONSTRAINT pk_passkeys PRIMARY KEY (passkey_key);
+
+
+--
 -- Name: person_details pk_person_details; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5923,11 +8858,83 @@ ALTER TABLE ONLY public.person_details
 
 
 --
+-- Name: person_links pk_person_links; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_links
+    ADD CONSTRAINT pk_person_links PRIMARY KEY (link_key);
+
+
+--
+-- Name: person_share_optouts pk_person_share_optouts; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_share_optouts
+    ADD CONSTRAINT pk_person_share_optouts PRIMARY KEY (project_id, person_entity_key);
+
+
+--
+-- Name: phone_connect_codes pk_phone_connect_codes; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_connect_codes
+    ADD CONSTRAINT pk_phone_connect_codes PRIMARY KEY (code_sha256);
+
+
+--
+-- Name: phone_devices pk_phone_devices; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_devices
+    ADD CONSTRAINT pk_phone_devices PRIMARY KEY (device_key);
+
+
+--
+-- Name: phone_hints pk_phone_hints; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_hints
+    ADD CONSTRAINT pk_phone_hints PRIMARY KEY (photo_key, kind);
+
+
+--
+-- Name: phone_sync_checkpoints pk_phone_sync_checkpoints; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_checkpoints
+    ADD CONSTRAINT pk_phone_sync_checkpoints PRIMARY KEY (device_key, kind);
+
+
+--
+-- Name: phone_sync_floors pk_phone_sync_floors; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_floors
+    ADD CONSTRAINT pk_phone_sync_floors PRIMARY KEY (project_id);
+
+
+--
+-- Name: phone_sync_marks pk_phone_sync_marks; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_marks
+    ADD CONSTRAINT pk_phone_sync_marks PRIMARY KEY (project_id, kind, key1, key2);
+
+
+--
 -- Name: photo_capture pk_photo_capture; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.photo_capture
     ADD CONSTRAINT pk_photo_capture PRIMARY KEY (photo_key);
+
+
+--
+-- Name: photo_colours pk_photo_colours; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_colours
+    ADD CONSTRAINT pk_photo_colours PRIMARY KEY (photo_key, colour);
 
 
 --
@@ -6019,6 +9026,38 @@ ALTER TABLE ONLY public.photos
 
 
 --
+-- Name: place_details pk_place_details; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.place_details
+    ADD CONSTRAINT pk_place_details PRIMARY KEY (entity_key);
+
+
+--
+-- Name: print_documents pk_print_documents; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_documents
+    ADD CONSTRAINT pk_print_documents PRIMARY KEY (print_key);
+
+
+--
+-- Name: print_members pk_print_members; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_members
+    ADD CONSTRAINT pk_print_members PRIMARY KEY (print_key, photo_key);
+
+
+--
+-- Name: print_outputs pk_print_outputs; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_outputs
+    ADD CONSTRAINT pk_print_outputs PRIMARY KEY (output_key);
+
+
+--
 -- Name: privacy_purges pk_privacy_purges; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6056,6 +9095,14 @@ ALTER TABLE ONLY public.project_data_sizes
 
 ALTER TABLE ONLY public.project_keymaps
     ADD CONSTRAINT pk_project_keymaps PRIMARY KEY (project_id);
+
+
+--
+-- Name: project_members pk_project_members; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_members
+    ADD CONSTRAINT pk_project_members PRIMARY KEY (project_id, user_key);
 
 
 --
@@ -6107,6 +9154,14 @@ ALTER TABLE ONLY public.promotions
 
 
 --
+-- Name: queue_controls pk_queue_controls; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.queue_controls
+    ADD CONSTRAINT pk_queue_controls PRIMARY KEY (queue);
+
+
+--
 -- Name: raw_label_clusters pk_raw_label_clusters; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6155,6 +9210,62 @@ ALTER TABLE ONLY public.serving_reports
 
 
 --
+-- Name: share_activity pk_share_activity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT pk_share_activity PRIMARY KEY (activity_key);
+
+
+--
+-- Name: share_contributions pk_share_contributions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT pk_share_contributions PRIMARY KEY (share_key, photo_key);
+
+
+--
+-- Name: share_grant_exits pk_share_grant_exits; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grant_exits
+    ADD CONSTRAINT pk_share_grant_exits PRIMARY KEY (share_key, user_key);
+
+
+--
+-- Name: share_grants pk_share_grants; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT pk_share_grants PRIMARY KEY (grant_key);
+
+
+--
+-- Name: share_link_photos pk_share_link_photos; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_photos
+    ADD CONSTRAINT pk_share_link_photos PRIMARY KEY (link_key, photo_key);
+
+
+--
+-- Name: share_link_sessions pk_share_link_sessions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_sessions
+    ADD CONSTRAINT pk_share_link_sessions PRIMARY KEY (session_key);
+
+
+--
+-- Name: share_links pk_share_links; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT pk_share_links PRIMARY KEY (link_key);
+
+
+--
 -- Name: smart_album_overrides pk_smart_album_overrides; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6168,6 +9279,14 @@ ALTER TABLE ONLY public.smart_album_overrides
 
 ALTER TABLE ONLY public.smart_albums
     ADD CONSTRAINT pk_smart_albums PRIMARY KEY (smart_album_key);
+
+
+--
+-- Name: storage_tree_links pk_storage_tree_links; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storage_tree_links
+    ADD CONSTRAINT pk_storage_tree_links PRIMARY KEY (photo_key);
 
 
 --
@@ -6299,11 +9418,99 @@ ALTER TABLE ONLY public.upgrade_runs
 
 
 --
+-- Name: user_group_members pk_user_group_members; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_group_members
+    ADD CONSTRAINT pk_user_group_members PRIMARY KEY (group_key, user_key);
+
+
+--
+-- Name: user_groups pk_user_groups; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_groups
+    ADD CONSTRAINT pk_user_groups PRIMARY KEY (group_key);
+
+
+--
+-- Name: user_sessions pk_user_sessions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_sessions
+    ADD CONSTRAINT pk_user_sessions PRIMARY KEY (session_key);
+
+
+--
+-- Name: user_source_roots pk_user_source_roots; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_source_roots
+    ADD CONSTRAINT pk_user_source_roots PRIMARY KEY (user_key, root_name);
+
+
+--
+-- Name: users pk_users; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT pk_users PRIMARY KEY (user_key);
+
+
+--
 -- Name: vector_gaps pk_vector_gaps; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.vector_gaps
     ADD CONSTRAINT pk_vector_gaps PRIMARY KEY (space_id, subject_key);
+
+
+--
+-- Name: video_caption_text pk_video_caption_text; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_caption_text
+    ADD CONSTRAINT pk_video_caption_text PRIMARY KEY (caption_key, seq);
+
+
+--
+-- Name: video_captions pk_video_captions; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_captions
+    ADD CONSTRAINT pk_video_captions PRIMARY KEY (caption_key);
+
+
+--
+-- Name: video_face_tracks pk_video_face_tracks; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_face_tracks
+    ADD CONSTRAINT pk_video_face_tracks PRIMARY KEY (photo_key, track_no);
+
+
+--
+-- Name: video_frames pk_video_frames; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_frames
+    ADD CONSTRAINT pk_video_frames PRIMARY KEY (video_frame_key);
+
+
+--
+-- Name: video_highlights pk_video_highlights; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_highlights
+    ADD CONSTRAINT pk_video_highlights PRIMARY KEY (photo_key);
+
+
+--
+-- Name: video_object_tracks pk_video_object_tracks; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_object_tracks
+    ADD CONSTRAINT pk_video_object_tracks PRIMARY KEY (photo_key, track_no);
 
 
 --
@@ -6339,11 +9546,43 @@ ALTER TABLE ONLY public.worker_capabilities
 
 
 --
+-- Name: album_shares uq_album_shares_album; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT uq_album_shares_album UNIQUE (project_id, album_entity_key);
+
+
+--
+-- Name: album_shares uq_album_shares_share_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT uq_album_shares_share_id UNIQUE (share_id);
+
+
+--
 -- Name: analysers uq_analysers_identity; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.analysers
     ADD CONSTRAINT uq_analysers_identity UNIQUE (kind, name, version, config_sha256);
+
+
+--
+-- Name: api_keys uq_api_keys_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT uq_api_keys_id UNIQUE (id);
+
+
+--
+-- Name: api_keys uq_api_keys_secret_sha256; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT uq_api_keys_secret_sha256 UNIQUE (secret_sha256);
 
 
 --
@@ -6360,6 +9599,54 @@ ALTER TABLE ONLY public.assist_loop_reviews
 
 ALTER TABLE ONLY public.assist_loop_runs
     ADD CONSTRAINT uq_assist_loop_runs_job_id UNIQUE (job_id);
+
+
+--
+-- Name: audit_events uq_audit_events_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_events
+    ADD CONSTRAINT uq_audit_events_id UNIQUE (id);
+
+
+--
+-- Name: auth_flows uq_auth_flows_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_flows
+    ADD CONSTRAINT uq_auth_flows_id UNIQUE (id);
+
+
+--
+-- Name: auth_flows uq_auth_flows_token_sha256; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_flows
+    ADD CONSTRAINT uq_auth_flows_token_sha256 UNIQUE (token_sha256);
+
+
+--
+-- Name: backup_runs uq_backup_runs_run_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_runs
+    ADD CONSTRAINT uq_backup_runs_run_id UNIQUE (run_id);
+
+
+--
+-- Name: backup_targets uq_backup_targets_name; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_targets
+    ADD CONSTRAINT uq_backup_targets_name UNIQUE (name);
+
+
+--
+-- Name: backup_targets uq_backup_targets_target_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_targets
+    ADD CONSTRAINT uq_backup_targets_target_id UNIQUE (target_id);
 
 
 --
@@ -6555,6 +9842,14 @@ ALTER TABLE ONLY public.faces
 
 
 --
+-- Name: geo_points uq_geo_points_gers_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geo_points
+    ADD CONSTRAINT uq_geo_points_gers_id UNIQUE (gers_id);
+
+
+--
 -- Name: holdout_near_dup_moves uq_holdout_near_dup_moves_item; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6595,11 +9890,11 @@ ALTER TABLE ONLY public.library_videos
 
 
 --
--- Name: library_videos uq_library_videos_video_id; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: library_videos uq_library_videos_photo; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.library_videos
-    ADD CONSTRAINT uq_library_videos_video_id UNIQUE (project_id, video_id);
+    ADD CONSTRAINT uq_library_videos_photo UNIQUE (photo_key);
 
 
 --
@@ -6667,6 +9962,22 @@ ALTER TABLE ONLY public.near_dup_runs
 
 
 --
+-- Name: notification_outbox uq_notification_outbox_dedupe; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_outbox
+    ADD CONSTRAINT uq_notification_outbox_dedupe UNIQUE (dedupe_key);
+
+
+--
+-- Name: notification_prefs uq_notification_prefs_unsubscribe; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_prefs
+    ADD CONSTRAINT uq_notification_prefs_unsubscribe UNIQUE (unsubscribe_hash);
+
+
+--
 -- Name: orphan_files uq_orphan_files_storage_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6683,11 +9994,83 @@ ALTER TABLE ONLY public.partition_clusters
 
 
 --
+-- Name: partner_shares uq_partner_shares_library; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT uq_partner_shares_library UNIQUE (project_id, partner_user_key);
+
+
+--
+-- Name: partner_shares uq_partner_shares_partner_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT uq_partner_shares_partner_id UNIQUE (partner_id);
+
+
+--
+-- Name: passkeys uq_passkeys_credential_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.passkeys
+    ADD CONSTRAINT uq_passkeys_credential_id UNIQUE (credential_id);
+
+
+--
+-- Name: passkeys uq_passkeys_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.passkeys
+    ADD CONSTRAINT uq_passkeys_id UNIQUE (id);
+
+
+--
+-- Name: person_links uq_person_links_link_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_links
+    ADD CONSTRAINT uq_person_links_link_id UNIQUE (link_id);
+
+
+--
+-- Name: phone_connect_codes uq_phone_connect_codes_pairing_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_connect_codes
+    ADD CONSTRAINT uq_phone_connect_codes_pairing_id UNIQUE (pairing_id);
+
+
+--
+-- Name: phone_devices uq_phone_devices_device_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_devices
+    ADD CONSTRAINT uq_phone_devices_device_id UNIQUE (project_id, device_id);
+
+
+--
 -- Name: photos uq_photos_image_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.photos
     ADD CONSTRAINT uq_photos_image_id UNIQUE (project_id, image_id);
+
+
+--
+-- Name: print_documents uq_print_documents_print_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_documents
+    ADD CONSTRAINT uq_print_documents_print_id UNIQUE (project_id, print_id);
+
+
+--
+-- Name: print_outputs uq_print_outputs_output_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_outputs
+    ADD CONSTRAINT uq_print_outputs_output_id UNIQUE (project_id, output_id);
 
 
 --
@@ -6731,11 +10114,83 @@ ALTER TABLE ONLY public.renders
 
 
 --
+-- Name: share_activity uq_share_activity_activity_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT uq_share_activity_activity_id UNIQUE (activity_id);
+
+
+--
+-- Name: share_grants uq_share_grants_grant_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT uq_share_grants_grant_id UNIQUE (grant_id);
+
+
+--
+-- Name: share_grants uq_share_grants_group; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT uq_share_grants_group UNIQUE (share_key, grantee_group_key);
+
+
+--
+-- Name: share_grants uq_share_grants_user; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT uq_share_grants_user UNIQUE (share_key, grantee_user_key);
+
+
+--
+-- Name: share_link_sessions uq_share_link_sessions_token; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_sessions
+    ADD CONSTRAINT uq_share_link_sessions_token UNIQUE (token_hash);
+
+
+--
+-- Name: share_links uq_share_links_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT uq_share_links_key UNIQUE (key_hash);
+
+
+--
+-- Name: share_links uq_share_links_link_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT uq_share_links_link_id UNIQUE (link_id);
+
+
+--
+-- Name: share_links uq_share_links_slug; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT uq_share_links_slug UNIQUE (slug);
+
+
+--
 -- Name: smart_albums uq_smart_albums_smart_album_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.smart_albums
     ADD CONSTRAINT uq_smart_albums_smart_album_id UNIQUE (project_id, smart_album_id);
+
+
+--
+-- Name: storage_tree_links uq_storage_tree_links_link_path; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storage_tree_links
+    ADD CONSTRAINT uq_storage_tree_links_link_path UNIQUE (project_id, link_path);
 
 
 --
@@ -6747,11 +10202,51 @@ ALTER TABLE ONLY public.training_runs
 
 
 --
--- Name: video_playables uq_video_playables_video_mode; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: user_groups uq_user_groups_group_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_groups
+    ADD CONSTRAINT uq_user_groups_group_id UNIQUE (group_id);
+
+
+--
+-- Name: user_sessions uq_user_sessions_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_sessions
+    ADD CONSTRAINT uq_user_sessions_id UNIQUE (id);
+
+
+--
+-- Name: user_sessions uq_user_sessions_token_sha256; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_sessions
+    ADD CONSTRAINT uq_user_sessions_token_sha256 UNIQUE (token_sha256);
+
+
+--
+-- Name: users uq_users_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT uq_users_id UNIQUE (id);
+
+
+--
+-- Name: video_frames uq_video_frames_time; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_frames
+    ADD CONSTRAINT uq_video_frames_time UNIQUE (photo_key, t_s);
+
+
+--
+-- Name: video_playables uq_video_playables_photo_mode; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.video_playables
-    ADD CONSTRAINT uq_video_playables_video_mode UNIQUE (project_id, video_key, mode);
+    ADD CONSTRAINT uq_video_playables_photo_mode UNIQUE (photo_key, mode);
 
 
 --
@@ -6771,6 +10266,20 @@ ALTER TABLE ONLY txt.item_line_text
 
 
 --
+-- Name: ix_album_shares_album_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_album_shares_album_entity_key ON public.album_shares USING btree (album_entity_key);
+
+
+--
+-- Name: ix_album_shares_created_by; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_album_shares_created_by ON public.album_shares USING btree (created_by_user_key) WHERE (created_by_user_key IS NOT NULL);
+
+
+--
 -- Name: ix_analysis_ledger_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6782,6 +10291,41 @@ CREATE INDEX ix_analysis_ledger_open ON public.analysis_ledger USING btree (proj
 --
 
 CREATE INDEX ix_analysis_ledger_project_id ON public.analysis_ledger USING btree (project_id);
+
+
+--
+-- Name: ix_api_keys_job; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_keys_job ON public.api_keys USING btree (job_id) WHERE ((job_id IS NOT NULL) AND (revoked_at IS NULL));
+
+
+--
+-- Name: ix_api_keys_job_expiry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_keys_job_expiry ON public.api_keys USING btree (expires_at) WHERE (kind = 'job'::text);
+
+
+--
+-- Name: ix_api_keys_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_keys_project_id ON public.api_keys USING btree (project_id) WHERE (project_id IS NOT NULL);
+
+
+--
+-- Name: ix_api_keys_service_live; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_keys_service_live ON public.api_keys USING btree (service_name) WHERE ((kind = 'service'::text) AND (revoked_at IS NULL));
+
+
+--
+-- Name: ix_api_keys_user_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_api_keys_user_created ON public.api_keys USING btree (user_key, created_at DESC, key_key DESC) WHERE ((kind = 'person'::text) AND (revoked_at IS NULL));
 
 
 --
@@ -6806,6 +10350,13 @@ CREATE INDEX ix_assist_loop_nodes_decision ON public.assist_loop_nodes USING btr
 
 
 --
+-- Name: ix_assist_loop_nodes_label_op_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_assist_loop_nodes_label_op_id ON public.assist_loop_nodes USING btree (label_op_id) WHERE (label_op_id IS NOT NULL);
+
+
+--
 -- Name: ix_assist_loop_nodes_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6820,10 +10371,122 @@ CREATE INDEX ix_assist_loop_proposals_request ON public.assist_loop_proposals US
 
 
 --
+-- Name: ix_assist_loop_reviews_label_op_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_assist_loop_reviews_label_op_id ON public.assist_loop_reviews USING btree (label_op_id) WHERE (label_op_id IS NOT NULL);
+
+
+--
+-- Name: ix_assist_loop_runs_preset_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_assist_loop_runs_preset_config_id ON public.assist_loop_runs USING btree (preset_config_id) WHERE (preset_config_id IS NOT NULL);
+
+
+--
 -- Name: ix_assist_loop_runs_project; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_assist_loop_runs_project ON public.assist_loop_runs USING btree (project_id, created_at DESC);
+
+
+--
+-- Name: ix_audit_events_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_events_at ON public.audit_events USING btree (at DESC, event_key DESC);
+
+
+--
+-- Name: ix_audit_events_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_events_kind ON public.audit_events USING btree (kind, at DESC, event_key DESC);
+
+
+--
+-- Name: ix_audit_events_subject; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_audit_events_subject ON public.audit_events USING btree (subject_user_key, at DESC, event_key DESC);
+
+
+--
+-- Name: ix_auth_flows_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_flows_expires ON public.auth_flows USING btree (expires_at);
+
+
+--
+-- Name: ix_auth_flows_session_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_flows_session_key ON public.auth_flows USING btree (session_key) WHERE (session_key IS NOT NULL);
+
+
+--
+-- Name: ix_auth_flows_setup_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_auth_flows_setup_user ON public.auth_flows USING btree (user_key) WHERE ((kind = 'setup'::text) AND (used_at IS NULL));
+
+
+--
+-- Name: ix_automation_cursors_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_automation_cursors_project_id ON public.automation_cursors USING btree (project_id);
+
+
+--
+-- Name: ix_automation_runs_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_automation_runs_photo ON public.automation_runs USING btree (photo_key);
+
+
+--
+-- Name: ix_automation_runs_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_automation_runs_project_id ON public.automation_runs USING btree (project_id);
+
+
+--
+-- Name: ix_backup_runs_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_backup_runs_job_id ON public.backup_runs USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_backup_runs_points; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_backup_runs_points ON public.backup_runs USING btree (target_key, run_key DESC) WHERE ((kind = 'backup'::text) AND (status = ANY (ARRAY['succeeded'::text, 'partial'::text])) AND (forgotten_at IS NULL));
+
+
+--
+-- Name: ix_backup_runs_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_backup_runs_target ON public.backup_runs USING btree (target_key, run_key DESC);
+
+
+--
+-- Name: ix_backup_runs_verified; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_backup_runs_verified ON public.backup_runs USING btree (target_key, verified_at DESC) WHERE (verified_at IS NOT NULL);
+
+
+--
+-- Name: ix_bakeoff_runs_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_bakeoff_runs_project_id ON public.bakeoff_runs USING btree (project_id);
 
 
 --
@@ -6960,6 +10623,20 @@ CREATE INDEX ix_claims_exclusion_rule ON public.claims USING btree (((payload ->
 
 
 --
+-- Name: ix_claims_face_confirmed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_claims_face_confirmed ON public.claims USING btree (project_id, added_xid, claim_id) WHERE (kind = 'face_confirmed'::text);
+
+
+--
+-- Name: ix_claims_mark_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_claims_mark_photo ON public.claims USING btree (photo_key, claim_id) WHERE (kind = ANY (ARRAY['favourite_set'::text, 'archived_set'::text]));
+
+
+--
 -- Name: ix_claims_photo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7009,6 +10686,55 @@ CREATE INDEX ix_class_opinions_raw_label ON public.class_opinions USING btree (p
 
 
 --
+-- Name: ix_cluster_activation_events_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_activation_events_project_id ON public.cluster_activation_events USING btree (project_id);
+
+
+--
+-- Name: ix_cluster_activations_pending_partition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_activations_pending_partition_id ON public.cluster_activations USING btree (pending_partition_id) WHERE (pending_partition_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_activations_serving_partition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_activations_serving_partition_id ON public.cluster_activations USING btree (serving_partition_id);
+
+
+--
+-- Name: ix_cluster_calibrations_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_calibrations_project_id ON public.cluster_calibrations USING btree (project_id);
+
+
+--
+-- Name: ix_cluster_identities_first_partition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_identities_first_partition_id ON public.cluster_identities USING btree (first_partition_id) WHERE (first_partition_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_identities_last_partition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_identities_last_partition_id ON public.cluster_identities USING btree (last_partition_id) WHERE (last_partition_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_identities_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_identities_project_id ON public.cluster_identities USING btree (project_id);
+
+
+--
 -- Name: ix_cluster_memberships_cluster; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7023,6 +10749,34 @@ CREATE INDEX ix_cluster_memberships_score ON public.cluster_memberships USING bt
 
 
 --
+-- Name: ix_cluster_partitions_calibration_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_partitions_calibration_id ON public.cluster_partitions USING btree (calibration_id) WHERE (calibration_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_partitions_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_partitions_job_id ON public.cluster_partitions USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_partitions_parent_partition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_partitions_parent_partition_id ON public.cluster_partitions USING btree (parent_partition_id) WHERE (parent_partition_id IS NOT NULL);
+
+
+--
+-- Name: ix_cluster_partitions_profile_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_cluster_partitions_profile_config_id ON public.cluster_partitions USING btree (profile_config_id) WHERE (profile_config_id IS NOT NULL);
+
+
+--
 -- Name: ix_cluster_partitions_recent; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7030,10 +10784,38 @@ CREATE INDEX ix_cluster_partitions_recent ON public.cluster_partitions USING btr
 
 
 --
+-- Name: ix_combine_runs_target_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_combine_runs_target_project_id ON public.combine_runs USING btree (target_project_id);
+
+
+--
+-- Name: ix_combine_sources_source_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_combine_sources_source_project_id ON public.combine_sources USING btree (source_project_id) WHERE (source_project_id IS NOT NULL);
+
+
+--
 -- Name: ix_config_activation_events_axis; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_config_activation_events_axis ON public.config_activation_events USING btree (project_id, axis, id DESC);
+
+
+--
+-- Name: ix_config_activations_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_config_activations_config_id ON public.config_activations USING btree (config_id);
+
+
+--
+-- Name: ix_config_documents_cloned_from_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_config_documents_cloned_from_id ON public.config_documents USING btree (cloned_from_id) WHERE (cloned_from_id IS NOT NULL);
 
 
 --
@@ -7051,6 +10833,20 @@ CREATE INDEX ix_dataset_export_photos_project_id ON public.dataset_export_photos
 
 
 --
+-- Name: ix_dataset_exports_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_exports_job_id ON public.dataset_exports USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_dataset_exports_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_exports_project_id ON public.dataset_exports USING btree (project_id);
+
+
+--
 -- Name: ix_dataset_import_images_pending; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7062,6 +10858,41 @@ CREATE INDEX ix_dataset_import_images_pending ON public.dataset_import_images US
 --
 
 CREATE INDEX ix_dataset_import_images_photo_key ON public.dataset_import_images USING btree (photo_key) WHERE (photo_key IS NOT NULL);
+
+
+--
+-- Name: ix_dataset_imports_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_imports_project_id ON public.dataset_imports USING btree (project_id);
+
+
+--
+-- Name: ix_dataset_imports_undo_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_imports_undo_job_id ON public.dataset_imports USING btree (undo_job_id) WHERE (undo_job_id IS NOT NULL);
+
+
+--
+-- Name: ix_dataset_imports_upload_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_imports_upload_id ON public.dataset_imports USING btree (upload_id) WHERE (upload_id IS NOT NULL);
+
+
+--
+-- Name: ix_dataset_uploads_extract_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_uploads_extract_job_id ON public.dataset_uploads USING btree (extract_job_id) WHERE (extract_job_id IS NOT NULL);
+
+
+--
+-- Name: ix_dataset_uploads_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_dataset_uploads_project_id ON public.dataset_uploads USING btree (project_id);
 
 
 --
@@ -7107,6 +10938,62 @@ CREATE INDEX ix_detections_project_id ON public.detections USING btree (project_
 
 
 --
+-- Name: ix_embedding_evaluation_runs_baseline_space_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_evaluation_runs_baseline_space_id ON public.embedding_evaluation_runs USING btree (baseline_space_id);
+
+
+--
+-- Name: ix_embedding_evaluation_runs_candidate_space_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_evaluation_runs_candidate_space_id ON public.embedding_evaluation_runs USING btree (candidate_space_id);
+
+
+--
+-- Name: ix_embedding_evaluation_runs_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_evaluation_runs_job_id ON public.embedding_evaluation_runs USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_embedding_evaluation_runs_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_evaluation_runs_project_id ON public.embedding_evaluation_runs USING btree (project_id);
+
+
+--
+-- Name: ix_embedding_reindex_runs_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_reindex_runs_project_id ON public.embedding_reindex_runs USING btree (project_id);
+
+
+--
+-- Name: ix_embedding_reindex_runs_relist; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_reindex_runs_relist ON public.embedding_reindex_runs USING btree (space_id, id DESC) WHERE (mode = 'relist'::text);
+
+
+--
+-- Name: ix_embedding_reindex_runs_space_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_reindex_runs_space_id ON public.embedding_reindex_runs USING btree (space_id);
+
+
+--
+-- Name: ix_embedding_spaces_built_by_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_embedding_spaces_built_by_job_id ON public.embedding_spaces USING btree (built_by_job_id) WHERE (built_by_job_id IS NOT NULL);
+
+
+--
 -- Name: ix_entities_cluster_uid; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7118,6 +11005,27 @@ CREATE INDEX ix_entities_cluster_uid ON public.entities USING btree (cluster_uid
 --
 
 CREATE INDEX ix_entity_edges_subject ON public.entity_edges USING btree (project_id, subject_kind, subject_key);
+
+
+--
+-- Name: ix_entity_relations_dst; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_entity_relations_dst ON public.entity_relations USING btree (dst_key, relation, last_at DESC);
+
+
+--
+-- Name: ix_entity_relations_src; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_entity_relations_src ON public.entity_relations USING btree (project_id, relation, src_key, last_at DESC);
+
+
+--
+-- Name: ix_entity_relations_support; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_entity_relations_support ON public.entity_relations USING gin (project_id, relation, support);
 
 
 --
@@ -7146,6 +11054,20 @@ CREATE INDEX ix_entity_state_parent_key ON public.entity_state USING btree (pare
 --
 
 CREATE INDEX ix_entity_state_words ON public.entity_state USING gin (to_tsvector('public.op_simple'::regconfig, ((((COALESCE(name, ''::text) || ' '::text) || COALESCE(description, ''::text)) || ' '::text) || COALESCE(note, ''::text)))) WHERE (kind = ANY (ARRAY['event'::text, 'trip'::text, 'album'::text, 'memory'::text]));
+
+
+--
+-- Name: ix_erased_originals_quarantine; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_erased_originals_quarantine ON public.erased_originals USING btree (project_id, quarantined_at DESC) WHERE (quarantine_key IS NOT NULL);
+
+
+--
+-- Name: ix_erased_originals_refused; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_erased_originals_refused ON public.erased_originals USING btree (project_id, erased_at DESC) WHERE ((source_key IS NOT NULL) AND (quarantine_key IS NULL));
 
 
 --
@@ -7212,6 +11134,13 @@ CREATE INDEX ix_events_cursor_global ON public.events USING btree (xid, id) WHER
 
 
 --
+-- Name: ix_events_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_events_job_id ON public.events USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
 -- Name: ix_exclusion_audit_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7268,6 +11197,13 @@ CREATE INDEX ix_face_state_project_id ON public.face_state USING btree (project_
 
 
 --
+-- Name: ix_face_state_review; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_face_state_review ON public.face_state USING btree (project_id, person_entity_key, face_key) WHERE (person_state = 'suggested'::text);
+
+
+--
 -- Name: ix_faces_person_item_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7279,6 +11215,27 @@ CREATE INDEX ix_faces_person_item_key ON public.faces USING btree (person_item_k
 --
 
 CREATE INDEX ix_faces_photo_key ON public.faces USING btree (photo_key);
+
+
+--
+-- Name: ix_faces_project_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_faces_project_key ON public.faces USING btree (project_id, face_key);
+
+
+--
+-- Name: ix_faces_video_frame_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_faces_video_frame_key ON public.faces USING btree (video_frame_key) WHERE (video_frame_key IS NOT NULL);
+
+
+--
+-- Name: ix_faces_video_track; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_faces_video_track ON public.faces USING btree (photo_key, track_no) WHERE (track_no IS NOT NULL);
 
 
 --
@@ -7296,6 +11253,13 @@ CREATE INDEX ix_geo_country_shapes_box ON public.geo_country_shapes USING gist (
 
 
 --
+-- Name: ix_geo_places_admin1; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_geo_places_admin1 ON public.geo_places USING btree (country_code, admin1_code, geonames_id);
+
+
+--
 -- Name: ix_geo_places_point; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7303,10 +11267,80 @@ CREATE INDEX ix_geo_places_point ON public.geo_places USING gist (point(lon, lat
 
 
 --
+-- Name: ix_geo_points_point; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_geo_points_point ON public.geo_points USING gist (point(lon, lat));
+
+
+--
+-- Name: ix_gpu_reservations_holder_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_gpu_reservations_holder_job_id ON public.gpu_reservations USING btree (holder_job_id);
+
+
+--
+-- Name: ix_group_details_list; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_group_details_list ON public.group_details USING btree (project_id, n_days DESC, entity_key DESC);
+
+
+--
+-- Name: ix_holdout_freezes_near_dup_image_run_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_holdout_freezes_near_dup_image_run_id ON public.holdout_freezes USING btree (near_dup_image_run_id) WHERE (near_dup_image_run_id IS NOT NULL);
+
+
+--
+-- Name: ix_holdout_freezes_near_dup_item_run_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_holdout_freezes_near_dup_item_run_id ON public.holdout_freezes USING btree (near_dup_item_run_id) WHERE (near_dup_item_run_id IS NOT NULL);
+
+
+--
+-- Name: ix_holdout_freezes_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_holdout_freezes_project_id ON public.holdout_freezes USING btree (project_id);
+
+
+--
+-- Name: ix_holdout_near_dup_moves_freeze_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_holdout_near_dup_moves_freeze_id ON public.holdout_near_dup_moves USING btree (freeze_id) WHERE (freeze_id IS NOT NULL);
+
+
+--
+-- Name: ix_holdout_near_dup_moves_run_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_holdout_near_dup_moves_run_id ON public.holdout_near_dup_moves USING btree (run_id) WHERE (run_id IS NOT NULL);
+
+
+--
+-- Name: ix_ingest_source_files_failed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_ingest_source_files_failed ON public.ingest_source_files USING btree (source_id, updated_at DESC, file_key) WHERE (status = 'failed'::text);
+
+
+--
 -- Name: ix_ingest_source_files_image; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_ingest_source_files_image ON public.ingest_source_files USING btree (source_id, image_id);
+
+
+--
+-- Name: ix_ingest_source_files_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_ingest_source_files_job_id ON public.ingest_source_files USING btree (job_id) WHERE (job_id IS NOT NULL);
 
 
 --
@@ -7478,6 +11512,13 @@ CREATE INDEX ix_item_state_photo_rank ON public.item_state USING btree (photo_ke
 
 
 --
+-- Name: ix_item_state_project_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_project_key ON public.item_state USING btree (project_id, item_key);
+
+
+--
 -- Name: ix_item_state_region_rejected; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7527,6 +11568,13 @@ CREATE INDEX ix_items_sort_rank ON public.items USING btree (project_id, sort_ra
 
 
 --
+-- Name: ix_jobs_finished_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_finished_at ON public.jobs USING btree (finished_at);
+
+
+--
 -- Name: ix_jobs_interrupted; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7538,6 +11586,27 @@ CREATE INDEX ix_jobs_interrupted ON public.jobs USING btree (updated_at) WHERE (
 --
 
 CREATE INDEX ix_jobs_live ON public.jobs USING btree (status) WHERE (status = ANY (ARRAY['running'::text, 'cancelling'::text]));
+
+
+--
+-- Name: ix_jobs_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_open ON public.jobs USING btree (kind, status) INCLUDE (queued_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text, 'paused'::text, 'interrupted'::text]));
+
+
+--
+-- Name: ix_jobs_parent_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_parent_job_id ON public.jobs USING btree (parent_job_id) WHERE (parent_job_id IS NOT NULL);
+
+
+--
+-- Name: ix_jobs_paused; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_paused ON public.jobs USING btree (updated_at) WHERE (status = 'paused'::text);
 
 
 --
@@ -7555,10 +11624,24 @@ CREATE INDEX ix_jobs_queued ON public.jobs USING btree (queued_at) WHERE (status
 
 
 --
+-- Name: ix_jobs_result_age; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_jobs_result_age ON public.jobs USING btree (kind, finished_at) WHERE (result IS NOT NULL);
+
+
+--
 -- Name: ix_label_operations_dataset_import_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_label_operations_dataset_import_id ON public.label_operations USING btree (dataset_import_id) WHERE (dataset_import_id IS NOT NULL);
+
+
+--
+-- Name: ix_label_operations_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_label_operations_job_id ON public.label_operations USING btree (job_id) WHERE (job_id IS NOT NULL);
 
 
 --
@@ -7576,6 +11659,62 @@ CREATE INDEX ix_label_operations_recent ON public.label_operations USING btree (
 
 
 --
+-- Name: ix_library_health_closed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_health_closed ON public.library_health_findings USING btree (project_id, finding_key DESC) WHERE ((dismissed_at IS NOT NULL) OR (resolved_at IS NOT NULL));
+
+
+--
+-- Name: ix_library_health_findings_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_health_findings_job_id ON public.library_health_findings USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_library_health_findings_photo_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_health_findings_photo_key ON public.library_health_findings USING btree (photo_key) WHERE (photo_key IS NOT NULL);
+
+
+--
+-- Name: ix_library_health_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_health_open ON public.library_health_findings USING btree (project_id, finding_key DESC) WHERE ((dismissed_at IS NULL) AND (resolved_at IS NULL));
+
+
+--
+-- Name: ix_library_import_items_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_import_items_entity_key ON public.library_import_items USING btree (entity_key) WHERE (entity_key IS NOT NULL);
+
+
+--
+-- Name: ix_library_import_items_op; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_import_items_op ON public.library_import_items USING btree (project_id, op_id) WHERE (op_id IS NOT NULL);
+
+
+--
+-- Name: ix_library_import_items_photo_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_import_items_photo_key ON public.library_import_items USING btree (photo_key) WHERE (photo_key IS NOT NULL);
+
+
+--
+-- Name: ix_library_import_items_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_import_items_recent ON public.library_import_items USING btree (project_id, imported_at, source_kind, subject_kind, source_ref);
+
+
+--
 -- Name: ix_library_videos_recent; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7583,17 +11722,17 @@ CREATE INDEX ix_library_videos_recent ON public.library_videos USING btree (proj
 
 
 --
+-- Name: ix_library_videos_size; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_videos_size ON public.library_videos USING btree (project_id, size_bytes DESC);
+
+
+--
 -- Name: ix_library_videos_time; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_library_videos_time ON public.library_videos USING btree (project_id, start_utc, video_key) WHERE (start_utc IS NOT NULL);
-
-
---
--- Name: ix_library_videos_trashed; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_library_videos_trashed ON public.library_videos USING btree (project_id, trashed_at DESC, video_key DESC) WHERE (trashed_at IS NOT NULL);
 
 
 --
@@ -7730,10 +11869,52 @@ CREATE INDEX ix_memory_timelines_project_id ON public.memory_timelines USING btr
 
 
 --
+-- Name: ix_memory_title_drafts_device_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_title_drafts_device_key ON public.memory_title_drafts USING btree (device_key) WHERE (device_key IS NOT NULL);
+
+
+--
+-- Name: ix_memory_title_drafts_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_memory_title_drafts_project_id ON public.memory_title_drafts USING btree (project_id);
+
+
+--
+-- Name: ix_model_engines_build_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_model_engines_build_job_id ON public.model_engines USING btree (build_job_id) WHERE (build_job_id IS NOT NULL);
+
+
+--
+-- Name: ix_model_engines_model_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_model_engines_model_id ON public.model_engines USING btree (model_id);
+
+
+--
+-- Name: ix_model_shares_consumer_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_model_shares_consumer_project_id ON public.model_shares USING btree (consumer_project_id);
+
+
+--
 -- Name: ix_models_training_run_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_models_training_run_id ON public.models USING btree (training_run_id) WHERE (training_run_id IS NOT NULL);
+
+
+--
+-- Name: ix_motion_clips_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_motion_clips_project_id ON public.motion_clips USING btree (project_id);
 
 
 --
@@ -7779,10 +11960,66 @@ CREATE INDEX ix_near_dup_pending_age ON public.near_dup_pending USING btree (pro
 
 
 --
+-- Name: ix_near_dup_pending_claimed_by_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_near_dup_pending_claimed_by_job_id ON public.near_dup_pending USING btree (claimed_by_job_id) WHERE (claimed_by_job_id IS NOT NULL);
+
+
+--
+-- Name: ix_near_dup_runs_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_near_dup_runs_job_id ON public.near_dup_runs USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_near_dup_runs_parent_run_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_near_dup_runs_parent_run_id ON public.near_dup_runs USING btree (parent_run_id) WHERE (parent_run_id IS NOT NULL);
+
+
+--
+-- Name: ix_near_dup_runs_profile_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_near_dup_runs_profile_config_id ON public.near_dup_runs USING btree (profile_config_id) WHERE (profile_config_id IS NOT NULL);
+
+
+--
 -- Name: ix_near_dup_runs_recent; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_near_dup_runs_recent ON public.near_dup_runs USING btree (project_id, level, started_at DESC);
+
+
+--
+-- Name: ix_notification_outbox_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_notification_outbox_due ON public.notification_outbox USING btree (send_after) WHERE (sent_at IS NULL);
+
+
+--
+-- Name: ix_partition_clusters_cluster_uid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_partition_clusters_cluster_uid ON public.partition_clusters USING btree (cluster_uid);
+
+
+--
+-- Name: ix_partner_shares_partner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_partner_shares_partner ON public.partner_shares USING btree (partner_user_key);
+
+
+--
+-- Name: ix_passkeys_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_passkeys_user ON public.passkeys USING btree (user_key, created_at);
 
 
 --
@@ -7793,10 +12030,108 @@ CREATE INDEX ix_person_details_birthday ON public.person_details USING btree (pr
 
 
 --
+-- Name: ix_person_details_pinned; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_details_pinned ON public.person_details USING btree (project_id, pinned_at) WHERE (pinned_at IS NOT NULL);
+
+
+--
 -- Name: ix_person_details_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_person_details_project_id ON public.person_details USING btree (project_id);
+
+
+--
+-- Name: ix_person_links_other; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_links_other ON public.person_links USING btree (other_project_id, other_person_entity_id);
+
+
+--
+-- Name: ix_person_links_person; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_links_person ON public.person_links USING btree (project_id, person_entity_key);
+
+
+--
+-- Name: ix_person_links_person_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_links_person_entity_key ON public.person_links USING btree (person_entity_key);
+
+
+--
+-- Name: ix_person_share_optouts_person_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_person_share_optouts_person_entity_key ON public.person_share_optouts USING btree (person_entity_key);
+
+
+--
+-- Name: ix_phone_connect_codes_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_connect_codes_project_id ON public.phone_connect_codes USING btree (project_id);
+
+
+--
+-- Name: ix_phone_devices_seen; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_devices_seen ON public.phone_devices USING btree (project_id, last_seen_at DESC, device_key DESC);
+
+
+--
+-- Name: ix_phone_hints_device_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_hints_device_key ON public.phone_hints USING btree (device_key) WHERE (device_key IS NOT NULL);
+
+
+--
+-- Name: ix_phone_hints_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_hints_project_id ON public.phone_hints USING btree (project_id);
+
+
+--
+-- Name: ix_phone_sync_checkpoints_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_sync_checkpoints_project_id ON public.phone_sync_checkpoints USING btree (project_id);
+
+
+--
+-- Name: ix_phone_sync_marks_feed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_sync_marks_feed ON public.phone_sync_marks USING btree (project_id, kind, sync_xid, key1, key2);
+
+
+--
+-- Name: ix_phone_sync_marks_member_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_sync_marks_member_photo ON public.phone_sync_marks USING btree (project_id, key2) WHERE (kind = 3);
+
+
+--
+-- Name: ix_phone_sync_marks_pruned; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_phone_sync_marks_pruned ON public.phone_sync_marks USING btree (project_id, sync_xid) WHERE deleted;
+
+
+--
+-- Name: ix_photo_capture_camera; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_capture_camera ON public.photo_capture USING btree (project_id, camera_make, camera_model) WHERE (camera_model IS NOT NULL);
 
 
 --
@@ -7807,10 +12142,10 @@ CREATE INDEX ix_photo_capture_location ON public.photo_capture USING gist (point
 
 
 --
--- Name: ix_photo_capture_project_id; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_photo_capture_project_key; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_photo_capture_project_id ON public.photo_capture USING btree (project_id);
+CREATE INDEX ix_photo_capture_project_key ON public.photo_capture USING btree (project_id, photo_key);
 
 
 --
@@ -7825,6 +12160,20 @@ CREATE INDEX ix_photo_capture_serial ON public.photo_capture USING btree (projec
 --
 
 CREATE INDEX ix_photo_capture_taken ON public.photo_capture USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC);
+
+
+--
+-- Name: ix_photo_colours_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_colours_project_id ON public.photo_colours USING btree (project_id);
+
+
+--
+-- Name: ix_photo_colours_strength; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_colours_strength ON public.photo_colours USING btree (project_id, colour, strength DESC, photo_key DESC);
 
 
 --
@@ -7881,6 +12230,13 @@ CREATE INDEX ix_photo_files_sha256 ON public.photo_files USING btree (project_id
 --
 
 CREATE INDEX ix_photo_places_filter ON public.photo_places USING btree (project_id, country_code, admin1, geonames_id);
+
+
+--
+-- Name: ix_photo_places_point; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_places_point ON public.photo_places USING btree (project_id, point_gers_id) WHERE (point_gers_id IS NOT NULL);
 
 
 --
@@ -7947,6 +12303,13 @@ CREATE INDEX ix_photo_signals_blur ON public.photo_signals USING btree (project_
 
 
 --
+-- Name: ix_photo_signals_no_colours; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_signals_no_colours ON public.photo_signals USING btree (project_id, photo_key) WHERE (NOT colours_read);
+
+
+--
 -- Name: ix_photo_signals_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7975,10 +12338,24 @@ CREATE INDEX ix_photo_state_hidden_archived ON public.photo_state USING btree (p
 
 
 --
+-- Name: ix_photo_state_located_taken; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_located_taken ON public.photo_state USING btree (project_id, taken_local, photo_key) WHERE (lat IS NOT NULL);
+
+
+--
 -- Name: ix_photo_state_location; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_photo_state_location ON public.photo_state USING gist (point(lon, lat)) WHERE (lat IS NOT NULL);
+
+
+--
+-- Name: ix_photo_state_locked; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_locked ON public.photo_state USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC) WHERE locked;
 
 
 --
@@ -7993,6 +12370,27 @@ CREATE INDEX ix_photo_state_taken ON public.photo_state USING btree (project_id,
 --
 
 CREATE INDEX ix_photo_state_trashed ON public.photo_state USING btree (project_id, trashed_at DESC, photo_key DESC) WHERE (trashed_at IS NOT NULL);
+
+
+--
+-- Name: ix_photo_state_videos; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_videos ON public.photo_state USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC) WHERE (media_kind = 'video'::text);
+
+
+--
+-- Name: ix_photos_added_xid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photos_added_xid ON public.photos USING btree (project_id, added_xid, photo_key);
+
+
+--
+-- Name: ix_photos_checked; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photos_checked ON public.photos USING btree (project_id, checked_at NULLS FIRST, photo_key);
 
 
 --
@@ -8038,6 +12436,76 @@ CREATE INDEX ix_photos_storage_key ON public.photos USING btree (project_id, sto
 
 
 --
+-- Name: ix_photos_storage_key_c; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photos_storage_key_c ON public.photos USING btree (project_id, storage_key COLLATE "C", photo_key);
+
+
+--
+-- Name: ix_photos_uploaded; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photos_uploaded ON public.photos USING btree (project_id, photo_key) WHERE starts_with(storage_key, 'store/'::text);
+
+
+--
+-- Name: ix_place_details_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_place_details_kind ON public.place_details USING btree (project_id, place_kind, entity_key);
+
+
+--
+-- Name: ix_print_documents_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_documents_job_id ON public.print_documents USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_print_documents_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_documents_recent ON public.print_documents USING btree (project_id, print_key DESC);
+
+
+--
+-- Name: ix_print_documents_source_entity_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_documents_source_entity_key ON public.print_documents USING btree (source_entity_key) WHERE (source_entity_key IS NOT NULL);
+
+
+--
+-- Name: ix_print_members_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_members_photo ON public.print_members USING btree (photo_key);
+
+
+--
+-- Name: ix_print_members_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_members_project_id ON public.print_members USING btree (project_id);
+
+
+--
+-- Name: ix_print_outputs_document; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_outputs_document ON public.print_outputs USING btree (print_key, output_key DESC);
+
+
+--
+-- Name: ix_print_outputs_file; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_print_outputs_file ON public.print_outputs USING btree (project_id, output_key) WHERE ((status = 'done'::text) AND (file_deleted_at IS NULL));
+
+
+--
 -- Name: ix_probe_predictions_entropy; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8059,10 +12527,45 @@ CREATE INDEX ix_project_classes_name_key ON public.project_classes USING btree (
 
 
 --
+-- Name: ix_project_members_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_project_members_user ON public.project_members USING btree (user_key, project_id);
+
+
+--
+-- Name: ix_projection_states_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_projection_states_job_id ON public.projection_states USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
 -- Name: ix_projects_updated_at_slug; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_projects_updated_at_slug ON public.projects USING btree (updated_at DESC, slug DESC);
+
+
+--
+-- Name: ix_promotions_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_promotions_job_id ON public.promotions USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_promotions_model_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_promotions_model_id ON public.promotions USING btree (model_id);
+
+
+--
+-- Name: ix_promotions_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_promotions_project_id ON public.promotions USING btree (project_id);
 
 
 --
@@ -8077,6 +12580,20 @@ CREATE INDEX ix_region_boxes_import_id ON public.region_boxes USING btree (impor
 --
 
 CREATE INDEX ix_region_boxes_project_id ON public.region_boxes USING btree (project_id);
+
+
+--
+-- Name: ix_region_text_runs_job_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_region_text_runs_job_id ON public.region_text_runs USING btree (job_id) WHERE (job_id IS NOT NULL);
+
+
+--
+-- Name: ix_region_text_runs_profile_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_region_text_runs_profile_config_id ON public.region_text_runs USING btree (profile_config_id) WHERE (profile_config_id IS NOT NULL);
 
 
 --
@@ -8129,6 +12646,167 @@ CREATE INDEX ix_renders_music_track_key ON public.renders USING btree (music_tra
 
 
 --
+-- Name: ix_share_activity_author; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_activity_author ON public.share_activity USING btree (author_user_key) WHERE (author_user_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_activity_photo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_activity_photo ON public.share_activity USING btree (photo_key) WHERE (photo_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_activity_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_activity_project_id ON public.share_activity USING btree (project_id);
+
+
+--
+-- Name: ix_share_activity_share; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_activity_share ON public.share_activity USING btree (share_key, activity_key DESC);
+
+
+--
+-- Name: ix_share_contributions_contributor; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_contributions_contributor ON public.share_contributions USING btree (contributor_user_key) WHERE (contributor_user_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_contributions_link; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_contributions_link ON public.share_contributions USING btree (link_key) WHERE (link_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_contributions_photo_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_contributions_photo_key ON public.share_contributions USING btree (photo_key);
+
+
+--
+-- Name: ix_share_contributions_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_contributions_project_id ON public.share_contributions USING btree (project_id);
+
+
+--
+-- Name: ix_share_grant_exits_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grant_exits_project_id ON public.share_grant_exits USING btree (project_id);
+
+
+--
+-- Name: ix_share_grants_created_by; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grants_created_by ON public.share_grants USING btree (created_by_user_key) WHERE (created_by_user_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_grants_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grants_group ON public.share_grants USING btree (grantee_group_key) WHERE (grantee_group_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_grants_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grants_project_id ON public.share_grants USING btree (project_id);
+
+
+--
+-- Name: ix_share_grants_share; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grants_share ON public.share_grants USING btree (share_key);
+
+
+--
+-- Name: ix_share_grants_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_grants_user ON public.share_grants USING btree (grantee_user_key) WHERE (grantee_user_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_link_photos_photo_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_photos_photo_key ON public.share_link_photos USING btree (photo_key);
+
+
+--
+-- Name: ix_share_link_photos_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_photos_position ON public.share_link_photos USING btree (link_key, "position");
+
+
+--
+-- Name: ix_share_link_photos_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_photos_project_id ON public.share_link_photos USING btree (project_id);
+
+
+--
+-- Name: ix_share_link_sessions_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_sessions_expires ON public.share_link_sessions USING btree (expires_at);
+
+
+--
+-- Name: ix_share_link_sessions_link_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_sessions_link_key ON public.share_link_sessions USING btree (link_key);
+
+
+--
+-- Name: ix_share_link_sessions_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_link_sessions_project_id ON public.share_link_sessions USING btree (project_id);
+
+
+--
+-- Name: ix_share_links_created_by; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_links_created_by ON public.share_links USING btree (created_by_user_key) WHERE (created_by_user_key IS NOT NULL);
+
+
+--
+-- Name: ix_share_links_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_links_recent ON public.share_links USING btree (project_id, link_key DESC);
+
+
+--
+-- Name: ix_share_links_share; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_share_links_share ON public.share_links USING btree (share_key) WHERE (share_key IS NOT NULL);
+
+
+--
 -- Name: ix_smart_album_overrides_photo; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8154,6 +12832,13 @@ CREATE INDEX ix_smart_albums_calendar_event_key ON public.smart_albums USING btr
 --
 
 CREATE INDEX ix_smart_albums_state ON public.smart_albums USING btree (project_id, state, smart_album_key DESC);
+
+
+--
+-- Name: ix_stream_worker_claims_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_stream_worker_claims_project_id ON public.stream_worker_claims USING btree (project_id);
 
 
 --
@@ -8241,10 +12926,87 @@ CREATE INDEX ix_text_lines_project_id ON public.text_lines USING btree (project_
 
 
 --
+-- Name: ix_text_lines_video_frame_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_text_lines_video_frame_key ON public.text_lines USING btree (video_frame_key) WHERE (video_frame_key IS NOT NULL);
+
+
+--
+-- Name: ix_text_lines_video_words; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_text_lines_video_words ON public.text_lines USING gin (project_id, to_tsvector('public.op_simple'::regconfig, text)) WHERE (video_frame_key IS NOT NULL);
+
+
+--
 -- Name: ix_training_runs_dataset_export_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_training_runs_dataset_export_id ON public.training_runs USING btree (dataset_export_id) WHERE (dataset_export_id IS NOT NULL);
+
+
+--
+-- Name: ix_training_runs_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_training_runs_project_id ON public.training_runs USING btree (project_id);
+
+
+--
+-- Name: ix_user_group_members_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_group_members_user ON public.user_group_members USING btree (user_key);
+
+
+--
+-- Name: ix_user_groups_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_groups_owner ON public.user_groups USING btree (owner_user_key);
+
+
+--
+-- Name: ix_user_sessions_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_sessions_expires ON public.user_sessions USING btree (expires_at);
+
+
+--
+-- Name: ix_user_sessions_user_seen; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_user_sessions_user_seen ON public.user_sessions USING btree (user_key, last_seen_at DESC, session_key DESC) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: ix_users_active_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_active_name ON public.users USING btree (lower(display_name) text_pattern_ops) WHERE (state = 'active'::text);
+
+
+--
+-- Name: ix_users_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_created ON public.users USING btree (created_at DESC, user_key DESC);
+
+
+--
+-- Name: ix_users_delete_after; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_delete_after ON public.users USING btree (delete_after) WHERE (state = 'deleting'::text);
+
+
+--
+-- Name: ix_users_state_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_users_state_created ON public.users USING btree (state, created_at DESC, user_key DESC);
 
 
 --
@@ -8255,6 +13017,69 @@ CREATE INDEX ix_vector_gaps_project_id ON public.vector_gaps USING btree (projec
 
 
 --
+-- Name: ix_video_caption_text_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_caption_text_project_id ON public.video_caption_text USING btree (project_id);
+
+
+--
+-- Name: ix_video_caption_text_words; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_caption_text_words ON public.video_caption_text USING gin (project_id, text_fold);
+
+
+--
+-- Name: ix_video_captions_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_captions_project_id ON public.video_captions USING btree (project_id);
+
+
+--
+-- Name: ix_video_captions_speech; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_captions_speech ON public.video_captions USING btree (project_id, caption_key) WHERE (source = 'speech'::text);
+
+
+--
+-- Name: ix_video_face_tracks_exemplar; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_face_tracks_exemplar ON public.video_face_tracks USING btree (exemplar_face_key);
+
+
+--
+-- Name: ix_video_face_tracks_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_face_tracks_project_id ON public.video_face_tracks USING btree (project_id);
+
+
+--
+-- Name: ix_video_frames_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_frames_project_id ON public.video_frames USING btree (project_id);
+
+
+--
+-- Name: ix_video_highlights_score; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_highlights_score ON public.video_highlights USING btree (project_id, score DESC, photo_key DESC);
+
+
+--
+-- Name: ix_video_object_tracks_class; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_object_tracks_class ON public.video_object_tracks USING btree (project_id, class_name, photo_key DESC);
+
+
+--
 -- Name: ix_video_playables_lru; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8262,10 +13087,24 @@ CREATE INDEX ix_video_playables_lru ON public.video_playables USING btree (last_
 
 
 --
--- Name: ix_video_playables_video_key; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_video_playables_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_video_playables_video_key ON public.video_playables USING btree (video_key);
+CREATE INDEX ix_video_playables_project_id ON public.video_playables USING btree (project_id);
+
+
+--
+-- Name: ix_vlm_usage_hourly_endpoint_config_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_vlm_usage_hourly_endpoint_config_id ON public.vlm_usage_hourly USING btree (endpoint_config_id);
+
+
+--
+-- Name: uq_backup_runs_snapshot; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_backup_runs_snapshot ON public.backup_runs USING btree (target_key, db_snapshot) WHERE (db_snapshot IS NOT NULL);
 
 
 --
@@ -8279,7 +13118,7 @@ CREATE UNIQUE INDEX uq_calendar_accounts_google_identity ON public.calendar_acco
 -- Name: uq_claims_op_subject; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_claims_op_subject ON public.claims USING btree (op_id, kind, photo_key, subject_crop_id, subject_box_id, subject_face_id, subject_pair_id, subject_video_key, subject_entity_key) NULLS NOT DISTINCT WHERE ((op_id IS NOT NULL) AND (kind <> 'withdraw'::text));
+CREATE UNIQUE INDEX uq_claims_op_subject ON public.claims USING btree (op_id, kind, photo_key, subject_crop_id, subject_box_id, subject_face_id, subject_pair_id, subject_entity_key) NULLS NOT DISTINCT WHERE ((op_id IS NOT NULL) AND (kind <> 'withdraw'::text));
 
 
 --
@@ -8318,6 +13157,13 @@ CREATE UNIQUE INDEX uq_holdout_current ON public.holdout_freezes USING btree (pr
 
 
 --
+-- Name: uq_holiday_details_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_holiday_details_key ON public.holiday_details USING btree (project_id, holiday_key);
+
+
+--
 -- Name: uq_jobs_idempotency; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8329,6 +13175,13 @@ CREATE UNIQUE INDEX uq_jobs_idempotency ON public.jobs USING btree (project_id, 
 --
 
 CREATE UNIQUE INDEX uq_jobs_one_active ON public.jobs USING btree (project_id, exclusive_group, scope) NULLS NOT DISTINCT WHERE ((exclusive_group IS NOT NULL) AND (status = ANY (ARRAY['cancelling'::text, 'paused'::text, 'queued'::text, 'running'::text])));
+
+
+--
+-- Name: uq_library_health_findings_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_library_health_findings_target ON public.library_health_findings USING btree (project_id, kind, COALESCE(photo_key, (0)::bigint), COALESCE(path, ''::text));
 
 
 --
@@ -8367,6 +13220,13 @@ CREATE UNIQUE INDEX uq_photos_sha256 ON public.photos USING btree (project_id, c
 
 
 --
+-- Name: uq_place_details_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_place_details_key ON public.place_details USING btree (project_id, place_key) WHERE (place_key IS NOT NULL);
+
+
+--
 -- Name: uq_privacy_purges_kind_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8388,6 +13248,13 @@ CREATE UNIQUE INDEX uq_project_classes_hotkey ON public.project_classes USING bt
 
 
 --
+-- Name: uq_project_members_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_project_members_owner ON public.project_members USING btree (project_id) WHERE (role = 'owner'::text);
+
+
+--
 -- Name: uq_promotions_live; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8402,6 +13269,13 @@ CREATE UNIQUE INDEX uq_region_text_runs_open_pass ON public.region_text_runs USI
 
 
 --
+-- Name: uq_share_activity_like; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_share_activity_like ON public.share_activity USING btree (share_key, COALESCE(photo_key, (0)::bigint), author_user_key) WHERE (kind = 'like'::text);
+
+
+--
 -- Name: uq_smart_albums_calendar_event; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8413,6 +13287,48 @@ CREATE UNIQUE INDEX uq_smart_albums_calendar_event ON public.smart_albums USING 
 --
 
 CREATE UNIQUE INDEX uq_upgrade_step_done ON public.upgrade_runs USING btree (from_version, step) WHERE (status = 'completed'::text);
+
+
+--
+-- Name: uq_user_groups_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_user_groups_name ON public.user_groups USING btree (owner_user_key, lower(name));
+
+
+--
+-- Name: uq_users_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_users_email ON public.users USING btree (lower(email)) WHERE (email IS NOT NULL);
+
+
+--
+-- Name: uq_users_oidc; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_users_oidc ON public.users USING btree (oidc_issuer, oidc_subject) WHERE (oidc_issuer IS NOT NULL);
+
+
+--
+-- Name: uq_users_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_users_owner ON public.users USING btree (is_owner) WHERE is_owner;
+
+
+--
+-- Name: uq_video_captions_track; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_video_captions_track ON public.video_captions USING btree (photo_key, source, language) NULLS NOT DISTINCT;
+
+
+--
+-- Name: ix_item_box_text_del_keys; Type: INDEX; Schema: txt; Owner: -
+--
+
+CREATE INDEX ix_item_box_text_del_keys ON txt.item_box_text USING gin (project_id, del_keys) WITH (fastupdate='on', gin_pending_list_limit='512');
 
 
 --
@@ -8441,6 +13357,13 @@ CREATE STATISTICS public.st_item_state_class (dependencies, mcv) ON class_id, cl
 --
 
 CREATE TRIGGER analysers_immutable BEFORE DELETE OR UPDATE ON public.analysers FOR EACH ROW EXECUTE FUNCTION public.analysers_immutable();
+
+
+--
+-- Name: audit_events audit_events_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_events_append_only BEFORE DELETE OR UPDATE ON public.audit_events FOR EACH ROW EXECUTE FUNCTION public.audit_events_append_only();
 
 
 --
@@ -8493,6 +13416,13 @@ CREATE TRIGGER cluster_partitions_ready_immutable BEFORE DELETE OR UPDATE ON pub
 
 
 --
+-- Name: config_documents config_documents_updated_by; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER config_documents_updated_by BEFORE UPDATE ON public.config_documents FOR EACH ROW EXECUTE FUNCTION public.op_updated_by();
+
+
+--
 -- Name: config_revisions config_revisions_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8504,6 +13434,13 @@ CREATE TRIGGER config_revisions_immutable BEFORE DELETE OR UPDATE ON public.conf
 --
 
 CREATE TRIGGER embedding_model_versions_immutable BEFORE UPDATE ON public.embedding_model_versions FOR EACH ROW EXECUTE FUNCTION public.embedding_model_versions_immutable();
+
+
+--
+-- Name: identity_text_policies identity_text_policies_updated_by; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER identity_text_policies_updated_by BEFORE UPDATE ON public.identity_text_policies FOR EACH ROW EXECUTE FUNCTION public.op_updated_by();
 
 
 --
@@ -8528,10 +13465,318 @@ CREATE TRIGGER near_dup_children_project_from_run BEFORE INSERT ON public.near_d
 
 
 --
+-- Name: entities phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.entities REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_entities();
+
+
+--
+-- Name: exclusion_candidates phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.exclusion_candidates REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_exclusion_candidates();
+
+
+--
+-- Name: face_state phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.face_state REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_face_state();
+
+
+--
+-- Name: faces phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.faces REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_faces();
+
+
+--
+-- Name: item_state phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.item_state REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_item_state();
+
+
+--
+-- Name: membership_state phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.membership_state REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_membership_state();
+
+
+--
+-- Name: photo_exclusions phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.photo_exclusions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_exclusions();
+
+
+--
+-- Name: photo_files phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.photo_files REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_files();
+
+
+--
+-- Name: photo_places phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.photo_places REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_places();
+
+
+--
+-- Name: photo_search phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.photo_search REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_search();
+
+
+--
+-- Name: photos phone_marks_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_delete AFTER DELETE ON public.photos REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photos();
+
+
+--
+-- Name: analysis_ledger phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.analysis_ledger REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_analysis_ledger();
+
+
+--
+-- Name: entity_state phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.entity_state REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_entity_state();
+
+
+--
+-- Name: exclusion_candidates phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.exclusion_candidates REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_exclusion_candidates();
+
+
+--
+-- Name: face_state phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.face_state REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_face_state();
+
+
+--
+-- Name: faces phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.faces REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_faces();
+
+
+--
+-- Name: item_state phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.item_state REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_item_state();
+
+
+--
+-- Name: library_videos phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.library_videos REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_library_videos();
+
+
+--
+-- Name: membership_state phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.membership_state REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_membership_state();
+
+
+--
+-- Name: photo_capture phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_capture REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_capture();
+
+
+--
+-- Name: photo_derivatives phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_derivatives REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_derivatives();
+
+
+--
+-- Name: photo_exclusions phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_exclusions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_exclusions();
+
+
+--
+-- Name: photo_files phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_files REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_files();
+
+
+--
+-- Name: photo_places phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_places REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_places();
+
+
+--
+-- Name: photo_search phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_search REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_search();
+
+
+--
+-- Name: photo_state phone_marks_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_insert AFTER INSERT ON public.photo_state REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_state();
+
+
+--
+-- Name: analysis_ledger phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.analysis_ledger REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_analysis_ledger();
+
+
+--
+-- Name: entity_state phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.entity_state REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_entity_state();
+
+
+--
+-- Name: exclusion_candidates phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.exclusion_candidates REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_exclusion_candidates();
+
+
+--
+-- Name: face_state phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.face_state REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_face_state();
+
+
+--
+-- Name: item_state phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.item_state REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_item_state();
+
+
+--
+-- Name: library_videos phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.library_videos REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_library_videos();
+
+
+--
+-- Name: membership_state phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.membership_state REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_membership_state();
+
+
+--
+-- Name: photo_capture phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_capture REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_capture();
+
+
+--
+-- Name: photo_derivatives phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_derivatives REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_derivatives();
+
+
+--
+-- Name: photo_exclusions phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_exclusions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_exclusions();
+
+
+--
+-- Name: photo_files phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_files REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_files();
+
+
+--
+-- Name: photo_places phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_places REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_places();
+
+
+--
+-- Name: photo_search phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_search REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_search();
+
+
+--
+-- Name: photo_state phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photo_state REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photo_state();
+
+
+--
+-- Name: photos phone_marks_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER phone_marks_update AFTER UPDATE ON public.photos REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.phone_marks_photos();
+
+
+--
+-- Name: project_settings project_settings_updated_by; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER project_settings_updated_by BEFORE UPDATE ON public.project_settings FOR EACH ROW EXECUTE FUNCTION public.op_updated_by();
+
+
+--
+-- Name: share_link_photos share_link_photos_limit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER share_link_photos_limit BEFORE INSERT ON public.share_link_photos FOR EACH ROW EXECUTE FUNCTION public.op_link_photo_limit();
+
+
+--
 -- Name: items size_counter_delete; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER size_counter_delete AFTER DELETE ON public.items REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('items');
+
+
+--
+-- Name: photos size_counter_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_delete AFTER DELETE ON public.photos REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('uploaded_originals');
 
 
 --
@@ -8549,6 +13794,13 @@ CREATE TRIGGER size_counter_insert AFTER INSERT ON public.items REFERENCING NEW 
 
 
 --
+-- Name: photos size_counter_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_insert AFTER INSERT ON public.photos REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('uploaded_originals');
+
+
+--
 -- Name: text_lines size_counter_insert; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8559,14 +13811,21 @@ CREATE TRIGGER size_counter_insert AFTER INSERT ON public.text_lines REFERENCING
 -- Name: items size_counter_truncate; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.items FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate();
+CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.items FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate('items');
+
+
+--
+-- Name: photos size_counter_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.photos FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate('uploaded_originals');
 
 
 --
 -- Name: text_lines size_counter_truncate; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.text_lines FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate();
+CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.text_lines FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate('text_lines');
 
 
 --
@@ -8577,10 +13836,62 @@ CREATE TRIGGER size_counter_update AFTER UPDATE ON public.items REFERENCING OLD 
 
 
 --
+-- Name: photos size_counter_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_update AFTER UPDATE ON public.photos REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('uploaded_originals');
+
+
+--
 -- Name: text_lines size_counter_update; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER size_counter_update AFTER UPDATE ON public.text_lines REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('text_lines');
+
+
+--
+-- Name: user_group_members user_group_members_limit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER user_group_members_limit BEFORE INSERT ON public.user_group_members FOR EACH ROW EXECUTE FUNCTION public.op_group_member_limit();
+
+
+--
+-- Name: users users_never_deleted; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER users_never_deleted BEFORE DELETE ON public.users FOR EACH ROW EXECUTE FUNCTION public.op_users_never_deleted();
+
+
+--
+-- Name: users users_share_forget; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER users_share_forget AFTER UPDATE OF state ON public.users FOR EACH ROW WHEN (((new.state = 'deleted'::text) AND (old.state IS DISTINCT FROM 'deleted'::text))) EXECUTE FUNCTION public.op_share_forget_user();
+
+
+--
+-- Name: album_shares fk_album_shares_album_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT fk_album_shares_album_entity_key_entities FOREIGN KEY (album_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: album_shares fk_album_shares_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT fk_album_shares_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key) ON DELETE SET NULL;
+
+
+--
+-- Name: album_shares fk_album_shares_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.album_shares
+    ADD CONSTRAINT fk_album_shares_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8605,6 +13916,22 @@ ALTER TABLE ONLY public.analysis_ledger
 
 ALTER TABLE ONLY public.analysis_ledger
     ADD CONSTRAINT fk_analysis_ledger_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: api_keys fk_api_keys_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT fk_api_keys_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: api_keys fk_api_keys_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.api_keys
+    ADD CONSTRAINT fk_api_keys_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
 
 
 --
@@ -8704,11 +14031,27 @@ ALTER TABLE ONLY public.assist_loop_reviews
 
 
 --
+-- Name: assist_loop_reviews fk_assist_loop_reviews_reviewer_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assist_loop_reviews
+    ADD CONSTRAINT fk_assist_loop_reviews_reviewer_user_key_users FOREIGN KEY (reviewer_user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: assist_loop_reviews fk_assist_loop_reviews_run_id_assist_loop_runs; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.assist_loop_reviews
     ADD CONSTRAINT fk_assist_loop_reviews_run_id_assist_loop_runs FOREIGN KEY (run_id) REFERENCES public.assist_loop_runs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: assist_loop_runs fk_assist_loop_runs_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assist_loop_runs
+    ADD CONSTRAINT fk_assist_loop_runs_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -8741,6 +14084,94 @@ ALTER TABLE ONLY public.assist_loop_runs
 
 ALTER TABLE ONLY public.assist_loop_selections
     ADD CONSTRAINT fk_assist_loop_selections_run_id_assist_loop_runs FOREIGN KEY (run_id) REFERENCES public.assist_loop_runs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: audit_events fk_audit_events_actor_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_events
+    ADD CONSTRAINT fk_audit_events_actor_user_key_users FOREIGN KEY (actor_user_key) REFERENCES public.users(user_key);
+
+
+--
+-- Name: audit_events fk_audit_events_subject_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_events
+    ADD CONSTRAINT fk_audit_events_subject_user_key_users FOREIGN KEY (subject_user_key) REFERENCES public.users(user_key);
+
+
+--
+-- Name: auth_flows fk_auth_flows_session_key_user_sessions; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_flows
+    ADD CONSTRAINT fk_auth_flows_session_key_user_sessions FOREIGN KEY (session_key) REFERENCES public.user_sessions(session_key) ON DELETE CASCADE;
+
+
+--
+-- Name: auth_flows fk_auth_flows_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_flows
+    ADD CONSTRAINT fk_auth_flows_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: automation_cursors fk_automation_cursors_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_cursors
+    ADD CONSTRAINT fk_automation_cursors_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: automation_cursors fk_automation_cursors_rule_id_config_documents; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_cursors
+    ADD CONSTRAINT fk_automation_cursors_rule_id_config_documents FOREIGN KEY (rule_id) REFERENCES public.config_documents(id) ON DELETE CASCADE;
+
+
+--
+-- Name: automation_runs fk_automation_runs_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT fk_automation_runs_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: automation_runs fk_automation_runs_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT fk_automation_runs_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: automation_runs fk_automation_runs_rule_id_config_documents; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT fk_automation_runs_rule_id_config_documents FOREIGN KEY (rule_id) REFERENCES public.config_documents(id) ON DELETE CASCADE;
+
+
+--
+-- Name: backup_runs fk_backup_runs_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_runs
+    ADD CONSTRAINT fk_backup_runs_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: backup_runs fk_backup_runs_target_key_backup_targets; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.backup_runs
+    ADD CONSTRAINT fk_backup_runs_target_key_backup_targets FOREIGN KEY (target_key) REFERENCES public.backup_targets(target_key) ON DELETE CASCADE;
 
 
 --
@@ -8877,6 +14308,14 @@ ALTER TABLE ONLY public.calendar_sources
 
 ALTER TABLE ONLY public.calendar_sources
     ADD CONSTRAINT fk_calendar_sources_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: claims fk_claims_actor_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.claims
+    ADD CONSTRAINT fk_claims_actor_user_key_users FOREIGN KEY (actor_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -9120,11 +14559,27 @@ ALTER TABLE ONLY public.combine_sources
 
 
 --
+-- Name: config_activation_events fk_config_activation_events_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.config_activation_events
+    ADD CONSTRAINT fk_config_activation_events_by_user_key_users FOREIGN KEY (by_user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: config_activation_events fk_config_activation_events_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.config_activation_events
     ADD CONSTRAINT fk_config_activation_events_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: config_activations fk_config_activations_activated_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.config_activations
+    ADD CONSTRAINT fk_config_activations_activated_by_user_key_users FOREIGN KEY (activated_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -9168,11 +14623,27 @@ ALTER TABLE ONLY public.config_documents
 
 
 --
+-- Name: config_documents fk_config_documents_updated_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.config_documents
+    ADD CONSTRAINT fk_config_documents_updated_by_user_key_users FOREIGN KEY (updated_by_user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: config_revisions fk_config_revisions_config_id_config_documents; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.config_revisions
     ADD CONSTRAINT fk_config_revisions_config_id_config_documents FOREIGN KEY (config_id) REFERENCES public.config_documents(id) ON DELETE CASCADE;
+
+
+--
+-- Name: config_revisions fk_config_revisions_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.config_revisions
+    ADD CONSTRAINT fk_config_revisions_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -9456,6 +14927,38 @@ ALTER TABLE ONLY public.entity_edges
 
 
 --
+-- Name: entity_relations fk_entity_relations_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_relations
+    ADD CONSTRAINT fk_entity_relations_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: entity_relations fk_entity_relations_dst_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_relations
+    ADD CONSTRAINT fk_entity_relations_dst_key_entities FOREIGN KEY (dst_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: entity_relations fk_entity_relations_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_relations
+    ADD CONSTRAINT fk_entity_relations_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: entity_relations fk_entity_relations_src_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_relations
+    ADD CONSTRAINT fk_entity_relations_src_key_entities FOREIGN KEY (src_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
 -- Name: entity_state fk_entity_state_cover_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9704,6 +15207,14 @@ ALTER TABLE ONLY public.faces
 
 
 --
+-- Name: faces fk_faces_video_frame_key_video_frames; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.faces
+    ADD CONSTRAINT fk_faces_video_frame_key_video_frames FOREIGN KEY (video_frame_key) REFERENCES public.video_frames(video_frame_key) ON DELETE CASCADE;
+
+
+--
 -- Name: featured_log fk_featured_log_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9725,6 +15236,30 @@ ALTER TABLE ONLY public.featured_log
 
 ALTER TABLE ONLY public.gpu_reservations
     ADD CONSTRAINT fk_gpu_reservations_holder_job_id_jobs FOREIGN KEY (holder_job_id) REFERENCES public.jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: group_details fk_group_details_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_details
+    ADD CONSTRAINT fk_group_details_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: group_details fk_group_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_details
+    ADD CONSTRAINT fk_group_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: group_details fk_group_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.group_details
+    ADD CONSTRAINT fk_group_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -9776,11 +15311,43 @@ ALTER TABLE ONLY public.holdout_near_dup_moves
 
 
 --
+-- Name: holiday_details fk_holiday_details_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.holiday_details
+    ADD CONSTRAINT fk_holiday_details_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: holiday_details fk_holiday_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.holiday_details
+    ADD CONSTRAINT fk_holiday_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: holiday_details fk_holiday_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.holiday_details
+    ADD CONSTRAINT fk_holiday_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: identity_text_policies fk_identity_text_policies_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.identity_text_policies
     ADD CONSTRAINT fk_identity_text_policies_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: identity_text_policies fk_identity_text_policies_updated_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.identity_text_policies
+    ADD CONSTRAINT fk_identity_text_policies_updated_by_user_key_users FOREIGN KEY (updated_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -9984,6 +15551,14 @@ ALTER TABLE ONLY public.jobs
 
 
 --
+-- Name: jobs fk_jobs_requested_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.jobs
+    ADD CONSTRAINT fk_jobs_requested_by_user_key_users FOREIGN KEY (requested_by_user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: label_operations fk_label_operations_dataset_import_id_dataset_imports; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10005,6 +15580,70 @@ ALTER TABLE ONLY public.label_operations
 
 ALTER TABLE ONLY public.label_operations
     ADD CONSTRAINT fk_label_operations_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_health_findings fk_library_health_findings_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_health_findings
+    ADD CONSTRAINT fk_library_health_findings_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: library_health_findings fk_library_health_findings_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_health_findings
+    ADD CONSTRAINT fk_library_health_findings_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: library_health_findings fk_library_health_findings_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_health_findings
+    ADD CONSTRAINT fk_library_health_findings_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_import_items fk_library_import_items_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_import_items
+    ADD CONSTRAINT fk_library_import_items_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: library_import_items fk_library_import_items_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_import_items
+    ADD CONSTRAINT fk_library_import_items_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: library_import_items fk_library_import_items_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_import_items
+    ADD CONSTRAINT fk_library_import_items_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_statistics fk_library_statistics_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_statistics
+    ADD CONSTRAINT fk_library_statistics_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: library_videos fk_library_videos_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_videos
+    ADD CONSTRAINT fk_library_videos_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
 
 
 --
@@ -10208,6 +15847,30 @@ ALTER TABLE ONLY public.memory_timelines
 
 
 --
+-- Name: memory_title_drafts fk_memory_title_drafts_device_key_phone_devices; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_title_drafts
+    ADD CONSTRAINT fk_memory_title_drafts_device_key_phone_devices FOREIGN KEY (device_key) REFERENCES public.phone_devices(device_key) ON DELETE SET NULL;
+
+
+--
+-- Name: memory_title_drafts fk_memory_title_drafts_memory_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_title_drafts
+    ADD CONSTRAINT fk_memory_title_drafts_memory_entity_key_entities FOREIGN KEY (memory_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: memory_title_drafts fk_memory_title_drafts_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memory_title_drafts
+    ADD CONSTRAINT fk_memory_title_drafts_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: model_engines fk_model_engines_build_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10253,6 +15916,22 @@ ALTER TABLE ONLY public.models
 
 ALTER TABLE ONLY public.models
     ADD CONSTRAINT fk_models_training_run_id_training_runs FOREIGN KEY (training_run_id) REFERENCES public.training_runs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: motion_clips fk_motion_clips_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.motion_clips
+    ADD CONSTRAINT fk_motion_clips_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: motion_clips fk_motion_clips_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.motion_clips
+    ADD CONSTRAINT fk_motion_clips_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -10368,6 +16047,22 @@ ALTER TABLE ONLY public.near_dup_runs
 
 
 --
+-- Name: notification_outbox fk_notification_outbox_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_outbox
+    ADD CONSTRAINT fk_notification_outbox_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: notification_prefs fk_notification_prefs_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notification_prefs
+    ADD CONSTRAINT fk_notification_prefs_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
 -- Name: orphan_files fk_orphan_files_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10400,6 +16095,38 @@ ALTER TABLE ONLY public.partition_clusters
 
 
 --
+-- Name: partner_shares fk_partner_shares_owner_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT fk_partner_shares_owner_user_key_users FOREIGN KEY (owner_user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: partner_shares fk_partner_shares_partner_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT fk_partner_shares_partner_user_key_users FOREIGN KEY (partner_user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: partner_shares fk_partner_shares_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.partner_shares
+    ADD CONSTRAINT fk_partner_shares_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: passkeys fk_passkeys_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.passkeys
+    ADD CONSTRAINT fk_passkeys_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
 -- Name: person_details fk_person_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10413,6 +16140,110 @@ ALTER TABLE ONLY public.person_details
 
 ALTER TABLE ONLY public.person_details
     ADD CONSTRAINT fk_person_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: person_links fk_person_links_person_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_links
+    ADD CONSTRAINT fk_person_links_person_entity_key_entities FOREIGN KEY (person_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: person_links fk_person_links_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_links
+    ADD CONSTRAINT fk_person_links_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: person_share_optouts fk_person_share_optouts_person_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_share_optouts
+    ADD CONSTRAINT fk_person_share_optouts_person_entity_key_entities FOREIGN KEY (person_entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: person_share_optouts fk_person_share_optouts_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.person_share_optouts
+    ADD CONSTRAINT fk_person_share_optouts_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_connect_codes fk_phone_connect_codes_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_connect_codes
+    ADD CONSTRAINT fk_phone_connect_codes_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_devices fk_phone_devices_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_devices
+    ADD CONSTRAINT fk_phone_devices_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_hints fk_phone_hints_device_key_phone_devices; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_hints
+    ADD CONSTRAINT fk_phone_hints_device_key_phone_devices FOREIGN KEY (device_key) REFERENCES public.phone_devices(device_key) ON DELETE SET NULL;
+
+
+--
+-- Name: phone_hints fk_phone_hints_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_hints
+    ADD CONSTRAINT fk_phone_hints_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_hints fk_phone_hints_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_hints
+    ADD CONSTRAINT fk_phone_hints_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_sync_checkpoints fk_phone_sync_checkpoints_device_key_phone_devices; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_checkpoints
+    ADD CONSTRAINT fk_phone_sync_checkpoints_device_key_phone_devices FOREIGN KEY (device_key) REFERENCES public.phone_devices(device_key) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_sync_checkpoints fk_phone_sync_checkpoints_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_checkpoints
+    ADD CONSTRAINT fk_phone_sync_checkpoints_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_sync_floors fk_phone_sync_floors_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_floors
+    ADD CONSTRAINT fk_phone_sync_floors_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: phone_sync_marks fk_phone_sync_marks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.phone_sync_marks
+    ADD CONSTRAINT fk_phone_sync_marks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -10437,6 +16268,22 @@ ALTER TABLE ONLY public.photo_capture
 
 ALTER TABLE ONLY public.photo_capture
     ADD CONSTRAINT fk_photo_capture_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_colours fk_photo_colours_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_colours
+    ADD CONSTRAINT fk_photo_colours_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_colours fk_photo_colours_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_colours
+    ADD CONSTRAINT fk_photo_colours_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -10664,6 +16511,94 @@ ALTER TABLE ONLY public.photos
 
 
 --
+-- Name: place_details fk_place_details_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.place_details
+    ADD CONSTRAINT fk_place_details_analyser_id_analysers FOREIGN KEY (analyser_id) REFERENCES public.analysers(analyser_id);
+
+
+--
+-- Name: place_details fk_place_details_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.place_details
+    ADD CONSTRAINT fk_place_details_entity_key_entities FOREIGN KEY (entity_key) REFERENCES public.entities(entity_key) ON DELETE CASCADE;
+
+
+--
+-- Name: place_details fk_place_details_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.place_details
+    ADD CONSTRAINT fk_place_details_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: print_documents fk_print_documents_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_documents
+    ADD CONSTRAINT fk_print_documents_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: print_documents fk_print_documents_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_documents
+    ADD CONSTRAINT fk_print_documents_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: print_documents fk_print_documents_source_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_documents
+    ADD CONSTRAINT fk_print_documents_source_entity_key_entities FOREIGN KEY (source_entity_key) REFERENCES public.entities(entity_key) ON DELETE SET NULL;
+
+
+--
+-- Name: print_members fk_print_members_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_members
+    ADD CONSTRAINT fk_print_members_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: print_members fk_print_members_print_key_print_documents; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_members
+    ADD CONSTRAINT fk_print_members_print_key_print_documents FOREIGN KEY (print_key) REFERENCES public.print_documents(print_key) ON DELETE CASCADE;
+
+
+--
+-- Name: print_members fk_print_members_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_members
+    ADD CONSTRAINT fk_print_members_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: print_outputs fk_print_outputs_print_key_print_documents; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_outputs
+    ADD CONSTRAINT fk_print_outputs_print_key_print_documents FOREIGN KEY (print_key) REFERENCES public.print_documents(print_key) ON DELETE CASCADE;
+
+
+--
+-- Name: print_outputs fk_print_outputs_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.print_outputs
+    ADD CONSTRAINT fk_print_outputs_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: probe_predictions fk_probe_predictions_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10720,11 +16655,35 @@ ALTER TABLE ONLY public.project_keymaps
 
 
 --
+-- Name: project_members fk_project_members_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_members
+    ADD CONSTRAINT fk_project_members_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: project_members fk_project_members_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_members
+    ADD CONSTRAINT fk_project_members_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: project_settings fk_project_settings_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.project_settings
     ADD CONSTRAINT fk_project_settings_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: project_settings fk_project_settings_updated_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_settings
+    ADD CONSTRAINT fk_project_settings_updated_by_user_key_users FOREIGN KEY (updated_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -10749,6 +16708,14 @@ ALTER TABLE ONLY public.projection_states
 
 ALTER TABLE ONLY public.projection_states
     ADD CONSTRAINT fk_projection_states_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: projects fk_projects_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.projects
+    ADD CONSTRAINT fk_projects_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key);
 
 
 --
@@ -10912,6 +16879,206 @@ ALTER TABLE ONLY public.renders
 
 
 --
+-- Name: share_activity fk_share_activity_author_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT fk_share_activity_author_user_key_users FOREIGN KEY (author_user_key) REFERENCES public.users(user_key) ON DELETE SET NULL;
+
+
+--
+-- Name: share_activity fk_share_activity_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT fk_share_activity_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_activity fk_share_activity_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT fk_share_activity_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_activity fk_share_activity_share_key_album_shares; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_activity
+    ADD CONSTRAINT fk_share_activity_share_key_album_shares FOREIGN KEY (share_key) REFERENCES public.album_shares(share_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_contributions fk_share_contributions_contributor_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT fk_share_contributions_contributor_user_key_users FOREIGN KEY (contributor_user_key) REFERENCES public.users(user_key) ON DELETE SET NULL;
+
+
+--
+-- Name: share_contributions fk_share_contributions_link_key_share_links; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT fk_share_contributions_link_key_share_links FOREIGN KEY (link_key) REFERENCES public.share_links(link_key) ON DELETE SET NULL;
+
+
+--
+-- Name: share_contributions fk_share_contributions_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT fk_share_contributions_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_contributions fk_share_contributions_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT fk_share_contributions_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_contributions fk_share_contributions_share_key_album_shares; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_contributions
+    ADD CONSTRAINT fk_share_contributions_share_key_album_shares FOREIGN KEY (share_key) REFERENCES public.album_shares(share_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grant_exits fk_share_grant_exits_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grant_exits
+    ADD CONSTRAINT fk_share_grant_exits_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grant_exits fk_share_grant_exits_share_key_album_shares; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grant_exits
+    ADD CONSTRAINT fk_share_grant_exits_share_key_album_shares FOREIGN KEY (share_key) REFERENCES public.album_shares(share_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grant_exits fk_share_grant_exits_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grant_exits
+    ADD CONSTRAINT fk_share_grant_exits_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grants fk_share_grants_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT fk_share_grants_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key) ON DELETE SET NULL;
+
+
+--
+-- Name: share_grants fk_share_grants_grantee_group_key_user_groups; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT fk_share_grants_grantee_group_key_user_groups FOREIGN KEY (grantee_group_key) REFERENCES public.user_groups(group_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grants fk_share_grants_grantee_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT fk_share_grants_grantee_user_key_users FOREIGN KEY (grantee_user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grants fk_share_grants_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT fk_share_grants_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_grants fk_share_grants_share_key_album_shares; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_grants
+    ADD CONSTRAINT fk_share_grants_share_key_album_shares FOREIGN KEY (share_key) REFERENCES public.album_shares(share_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_link_photos fk_share_link_photos_link_key_share_links; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_photos
+    ADD CONSTRAINT fk_share_link_photos_link_key_share_links FOREIGN KEY (link_key) REFERENCES public.share_links(link_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_link_photos fk_share_link_photos_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_photos
+    ADD CONSTRAINT fk_share_link_photos_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_link_photos fk_share_link_photos_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_photos
+    ADD CONSTRAINT fk_share_link_photos_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_link_sessions fk_share_link_sessions_link_key_share_links; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_sessions
+    ADD CONSTRAINT fk_share_link_sessions_link_key_share_links FOREIGN KEY (link_key) REFERENCES public.share_links(link_key) ON DELETE CASCADE;
+
+
+--
+-- Name: share_link_sessions fk_share_link_sessions_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_link_sessions
+    ADD CONSTRAINT fk_share_link_sessions_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_links fk_share_links_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT fk_share_links_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key) ON DELETE SET NULL;
+
+
+--
+-- Name: share_links fk_share_links_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT fk_share_links_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: share_links fk_share_links_share_key_album_shares; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.share_links
+    ADD CONSTRAINT fk_share_links_share_key_album_shares FOREIGN KEY (share_key) REFERENCES public.album_shares(share_key) ON DELETE CASCADE;
+
+
+--
 -- Name: smart_album_overrides fk_smart_album_overrides_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10949,6 +17116,22 @@ ALTER TABLE ONLY public.smart_albums
 
 ALTER TABLE ONLY public.smart_albums
     ADD CONSTRAINT fk_smart_albums_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: storage_tree_links fk_storage_tree_links_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storage_tree_links
+    ADD CONSTRAINT fk_storage_tree_links_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: storage_tree_links fk_storage_tree_links_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.storage_tree_links
+    ADD CONSTRAINT fk_storage_tree_links_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -11152,6 +17335,14 @@ ALTER TABLE ONLY public.text_lines
 
 
 --
+-- Name: text_lines fk_text_lines_video_frame_key_video_frames; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.text_lines
+    ADD CONSTRAINT fk_text_lines_video_frame_key_video_frames FOREIGN KEY (video_frame_key) REFERENCES public.video_frames(video_frame_key) ON DELETE CASCADE;
+
+
+--
 -- Name: training_runs fk_training_runs_dataset_export_id_dataset_exports; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11176,6 +17367,62 @@ ALTER TABLE ONLY public.training_runs
 
 
 --
+-- Name: user_group_members fk_user_group_members_group_key_user_groups; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_group_members
+    ADD CONSTRAINT fk_user_group_members_group_key_user_groups FOREIGN KEY (group_key) REFERENCES public.user_groups(group_key) ON DELETE CASCADE;
+
+
+--
+-- Name: user_group_members fk_user_group_members_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_group_members
+    ADD CONSTRAINT fk_user_group_members_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: user_groups fk_user_groups_owner_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_groups
+    ADD CONSTRAINT fk_user_groups_owner_user_key_users FOREIGN KEY (owner_user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: user_sessions fk_user_sessions_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_sessions
+    ADD CONSTRAINT fk_user_sessions_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: user_source_roots fk_user_source_roots_granted_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_source_roots
+    ADD CONSTRAINT fk_user_source_roots_granted_by_user_key_users FOREIGN KEY (granted_by_user_key) REFERENCES public.users(user_key);
+
+
+--
+-- Name: user_source_roots fk_user_source_roots_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_source_roots
+    ADD CONSTRAINT fk_user_source_roots_user_key_users FOREIGN KEY (user_key) REFERENCES public.users(user_key) ON DELETE CASCADE;
+
+
+--
+-- Name: users fk_users_created_by_user_key_users; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT fk_users_created_by_user_key_users FOREIGN KEY (created_by_user_key) REFERENCES public.users(user_key);
+
+
+--
 -- Name: vector_gaps fk_vector_gaps_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11192,19 +17439,123 @@ ALTER TABLE ONLY public.vector_gaps
 
 
 --
+-- Name: video_caption_text fk_video_caption_text_caption_key_video_captions; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_caption_text
+    ADD CONSTRAINT fk_video_caption_text_caption_key_video_captions FOREIGN KEY (caption_key) REFERENCES public.video_captions(caption_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_caption_text fk_video_caption_text_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_caption_text
+    ADD CONSTRAINT fk_video_caption_text_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_captions fk_video_captions_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_captions
+    ADD CONSTRAINT fk_video_captions_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_captions fk_video_captions_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_captions
+    ADD CONSTRAINT fk_video_captions_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_face_tracks fk_video_face_tracks_exemplar_face_key_faces; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_face_tracks
+    ADD CONSTRAINT fk_video_face_tracks_exemplar_face_key_faces FOREIGN KEY (exemplar_face_key) REFERENCES public.faces(face_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_face_tracks fk_video_face_tracks_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_face_tracks
+    ADD CONSTRAINT fk_video_face_tracks_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_face_tracks fk_video_face_tracks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_face_tracks
+    ADD CONSTRAINT fk_video_face_tracks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_frames fk_video_frames_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_frames
+    ADD CONSTRAINT fk_video_frames_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_frames fk_video_frames_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_frames
+    ADD CONSTRAINT fk_video_frames_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_highlights fk_video_highlights_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_highlights
+    ADD CONSTRAINT fk_video_highlights_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_highlights fk_video_highlights_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_highlights
+    ADD CONSTRAINT fk_video_highlights_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_object_tracks fk_video_object_tracks_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_object_tracks
+    ADD CONSTRAINT fk_video_object_tracks_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: video_object_tracks fk_video_object_tracks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_object_tracks
+    ADD CONSTRAINT fk_video_object_tracks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_playables fk_video_playables_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_playables
+    ADD CONSTRAINT fk_video_playables_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
 -- Name: video_playables fk_video_playables_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.video_playables
     ADD CONSTRAINT fk_video_playables_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: video_playables fk_video_playables_video_key_library_videos; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.video_playables
-    ADD CONSTRAINT fk_video_playables_video_key_library_videos FOREIGN KEY (video_key) REFERENCES public.library_videos(video_key) ON DELETE CASCADE;
 
 
 --
@@ -11272,10 +17623,22 @@ ALTER TABLE ONLY txt.item_line_text
 
 
 --
+-- Name: album_shares; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.album_shares ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: analysis_ledger; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.analysis_ledger ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: api_keys; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.api_keys ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: assist_answers; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11330,6 +17693,30 @@ ALTER TABLE public.assist_loop_runs ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.assist_loop_selections ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: audit_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: auth_flows; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.auth_flows ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: automation_cursors; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.automation_cursors ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: automation_runs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.automation_runs ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: bakeoff_runs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11536,6 +17923,12 @@ ALTER TABLE public.entities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.entity_edges ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: entity_relations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.entity_relations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: entity_state; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -11614,6 +18007,12 @@ ALTER TABLE public.featured_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gpu_reservations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: group_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.group_details ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: holdout_freezes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -11624,6 +18023,12 @@ ALTER TABLE public.holdout_freezes ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.holdout_near_dup_moves ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: holiday_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.holiday_details ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: identity_text_policies; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11704,6 +18109,24 @@ ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.label_operations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: library_health_findings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_health_findings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: library_import_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_import_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: library_statistics; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_statistics ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: library_videos; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -11770,6 +18193,12 @@ ALTER TABLE public.memory_surfaced ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.memory_timelines ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: memory_title_drafts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memory_title_drafts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: model_engines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -11786,6 +18215,12 @@ ALTER TABLE public.model_shares ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.models ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: motion_clips; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.motion_clips ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: music_tracks; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11824,16 +18259,42 @@ ALTER TABLE public.near_dup_pending ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.near_dup_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: notification_outbox; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notification_outbox ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: notification_prefs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notification_prefs ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: orphan_files; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.orphan_files ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: album_shares p_album_shares_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_album_shares_project ON public.album_shares USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: analysis_ledger p_analysis_ledger_project; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY p_analysis_ledger_project ON public.analysis_ledger USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: api_keys p_api_keys_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_api_keys_user ON public.api_keys USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
 
 
 --
@@ -11925,6 +18386,41 @@ CREATE POLICY p_assist_loop_selections_project ON public.assist_loop_selections 
   WHERE ((x.id = assist_loop_selections.run_id) AND public.op_scope_allows(x.project_id))))) WITH CHECK ((EXISTS ( SELECT 1
    FROM public.assist_loop_runs x
   WHERE ((x.id = assist_loop_selections.run_id) AND public.op_scope_allows(x.project_id)))));
+
+
+--
+-- Name: audit_events p_audit_events_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_audit_events_insert ON public.audit_events FOR INSERT WITH CHECK (( SELECT (public.op_scope_is_deployment() OR (public.op_scope_project() IS NOT NULL))));
+
+
+--
+-- Name: audit_events p_audit_events_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_audit_events_read ON public.audit_events FOR SELECT USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (subject_user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: auth_flows p_auth_flows_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_auth_flows_user ON public.auth_flows USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: automation_cursors p_automation_cursors_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_automation_cursors_project ON public.automation_cursors USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: automation_runs p_automation_runs_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_automation_runs_project ON public.automation_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12178,6 +18674,13 @@ CREATE POLICY p_entity_edges_project ON public.entity_edges USING ((( SELECT pub
 
 
 --
+-- Name: entity_relations p_entity_relations_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_entity_relations_project ON public.entity_relations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: entity_state p_entity_state_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12273,6 +18776,13 @@ CREATE POLICY p_gpu_reservations_project ON public.gpu_reservations USING ((EXIS
 
 
 --
+-- Name: group_details p_group_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_group_details_project ON public.group_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: holdout_freezes p_holdout_freezes_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12284,6 +18794,13 @@ CREATE POLICY p_holdout_freezes_project ON public.holdout_freezes USING ((( SELE
 --
 
 CREATE POLICY p_holdout_near_dup_moves_project ON public.holdout_near_dup_moves USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: holiday_details p_holiday_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_holiday_details_project ON public.holiday_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12390,6 +18907,27 @@ CREATE POLICY p_label_operations_project ON public.label_operations USING ((( SE
 
 
 --
+-- Name: library_health_findings p_library_health_findings_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_library_health_findings_project ON public.library_health_findings USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: library_import_items p_library_import_items_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_library_import_items_project ON public.library_import_items USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: library_statistics p_library_statistics_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_library_statistics_project ON public.library_statistics USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: library_videos p_library_videos_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12467,6 +19005,13 @@ CREATE POLICY p_memory_timelines_project ON public.memory_timelines USING ((( SE
 
 
 --
+-- Name: memory_title_drafts p_memory_title_drafts_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_memory_title_drafts_project ON public.memory_title_drafts USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: model_engines p_model_engines_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12513,6 +19058,13 @@ CREATE POLICY p_models_shared ON public.models FOR SELECT USING ((EXISTS ( SELEC
 
 
 --
+-- Name: motion_clips p_motion_clips_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_motion_clips_project ON public.motion_clips USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: music_tracks p_music_tracks_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12555,6 +19107,41 @@ CREATE POLICY p_near_dup_runs_project ON public.near_dup_runs USING ((( SELECT p
 
 
 --
+-- Name: notification_outbox p_notification_outbox_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_notification_outbox_delete ON public.notification_outbox FOR DELETE USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: notification_outbox p_notification_outbox_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_notification_outbox_insert ON public.notification_outbox FOR INSERT WITH CHECK (( SELECT (public.op_scope_is_deployment() OR (public.op_scope_project() IS NOT NULL))));
+
+
+--
+-- Name: notification_outbox p_notification_outbox_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_notification_outbox_read ON public.notification_outbox FOR SELECT USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: notification_outbox p_notification_outbox_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_notification_outbox_update ON public.notification_outbox FOR UPDATE USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: notification_prefs p_notification_prefs_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_notification_prefs_user ON public.notification_prefs USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
 -- Name: orphan_files p_orphan_files_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12569,6 +19156,20 @@ CREATE POLICY p_partition_clusters_project ON public.partition_clusters USING ((
 
 
 --
+-- Name: partner_shares p_partner_shares_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_partner_shares_project ON public.partner_shares USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: passkeys p_passkeys_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_passkeys_user ON public.passkeys USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
 -- Name: person_details p_person_details_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12576,10 +19177,73 @@ CREATE POLICY p_person_details_project ON public.person_details USING ((( SELECT
 
 
 --
+-- Name: person_links p_person_links_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_person_links_project ON public.person_links USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: person_share_optouts p_person_share_optouts_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_person_share_optouts_project ON public.person_share_optouts USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_connect_codes p_phone_connect_codes_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_connect_codes_project ON public.phone_connect_codes USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_devices p_phone_devices_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_devices_project ON public.phone_devices USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_hints p_phone_hints_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_hints_project ON public.phone_hints USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_sync_checkpoints p_phone_sync_checkpoints_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_sync_checkpoints_project ON public.phone_sync_checkpoints USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_sync_floors p_phone_sync_floors_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_sync_floors_project ON public.phone_sync_floors USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: phone_sync_marks p_phone_sync_marks_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_phone_sync_marks_project ON public.phone_sync_marks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: photo_capture p_photo_capture_project; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY p_photo_capture_project ON public.photo_capture USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: photo_colours p_photo_colours_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_photo_colours_project ON public.photo_colours USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12660,6 +19324,34 @@ CREATE POLICY p_photos_project ON public.photos USING ((( SELECT public.op_scope
 
 
 --
+-- Name: place_details p_place_details_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_place_details_project ON public.place_details USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: print_documents p_print_documents_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_print_documents_project ON public.print_documents USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: print_members p_print_members_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_print_members_project ON public.print_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: print_outputs p_print_outputs_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_print_outputs_project ON public.print_outputs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: probe_predictions p_probe_predictions_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12685,6 +19377,13 @@ CREATE POLICY p_project_data_sizes_project ON public.project_data_sizes USING ((
 --
 
 CREATE POLICY p_project_keymaps_project ON public.project_keymaps USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: project_members p_project_members_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_project_members_scope ON public.project_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12751,6 +19450,55 @@ CREATE POLICY p_renders_project ON public.renders USING ((( SELECT public.op_sco
 
 
 --
+-- Name: share_activity p_share_activity_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_activity_project ON public.share_activity USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_contributions p_share_contributions_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_contributions_project ON public.share_contributions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_grant_exits p_share_grant_exits_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_grant_exits_project ON public.share_grant_exits USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_grants p_share_grants_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_grants_project ON public.share_grants USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_link_photos p_share_link_photos_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_link_photos_project ON public.share_link_photos USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_link_sessions p_share_link_sessions_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_link_sessions_project ON public.share_link_sessions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: share_links p_share_links_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_share_links_project ON public.share_links USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: smart_album_overrides p_smart_album_overrides_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -12762,6 +19510,13 @@ CREATE POLICY p_smart_album_overrides_project ON public.smart_album_overrides US
 --
 
 CREATE POLICY p_smart_albums_project ON public.smart_albums USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: storage_tree_links p_storage_tree_links_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_storage_tree_links_project ON public.storage_tree_links USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12870,10 +19625,107 @@ CREATE POLICY p_training_runs_project ON public.training_runs USING ((( SELECT p
 
 
 --
+-- Name: user_group_members p_user_group_members_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_group_members_delete ON public.user_group_members FOR DELETE USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (EXISTS ( SELECT 1
+   FROM public.user_groups g
+  WHERE ((g.group_key = user_group_members.group_key) AND (g.owner_user_key = ( SELECT public.op_scope_user() AS op_scope_user)))))));
+
+
+--
+-- Name: user_group_members p_user_group_members_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_group_members_insert ON public.user_group_members FOR INSERT WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (EXISTS ( SELECT 1
+   FROM public.user_groups g
+  WHERE ((g.group_key = user_group_members.group_key) AND (g.owner_user_key = ( SELECT public.op_scope_user() AS op_scope_user)))))));
+
+
+--
+-- Name: user_group_members p_user_group_members_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_group_members_read ON public.user_group_members FOR SELECT USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (EXISTS ( SELECT 1
+   FROM public.user_groups g
+  WHERE ((g.group_key = user_group_members.group_key) AND (g.owner_user_key = ( SELECT public.op_scope_user() AS op_scope_user))))) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: user_groups p_user_groups_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_groups_owner ON public.user_groups USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (owner_user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (owner_user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: user_sessions p_user_sessions_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_sessions_user ON public.user_sessions USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: user_source_roots p_user_source_roots_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_user_source_roots_user ON public.user_source_roots USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
+-- Name: users p_users_user; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_users_user ON public.users USING ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user)))) WITH CHECK ((( SELECT (public.op_scope_is_deployment() AND public.op_actor_is_system())) OR (user_key = ( SELECT public.op_scope_user() AS op_scope_user))));
+
+
+--
 -- Name: vector_gaps p_vector_gaps_project; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY p_vector_gaps_project ON public.vector_gaps USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_caption_text p_video_caption_text_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_caption_text_project ON public.video_caption_text USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_captions p_video_captions_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_captions_project ON public.video_captions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_face_tracks p_video_face_tracks_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_face_tracks_project ON public.video_face_tracks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_frames p_video_frames_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_frames_project ON public.video_frames USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_highlights p_video_highlights_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_highlights_project ON public.video_highlights USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_object_tracks p_video_object_tracks_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_object_tracks_project ON public.video_object_tracks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -12908,16 +19760,82 @@ CREATE POLICY p_vlm_usage_hourly_project ON public.vlm_usage_hourly USING ((( SE
 ALTER TABLE public.partition_clusters ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: partner_shares; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.partner_shares ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: passkeys; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.passkeys ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: person_details; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.person_details ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: person_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.person_links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: person_share_optouts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.person_share_optouts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_connect_codes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_connect_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_devices; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_devices ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_hints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_hints ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_sync_checkpoints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_sync_checkpoints ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_sync_floors; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_sync_floors ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_sync_marks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.phone_sync_marks ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: photo_capture; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.photo_capture ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: photo_colours; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.photo_colours ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: photo_counts; Type: ROW SECURITY; Schema: public; Owner: -
@@ -12986,6 +19904,30 @@ ALTER TABLE public.photo_state ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.photos ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: place_details; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.place_details ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: print_documents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.print_documents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: print_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.print_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: print_outputs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.print_outputs ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: probe_predictions; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13008,6 +19950,12 @@ ALTER TABLE public.project_data_sizes ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.project_keymaps ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: project_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_members ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: project_settings; Type: ROW SECURITY; Schema: public; Owner: -
@@ -13064,6 +20012,48 @@ ALTER TABLE public.render_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.renders ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: share_activity; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_contributions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_contributions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_grant_exits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_grant_exits ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_grants; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_grants ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_link_photos; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_link_photos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_link_sessions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_link_sessions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: share_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.share_links ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: smart_album_overrides; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13074,6 +20064,12 @@ ALTER TABLE public.smart_album_overrides ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.smart_albums ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: storage_tree_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.storage_tree_links ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: stream_worker_claims; Type: ROW SECURITY; Schema: public; Owner: -
@@ -13166,10 +20162,76 @@ ALTER TABLE public.text_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.training_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: user_group_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_group_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_groups; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_groups ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_sessions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_sessions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: user_source_roots; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_source_roots ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: users; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: vector_gaps; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.vector_gaps ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_caption_text; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_caption_text ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_captions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_captions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_face_tracks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_face_tracks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_frames; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_frames ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_highlights; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_highlights ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_object_tracks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_object_tracks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: video_playables; Type: ROW SECURITY; Schema: public; Owner: -
