@@ -20,6 +20,7 @@ _BACKUP_APP_SERVICES=(
 
 _BACKUP_USAGE="usage: openprocessor backup init
        openprocessor backup target add NAME --repository URL [--create] | target list | target remove NAME
+       openprocessor backup target password NAME --file PATH
        openprocessor backup now|verify [--target NAME] [--offline | --direct]
        openprocessor backup list [--target NAME] [--offline | --direct]
        openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]
@@ -368,6 +369,57 @@ _backup_maintenance() {
     esac
 }
 
+# target password NAME --file PATH: a place whose repository was made by another install (a restore onto a new
+# machine) is opened with that install's password. The file is copied over secrets/backup/NAME/repository_password
+# (restic reads it as RESTIC_PASSWORD_FILE: https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html);
+# the password it replaces is kept beside it, mode 600, so nothing is lost. No password is ever printed.
+_backup_target_password() {
+    local name="${1:-}" file="" dir dest kept
+    shift || true
+    while (($# > 0)); do
+        case "$1" in
+            --file)
+                [[ -n "${2:-}" ]] || {
+                    log_error "--file needs a value"; return 2
+                }
+                file="$2"; shift 2
+                ;;
+            *)
+                log_error "unknown option for backup target password: $1"; return 2
+                ;;
+        esac
+    done
+    if [[ ! "$name" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || [[ -z "$file" ]]; then
+        log_error "usage: openprocessor backup target password NAME --file PATH"
+        return 2
+    fi
+    dir="${PROJECT_DIR}/secrets/backup/${name}"
+    dest="${dir}/repository_password"
+    [[ -d "$dir" ]] || {
+        log_error "no backup place named '${name}' on this install (secrets/backup/${name} is missing)"; return 2
+    }
+    [[ -f "$file" && -s "$file" ]] || {
+        log_error "${file} is not a non-empty password file"; return 2
+    }
+    if [[ -e "$dest" && "$file" -ef "$dest" ]]; then
+        log_error "${file} already is this place's password file"; return 2
+    fi
+    if [[ -e "$dest" ]]; then
+        kept="${dest}.replaced-$(date -u +%Y%m%dT%H%M%SZ)"
+        (
+            umask 077
+            cp -- "$dest" "$kept"
+        ) || return 1
+        chmod 600 "$kept"
+    fi
+    (
+        umask 077
+        cp -- "$file" "$dest"
+    ) || return 1
+    chmod 600 "$dest"
+    log_info "the password of '${name}' is now the one in ${file}${kept:+; the old one is kept in ${kept#"${PROJECT_DIR}"/}}"
+}
+
 cmd_backup() {
     local sub="${1:-}"
     shift || true
@@ -379,6 +431,7 @@ cmd_backup() {
             case "$action" in
                 add) _backup_target_add "$@" ;;
                 list) _backup_py target list ;;
+                password) _backup_target_password "$@" ;;
                 remove)
                     [[ -n "${1:-}" ]] || {
                         log_error "usage: openprocessor backup target remove NAME"; return 2

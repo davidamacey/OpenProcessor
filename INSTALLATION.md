@@ -491,6 +491,7 @@ retention and what is included; the server's terminal does what the page cannot 
 ```bash
 ./openprocessor backup init                       # the default place and the recovery sheet (safe to repeat)
 ./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]   # asks for the passwords on the terminal
+./openprocessor backup target password NAME --file PATH   # use an existing repository's password file (a new machine)
 ./openprocessor backup now|verify|list [--target NAME] [--offline]
 ./openprocessor backup restore <run id|latest> [--target NAME] [--yes] [--offline [--fresh]]
 ./openprocessor backup recovery-sheet
@@ -522,9 +523,17 @@ product reads and never writes: back them up with your own tool. Phone to folder
 your phone's own folder sync) that writes into a folder the library imports from, so the phone is copy one and the folder
 copy two.
 
-**A new machine.** Keep a copy of `secrets/` and `.env` off the server (the recovery sheet says which files). Put them
-in the new install folder, mount the disk or bucket, install, then `./openprocessor backup target add NAME --repository
-URL` for any place other than `local`, and `./openprocessor backup restore latest --offline --fresh [--target NAME]`. A password lost is
+**A new machine.** Keep a copy of each place's `secrets/backup/NAME/repository_password` (and the access files of a
+bucket or server) off the server; the recovery sheet lists them. On the new machine: mount the disk or bucket, run the
+installer as for any new install (it makes its own `local` password and leaves an existing file alone; a folder that is
+not empty is refused without `--force-existing-dir`, so do not pre-fill it), then
+`./openprocessor backup target add NAME --repository URL` for any place other than `local`, give every place the OLD
+password with `./openprocessor backup target password NAME --file PATH` (it copies the file over
+`secrets/backup/NAME/repository_password`, mode 600, keeps the replaced one beside it as `repository_password.replaced-<time>`,
+and prints no secret), stop the stack's API, and run
+`./openprocessor backup restore latest --offline --fresh [--target NAME]`. restic opens the repository with that file
+([RESTIC_PASSWORD_FILE](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html)); a wrong password is
+`wrong password or no key found`. A password lost is
 data lost ([restic encryption](https://restic.readthedocs.io/en/stable/070_encryption.html)). Hosts that share the
 state volume over a network file system may see maintenance mode a second late: keep the volume on the host that restores.
 

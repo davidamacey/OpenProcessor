@@ -368,3 +368,52 @@ def test_offline_and_direct_together_are_refused(shimmed: Shimmed, inst: Path) -
     done = cli(shimmed, inst, 'backup', 'now', '--offline', '--direct')
     assert done.returncode == 2
     assert not any('scripts.backup.cli' in c for c in _calls(shimmed))
+
+
+# ---- target password (restoring onto a new install from an existing repository) ----------------
+
+
+def _sheet(shimmed: Shimmed, text: str = 'old-install-pw-xyz') -> Path:
+    path = shimmed.root / 'sheet' / 'repository_password'
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_target_password_installs_the_old_installs_password_and_keeps_the_new_one(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed)
+    assert cli(shimmed, inst, 'backup', 'init').returncode == 0
+    folder = inst / 'secrets' / 'backup' / 'local'
+    new_own = (folder / 'repository_password').read_text()
+    source = _sheet(shimmed)
+    done = cli(shimmed, inst, 'backup', 'target', 'password', 'local', '--file', str(source))
+    assert done.returncode == 0, done.stderr
+    assert (folder / 'repository_password').read_text() == 'old-install-pw-xyz'
+    assert stat.S_IMODE((folder / 'repository_password').stat().st_mode) == 0o600
+    kept = [p for p in folder.iterdir() if p.name.startswith('repository_password.replaced-')]
+    assert len(kept) == 1
+    assert kept[0].read_text() == new_own
+    assert stat.S_IMODE(kept[0].stat().st_mode) == 0o600
+    assert 'old-install-pw-xyz' not in done.stdout + done.stderr + shimmed.log.read_text()
+
+
+def test_target_password_refuses_what_is_not_a_password_file(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    assert cli(shimmed, inst, 'backup', 'init').returncode == 0
+    target = inst / 'secrets' / 'backup' / 'local' / 'repository_password'
+    before = target.read_text()
+    empty = shimmed.root / 'empty'
+    empty.write_text('')
+    for args in (
+        ['local', '--file', str(shimmed.root / 'missing')],
+        ['local', '--file', str(empty)],
+        ['local', '--file', str(shimmed.root)],
+        ['nosuch', '--file', str(_sheet(shimmed))],
+        ['local'],
+        ['local', '--file', str(target)],
+    ):
+        done = cli(shimmed, inst, 'backup', 'target', 'password', *args)
+        assert done.returncode == 2, (args, done.stderr)
+    assert target.read_text() == before

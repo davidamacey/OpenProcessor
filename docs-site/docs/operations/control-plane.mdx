@@ -44,6 +44,7 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
 ```bash
 ./openprocessor backup init
 ./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]
+./openprocessor backup target password NAME --file PATH
 ./openprocessor backup target list
 ./openprocessor backup target remove NAME
 ./openprocessor backup now|verify|list [--target NAME] [--offline]
@@ -52,6 +53,9 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
 ./openprocessor backup maintenance status|resume
 ```
 
+- `target password NAME --file PATH` copies a saved `repository_password` over the place's own (mode 600; the replaced
+  file stays beside it as `repository_password.replaced-<time>`), so a new install can open the repository an old one
+  made. Run it after the installer, before `backup restore latest --offline --fresh`.
 - `target add` reads the repository password and the backend's keys from the terminal, writes them to
   `secrets/backup/<name>/` (mode 600; `repository_password`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD`) and never puts one in argv or the shell history. A repository must

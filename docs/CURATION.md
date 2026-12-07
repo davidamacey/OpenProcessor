@@ -2948,7 +2948,7 @@ place and prints the recovery sheet; `backup target add NAME --repository URL [-
 `OP_BACKUP_DIR`, an `s3:` bucket or a `rest:` server, asking for its password and keys on the terminal;
 `backup now`, `verify`, `list` and `restore <run id|latest>` work through the API, or with `--offline` on a stopped
 stack (refused while the API answers); `backup restore --offline --fresh` rebuilds an empty new machine from a place
-(the `secrets/` and `.env` you kept come first); `backup maintenance status|resume` shows or carries on a restore that
+(install first, then `backup target password NAME --file PATH` gives each place its old password); `backup maintenance status|resume` shows or carries on a restore that
 stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
 and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
 (back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).
