@@ -262,7 +262,11 @@ async def test_an_unreachable_index_is_not_ready(monkeypatch: pytest.MonkeyPatch
 
 
 class _Request:
+    """What the handler reads: the path, the app whose routes name the logged template, the scope."""
+
     url = SimpleNamespace(path='/curation/projects/p/ingest')
+    app = SimpleNamespace(routes=[], state=SimpleNamespace())
+    scope: dict[str, Any] = {}
 
 
 @pytest.mark.asyncio

@@ -273,7 +273,7 @@ workers:
   library_scan:
     enabled: true
     queue: library_scan
-    concurrency: 1
+    concurrency: 3
     maxTasksPerChild: 1
     graceSeconds: 60
     minReplicas: 1

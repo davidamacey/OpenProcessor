@@ -3828,7 +3828,9 @@ EOF
         local project="$1" expected="$2" olddev="$3" volume dev
         volume="${project}_openprocessor-store"
         MOVED_VOLUME=""
-        docker volume ls -q 2> /dev/null | grep -Fxq -- "$volume" || return 0
+        local volumes
+        volumes="$(docker volume ls -q 2> /dev/null || true)"
+        grep -Fxq -- "$volume" <<< "$volumes" || return 0
         dev="$(docker volume inspect --format '{{index .Options "device"}}' "$volume" 2> /dev/null || true)"
         [[ "$dev" == '<no value>' ]] && dev=""
         [[ -n "$dev" && "$dev" != "$expected" ]] || return 0

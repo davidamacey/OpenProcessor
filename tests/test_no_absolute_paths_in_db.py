@@ -58,6 +58,8 @@ NOT_STORAGE_KEYS = frozenset(
         # passkey's public key (INTERFACE sections 3 and 4); none holds a path
         'user_key',
         'created_by_user_key',
+        # the integer key of the person who activated a config revision (``config_activations``)
+        'activated_by_user_key',
         'actor_user_key',
         'subject_user_key',
         'session_key',

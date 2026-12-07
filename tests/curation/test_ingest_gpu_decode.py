@@ -158,8 +158,8 @@ async def test_lazy_embedding_asks_for_no_crop_vectors(tmp_path, record_rows: Re
     [
         ('corrupt', 'decode_failed'),
         ('decoder', 'decode_failed'),
-        ('huge', 'decode_failed'),
-        ('over_budget', 'decode_failed'),
+        ('huge', 'too_large'),
+        ('over_budget', 'too_large'),
         ('gpu_memory', 'engine_unavailable'),
     ],
 )
@@ -197,13 +197,14 @@ async def test_a_photo_the_engine_does_not_answer_fails_by_what_a_retry_can_chan
 async def test_a_photo_too_large_for_the_engine_fails_alone_with_its_reason_in_words(
     tmp_path, status: str, words: str, record_rows: Record
 ) -> None:
-    """A photo no wait can fit is decided once: terminal ``decode_failed`` whose served reason says
-    what is too large (not the bare status word), never the retryable ``engine_unavailable``."""
+    """A photo no wait can fit is decided once: terminal ``too_large`` (not ``decode_failed``, which
+    says the file is damaged) whose served reason says what is too large (not the bare status word),
+    never the retryable ``engine_unavailable``."""
     svc, _triton, _engine, sizes = engine_service(tmp_path, status=status)
     big = register(sizes, _jpeg_bytes((640, 480), seed=31), (640, 480))
     result = await svc.ingest_batch(offline_files([big]), ['/x/big.jpg'])
     [photo] = result.results
-    assert (photo.status, photo.error_kind) == ('failed', 'decode_failed')
+    assert (photo.status, photo.error_kind) == ('failed', 'too_large')
     assert words in (photo.error or '')
     assert status in (photo.error or '')
     assert record_rows.photos == {}
