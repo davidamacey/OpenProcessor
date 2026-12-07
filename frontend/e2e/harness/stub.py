@@ -38,6 +38,8 @@ REPROCESS_VOCABULARY: dict = {
             ('region', 'Region stage'),
             ('vlm', 'Vision model'),
             ('embed', 'Compute vectors'),
+            ('faces', 'Faces'),
+            ('ocr', 'Text'),
         ]
     ],
     'filter_fields': [],
