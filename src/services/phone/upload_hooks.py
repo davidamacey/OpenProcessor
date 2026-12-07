@@ -20,11 +20,14 @@ first, the writes last).
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import TYPE_CHECKING, Final
 
 from src.config.phone import upload_max_bytes
 from src.core.logging import get_logger
+from src.domain.account_words import ACCOUNT_REFUSALS
+from src.schemas.curation.config_common import error_body
 from src.schemas.curation.phone_upload_hooks import (
     HookFileInfoChanges,
     HookHTTPResponse,
@@ -38,6 +41,7 @@ from src.services.phone.upload_refusal import UploadRefusedError, invalid_reques
 
 
 if TYPE_CHECKING:
+    from src.services.accounts import AccountRefusalError
     from src.services.phone.upload_access import UploadAccess
 
 logger = get_logger(__name__)
@@ -121,6 +125,26 @@ async def pre_finish(
             header={'OP-Image-Id': outcome.image_id, 'OP-Result': outcome.result}
         )
     )
+
+
+KEY_REFUSED_STATUSES: Final = (401, 403)
+
+
+def sign_in_refusal(refused: AccountRefusalError, hook_type: str) -> HookResponse:
+    """The hook answer for a call the app's sign-in check refused before the hook ran.
+
+    A 401 or 403 means the forwarded key will never be taken (none, dead, not active, without ``upload``):
+    the phone gets ``credential_refused``, the answer the service gives such a key itself. Any other refusal
+    (429, 503) reaches the phone with its own status, body and ``Retry-After``."""
+    reject = hook_type == PRE_CREATE
+    if refused.status in KEY_REFUSED_STATUSES:
+        return _refused(UploadRefusedError('credential_refused'), reject=reject)
+    header = {'Content-Type': 'application/json'}
+    if refused.retry_after is not None:
+        header['Retry-After'] = str(refused.retry_after)
+    body = {'detail': error_body(refused.code, ACCOUNT_REFUSALS[refused.code])}
+    sent = HookHTTPResponse(status_code=refused.status, body=json.dumps(body), header=header)
+    return HookResponse(http_response=sent, reject_upload=reject)
 
 
 def post_terminate(hook: HookRequest) -> HookResponse:

@@ -1,10 +1,12 @@
-"""The production access of the upload hooks, offline: the route as tusd calls it, with no dependency override,
-over chapter 13's key lookup, the library's owner and the person's quota (faked at those seams).
+"""The production access of the upload hooks, offline: the route as tusd calls it, with no dependency override and
+behind the app's own ``authenticate``, over chapter 13's key lookup, the library's owner and the person's quota
+(faked at those seams).
 
 A live device key is admitted with its own principal and its person's bytes left; a key that is unknown,
 malformed, revoked, expired, a service's, limited to one library, without the ``upload`` scope or of a person
 who is not active is refused as ``credential_refused``; another person's library is ``library_not_writable``;
-a body over the bytes left is ``quota_exceeded``.
+a body over the bytes left is ``quota_exceeded``. Each answer is a 200 hook answer, the sign-in check's refusals
+included: tusd turns any other status into a 500 the phone cannot tell from an outage.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.routing import APIRoute
 
 from phone._upload_world import (
@@ -31,10 +33,12 @@ from phone._upload_world import (
     headers,
     install_world,
 )
+from src.core import auth
 from src.db.repos import project_members
 from src.domain.account_records import KeyRecord
+from src.routers._access import required_scope, route_class
 from src.routers.internal import phone as route
-from src.services.accounts import AccountRefusalError, credentials, quota
+from src.services.accounts import AccountRefusalError, credentials, quota, rate_limits
 from src.services.accounts.device_connect import DEVICE_KEY_SCOPES
 from src.services.phone.upload_access import AccountUploadAccess, get_upload_access
 
@@ -75,6 +79,7 @@ class Accounts:
         self.usage: quota.Usage | Exception = quota.Usage(used_bytes=0, quota_bytes=None)
         self.secrets_looked_up: list[str] = []
         self.owner_reads_as: list[int] = []
+        self.failed_key: AccountRefusalError | None = None
 
 
 @pytest.fixture
@@ -100,7 +105,21 @@ def accounts(monkeypatch: pytest.MonkeyPatch) -> Accounts:
             raise a.usage
         return a.usage
 
+    async def nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def failed_key(*_args: Any, **_kwargs: Any) -> None:
+        if a.failed_key is not None:
+            raise a.failed_key
+
+    async def owner_is_pending() -> bool:
+        return False
+
     monkeypatch.setattr(credentials, 'lookup_key', lookup_key)
+    monkeypatch.setattr(credentials, 'touch_key', nothing)
+    monkeypatch.setattr(credentials, 'owner_is_pending', owner_is_pending)
+    monkeypatch.setattr(rate_limits, 'count', failed_key)
+    monkeypatch.setattr(auth, 'refresh_trusted_fronts', nothing)
     monkeypatch.setattr(credentials, 'person_tx', person_tx)
     monkeypatch.setattr(project_members, 'member_role', member_role)
     monkeypatch.setattr(quota, 'usage', usage)
@@ -120,14 +139,18 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def _app() -> FastAPI:
-    app = FastAPI()
+    """The app the way ``create_app`` builds it for this route: ``authenticate`` runs first, over the route table."""
+    app = FastAPI(dependencies=[Depends(auth.authenticate)])
+    auth.install_account_access(app, auth.AccessRules(route_class, required_scope))
     app.include_router(route.router)
     return app
 
 
-async def _create(authorization: str | None = DEVICE_AUTH, **header: str) -> dict[str, Any]:
+async def _create(
+    authorization: str | None = DEVICE_AUTH, hook: str = 'pre-create', **header: str
+) -> dict[str, Any]:
     body = {
-        'Type': 'pre-create',
+        'Type': hook,
         'Event': {
             'Upload': {'ID': '', 'Size': SIZE, 'MetaData': {}},
             'HTTPRequest': {
@@ -171,7 +194,7 @@ async def test_a_live_device_key_is_admitted_into_its_own_library(
     answer = await _create()
     assert 'RejectUpload' not in answer or answer['RejectUpload'] is False
     assert answer['ChangeFileInfo']['ID'].startswith(f'{world.device.device_key}-')
-    assert accounts.secrets_looked_up == [SECRET]
+    assert accounts.secrets_looked_up == [SECRET, SECRET], 'the sign-in check, then the service'
     assert accounts.owner_reads_as == [PRINCIPAL.person_key]
 
 
@@ -266,3 +289,33 @@ async def test_a_person_whose_quota_cannot_be_read_stores_nothing(
 ) -> None:
     accounts.usage = AccountRefusalError(403, 'user_not_active')
     assert _refusal(await _create()) == (413, 'quota_exceeded')
+
+
+@pytest.mark.asyncio
+async def test_a_dead_key_at_the_finish_is_refused_without_rejecting_a_finished_upload(
+    accounts: Accounts, world: World
+) -> None:
+    """``RejectUpload`` belongs to ``pre-create`` only (tusd hooks docs); the finish still answers 401."""
+    revoked: dict[str, Any] = {'revoked_at': NOW - dt.timedelta(minutes=1)}
+    accounts.key = dataclasses.replace(DEVICE_KEY, **revoked)
+    answer = await _create(hook='pre-finish')
+    assert 'RejectUpload' not in answer
+    sent = answer['HTTPResponse']
+    assert (sent['StatusCode'], json.loads(sent['Body'])['detail']['error']) == (
+        401,
+        'credential_refused',
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_rate_limited_dead_key_reaches_the_phone_as_the_429_with_its_wait(
+    accounts: Accounts, world: World
+) -> None:
+    accounts.key = None
+    accounts.failed_key = AccountRefusalError(429, 'too_many_attempts', retry_after=42)
+    answer = await _create()
+    assert answer['RejectUpload'] is True
+    sent = answer['HTTPResponse']
+    assert sent['StatusCode'] == 429
+    assert sent['Header']['Retry-After'] == '42'
+    assert json.loads(sent['Body'])['detail']['error'] == 'too_many_attempts'
