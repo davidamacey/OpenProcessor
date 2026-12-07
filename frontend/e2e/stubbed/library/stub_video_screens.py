@@ -94,6 +94,15 @@ def serve_video_viewer(
     """The viewer on the library with one video, `VIDEO_ID`, opened in it."""
     v = serve_viewer(stub)
     serve_video(stub, route='ok' if has_track else 'no_track')
+    # The search screen behind a search-context viewer reads its filters.
+    stub.on(
+        'GET',
+        r'/library/facets$',
+        library_model('Facets', fields={}, values_total={}),
+    )
+    stub.on('GET', r'/library/colours$', library_model('ColourChoices'))
+    # A listed moment shows its storyboard tile over the sheet the moment names.
+    stub.on('GET', r'/library/videos/[^/]+/storyboard/0\.jpg$', (200, TRANSPARENT_GIF, 'image/gif'))
     base = v.detail(VIDEO_ID)
     stub.on(
         'GET', rf'/library/photos/({VIDEO_ID})$', lambda _r, _m: {**base, 'media_kind': 'video'}

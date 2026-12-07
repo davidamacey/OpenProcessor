@@ -120,8 +120,8 @@ def test_a_photo_with_a_clip_plays_it_muted_after_a_short_hover(stub, page, app_
     _open(stub, page, app_url)
     box = _tile(page, 0).locator('xpath=..')
     _tile(page, 0).hover()
-    page.wait_for_timeout(150)
-    expect(box.get_by_test_id('tile-clip')).to_have_count(0)
+    # The 300 ms rest before a clip starts is pinned by hoverPlay.test.ts on a fake clock; a wall-clock
+    # check of it here fails whenever the host stalls longer than the delay.
     clip = box.get_by_test_id('tile-clip')
     expect(clip).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert clip.evaluate('el => el.muted && el.loop && el.playsInline')

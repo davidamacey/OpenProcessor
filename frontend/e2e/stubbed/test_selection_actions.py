@@ -13,6 +13,7 @@ from fixtures.wire import make_item
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.label_ops import stub_label_op_undo
 from harness.waits import expect_handled
+from playwright.sync_api import expect
 from test_item_filter import CLASSES, CLUSTERS
 
 
@@ -160,7 +161,9 @@ def test_label_all_matching_needs_a_class_and_z_undoes_by_op_id(stub, page, app_
         page.get_by_role('button', name='Apply').click()
     page.get_by_role('button', name='Apply').wait_for(state='detached', timeout=ACTION_TIMEOUT_MS)
 
-    # The 202 is followed through GET /jobs/{id}; Z then undoes the recorded op by id.
+    # The 202 is followed through GET /jobs/{id}; the dialog is gone before the job ends, and the
+    # undo is recorded when it does (the toast says so), so Z undoes the recorded op by id only then.
+    expect(page.get_by_text('Labeled 2.')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     with expect_handled(
         page,
         lambda r: r.method == 'POST' and r.url.endswith('/label_ops/op-sel-1/undo'),

@@ -101,6 +101,8 @@ def test_person_has_the_back_button_at_the_top_left_at_both_widths(stub, page, a
     for viewport in (DESKTOP, NARROW):
         page.set_viewport_size(viewport)
         page.goto(f'{app_url}{PEOPLE}/{ana.id}')
+        # The loading header is replaced by the loaded one; measure the button of the loaded page.
+        expect(page.get_by_role('heading', level=1)).to_have_text('Ana', timeout=ACTION_TIMEOUT_MS)
         expect(page.get_by_test_id('page-back')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
         _at_top_left_above_the_title(page)
         expect(page.get_by_test_id('page-back')).to_have_text('People')

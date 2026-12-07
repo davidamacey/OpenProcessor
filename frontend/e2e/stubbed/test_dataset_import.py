@@ -579,7 +579,15 @@ def test_reprocess_confirm_on_cluster_selection(stub, page, app_url):
     # Scope labels are the served reprocess vocabulary's.
     expect(dialog.get_by_test_id('reprocess-lock-rule')).to_have_count(0)
     expect(dialog.locator('fieldset label')).to_have_text(
-        ['Find objects', 'Find by description', 'Region stage', 'Vision model', 'Compute vectors']
+        [
+            'Find objects',
+            'Find by description',
+            'Region stage',
+            'Vision model',
+            'Compute vectors',
+            'Faces',
+            'Text',
+        ]
     )
     dialog.get_by_label('Region stage', exact=True).check()
     dialog.get_by_role('combobox').select_option('redetect')

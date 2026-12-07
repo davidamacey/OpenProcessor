@@ -203,18 +203,19 @@ def test_the_password_can_be_shown_while_typed_and_is_hidden_on_submit(
     expect(password).to_have_value('a very long pass phrase typed on a phone')
     _no_sideways_scroll(page)
     shot('login_password_shown')
-    # Read the type during the submit itself: the browser files the field at that moment.
+    # Read the type during the submit itself: the browser files the field at that moment. A sign-in
+    # leaves by a full page load, so the reading is kept in sessionStorage, which the new page shares.
     page.evaluate(
         """() => {
           const el = document.getElementById('signin-password');
-          el.form.addEventListener('submit', () => { window.__typeOnSubmit = el.type; });
+          el.form.addEventListener('submit', () => { sessionStorage.setItem('typeOnSubmit', el.type); });
         }"""
     )
     with expect_handled(page, lambda r: r.method == 'POST' and r.url.endswith('/auth/login')) as h:
         password.press('Enter')
-    assert page.evaluate('window.__typeOnSubmit') == 'password'
     assert json.loads(h.value.post_data)['password'] == 'a very long pass phrase typed on a phone'
     page.get_by_role('heading', name='Account').wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert page.evaluate("sessionStorage.getItem('typeOnSubmit')") == 'password'
 
 
 @pytest.mark.parametrize('viewport', VIEWPORTS)

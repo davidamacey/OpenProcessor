@@ -26,7 +26,7 @@ from src.config.smtp import smtp_settings
 from src.db.models.sharing import OUTBOX_KINDS
 from src.db.repos import notifications
 from src.domain.share_words import DIGEST_WINDOW
-from src.domain.wire_ids import parse_dashed
+from src.domain.wire_ids import parse_dashed, parse_wire
 
 
 if TYPE_CHECKING:
@@ -73,7 +73,10 @@ def digest_due(now: dt.datetime) -> dt.datetime:
 
 
 def _dashed(value: object) -> str:
-    found = parse_dashed(str(value))
+    """A photo's id as the payload keeps it (dashed), from its wire id (32 hex, what a photo's ``image_id`` is
+    everywhere it is served) or from the dashed form; any other spelling is refused."""
+    text = str(value)
+    found = parse_wire(text) or parse_dashed(text)
     if found is None:
         msg = 'photo ids must be wire ids'
         raise OutboxError(msg)
@@ -152,7 +155,7 @@ async def tell_photos_added(
     person, no photo, or while email is not set up.
 
     Raises:
-        OutboxError: a share id or photo id that is not a wire id.
+        OutboxError: a share id or photo id that is not a wire id (32 hex digits, or the dashed form).
     """
     people = sorted(set(user_keys))
     photos = sorted({_dashed(p) for p in image_ids})

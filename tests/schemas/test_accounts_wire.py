@@ -54,6 +54,7 @@ EXPECTED = {
     # setup and passkeys
     'SetupInfo',
     'SetupPasswordRequest',
+    'SetupPasskeyVerifyRequest',
     'PasskeyOptions',
     'PasskeyVerifyRequest',
     'PasskeyView',

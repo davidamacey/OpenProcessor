@@ -109,7 +109,10 @@ def test_a_search_result_opens_the_viewer_on_the_ranked_list(stub, page, app_url
     page.goto(f'{app_url}{LIBRARY_URL}/search?q=beach')
     page.get_by_test_id('search-grid').get_by_test_id('photo-tile').nth(2).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page).to_have_url(re.compile(r'/photo/p201906-00002\?context=search&q=beach$'))
+    # The search's served language travels with its words, so the viewer lists what the search listed.
+    expect(page).to_have_url(
+        re.compile(r'/photo/p201906-00002\?context=search&q=beach&language=en$')
+    )
     # the list is the search's, not the 1,204 photos of the timeline
     expect(page.get_by_test_id('viewer-position')).to_have_text(f'3 of {RESULTS}')
     page.keyboard.press('ArrowRight')
