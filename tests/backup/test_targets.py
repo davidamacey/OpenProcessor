@@ -711,3 +711,55 @@ def test_the_target_serves_the_bucket_facts_and_a_non_bucket_target_serves_null(
 
 def test_a_store_that_is_not_a_bucket_is_never_asked() -> None:
     assert asyncio.run(targets.read_bucket_facts(bucket=False)) is None
+
+
+# --- a second `backup now` while a job holds the backup group --------------------------------------
+
+ACTIVE_JOB = uuid.UUID('5d3c1b2a-7e4f-4a60-9b8d-0c1e2f3a4b5c')
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def _busy_start(monkeypatch: pytest.MonkeyPatch, *, kind: str | None, readable: bool) -> None:
+    async def target_or_404(_session: object, _target_id: str) -> TargetRow:
+        return _target()
+
+    async def start_job(*_a: object, **_k: object) -> None:
+        raise RequestRejectedError(
+            409, {'error': 'job_busy', 'message': 'busy', 'active_job_id': str(ACTIVE_JOB)}
+        )
+
+    async def get_job(*_a: object, **_k: object) -> object:
+        if not readable:
+            raise RequestRejectedError(404, {'error': 'job_not_found', 'message': 'no such job'})
+        return type('View', (), {'kind': kind})()
+
+    monkeypatch.setattr(targets, 'deployment_tx', lambda *_a, **_k: _Tx())
+    monkeypatch.setattr(targets, 'target_or_404', target_or_404)
+    monkeypatch.setattr(targets, 'start_job', start_job)
+    monkeypatch.setattr(targets, 'get_job', get_job)
+    monkeypatch.setattr(targets, 'acting_person', lambda: 7)
+
+
+def test_a_second_backup_now_answers_the_running_backup_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _busy_start(monkeypatch, kind=targets.JOB_KIND, readable=True)
+    ref = asyncio.run(targets.start_run(object(), str(TARGET_ID)))  # type: ignore[arg-type]
+    assert ref.id == str(ACTIVE_JOB)
+
+
+@pytest.mark.parametrize(('kind', 'readable'), [('backup_verify', True), (None, False)])
+def test_a_busy_job_the_caller_cannot_poll_is_a_409_not_a_dead_id(
+    monkeypatch: pytest.MonkeyPatch, kind: str | None, readable: bool
+) -> None:
+    _busy_start(monkeypatch, kind=kind, readable=readable)
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(targets.start_run(object(), str(TARGET_ID)))  # type: ignore[arg-type]
+    assert raised.value.status_code == 409

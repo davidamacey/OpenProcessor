@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,9 +14,12 @@ from src.services import about
 
 
 @pytest.fixture(autouse=True)
-def _no_build_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_build_identity(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for name in ('OP_BUILD_SHA', 'OP_BUILD_VERSION', 'OP_BUILD_DATE'):
         monkeypatch.delenv(name, raising=False)
+    about.get_settings.cache_clear()
+    yield
+    about.get_settings.cache_clear()
 
 
 def test_a_build_with_baked_identity_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:

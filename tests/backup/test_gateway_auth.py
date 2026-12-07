@@ -66,3 +66,19 @@ def test_the_commands_that_use_the_api_take_the_key_flag() -> None:
     parsed = cli.build_parser().parse_args(['now', '--api-key', KEY])
     assert parsed.api_key == KEY
     assert cli.build_parser().parse_args(['restore', 'latest', '--api-key', KEY]).api_key == KEY
+
+
+def test_a_refusal_with_a_message_prints_the_message_not_the_status_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV_KEY, KEY)
+    body = {'detail': {'error': 'job_busy', 'message': 'another backup job is already active'}}
+    monkeypatch.setattr(
+        gateway.httpx,
+        'Client',
+        functools.partial(
+            httpx.Client, transport=httpx.MockTransport(lambda _r: httpx.Response(409, json=body))
+        ),
+    )
+    with pytest.raises(gateway.GatewayError, match='another backup job is already active'):
+        gateway.ApiGateway().targets()

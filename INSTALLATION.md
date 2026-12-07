@@ -220,7 +220,7 @@ Every flag also has an environment variable (the flag wins).
 | `--local-only` | | keep Cropwright on `127.0.0.1` too; also switches an existing LAN install back |
 | `--lan` | | publish Cropwright on every interface; switches an existing `--local-only` install to the LAN (a plain re-run keeps what is installed) |
 | `--tls-cert FILE` / `--tls-key FILE` | `OP_TLS_CERT_FILE` / `OP_TLS_KEY_FILE` | your own certificate and its key for the LAN address, both or neither (copied to `secrets/tls`, HSTS on); without them a certificate signed by a local authority is made |
-| `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14` |
+| `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14`; Cropwright (5184 by default) moves to `N+584` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |

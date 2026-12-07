@@ -50,7 +50,7 @@
 #   --transcribe-url URL / --transcribe-token-file PATH   connect your OpenTranscribe server: the address goes
 #                                    to .env (OP_TRANSCRIBE_URL), the token file is copied to secrets/transcribe/token
 #   OP_BIND_ADDRESS / --bind         publish address (default 127.0.0.1)
-#   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+14
+#   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+14 (Cropwright, 5184, to N+584)
 #   OP_DATA_DIR / --data-dir DIR     keep the database, queue and upload-store data under DIR (absolute;
 #                                    an SSD); created if missing, the store owned by uid 1000
 #   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
@@ -2828,8 +2828,14 @@ WORDS
     # --- 7. Cropwright tier (the `cropwright` profile of the main compose project) ---
     setup_cropwright() {
         local port
-        port="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_PORT || true)"
-        [[ "$port" =~ ^[0-9]+$ ]] || port=5184
+        # Cropwright is the 5184 slot of the block whose base is 4600, so --port-base N puts it at
+        # N + 584; without a base an installed port is kept (an upgrade never moves it).
+        if [[ -n "${OP_PORT_BASE:-}" ]]; then
+            port=$((OP_PORT_BASE + 5184 - 4600))
+        else
+            port="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_PORT || true)"
+            [[ "$port" =~ ^[0-9]+$ ]] || port=5184
+        fi
         port="$(next_free_port "$port" "${TAKEN_PORTS}")" || die "no free port for Cropwright"
         OP_CROPWRIGHT_PORT="$port"
         env_set OP_CROPWRIGHT_PORT "$port"
@@ -3299,7 +3305,7 @@ Usage: setup-openprocessor.sh [options]
                           copied to secrets/transcribe/token, mode 600, and never printed. A re-run keeps both
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
                           address also narrows Cropwright to that interface
-  --port-base N           shift the 46xx port block to N..N+14
+  --port-base N           shift the 46xx port block to N..N+14 (Cropwright, 5184, to N+584)
   --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
   --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
   --extra-source-root ALIAS=DIR
@@ -3664,8 +3670,8 @@ EOF
         if [[ -n "$_OP_PROJECT_FLAG" ]] && ! validate_project_name "$_OP_PROJECT_FLAG"; then
             die "--project must match [a-z0-9][a-z0-9_-]* (got '${_OP_PROJECT_FLAG}')" "$EXIT_USAGE"
         fi
-        if [[ -n "$OP_PORT_BASE" ]] && { [[ ! "$OP_PORT_BASE" =~ ^[0-9]+$ ]] || ((OP_PORT_BASE < 1024 || OP_PORT_BASE > 65500)); }; then
-            die "--port-base must be a number in 1024..65500" "$EXIT_USAGE"
+        if [[ -n "$OP_PORT_BASE" ]] && { [[ ! "$OP_PORT_BASE" =~ ^[0-9]+$ ]] || ((OP_PORT_BASE < 1024 || OP_PORT_BASE > 64951)); }; then
+            die "--port-base must be a number in 1024..64951 (Cropwright sits at N+584)" "$EXIT_USAGE"
         fi
         if [[ -n "$GPU_PROFILE_FLAG" && ! "$GPU_PROFILE_FLAG" =~ ^(minimal|small|standard|full)$ ]]; then
             die "--profile must be minimal, small, standard or full" "$EXIT_USAGE"

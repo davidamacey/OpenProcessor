@@ -2,7 +2,7 @@
 
 The build identity is baked into the image (``OP_BUILD_VERSION``, ``OP_BUILD_SHA``,
 ``OP_BUILD_DATE`` build args, see the root ``Dockerfile``); a checkout without them reports the
-``VERSION`` file and no commit. The OCI image labels carry the same values for tools outside the
+``VERSION`` file (``Settings.api_version`` reads both) and no commit. The OCI image labels carry the same values for tools outside the
 app (https://github.com/opencontainers/image-spec/blob/main/annotations.md).
 """
 
@@ -33,7 +33,7 @@ def about_info(api_prefix: str) -> AboutInfo:
     sha = env_optional_str('OP_BUILD_SHA')
     return AboutInfo(
         product=PRODUCT,
-        release_version=env_optional_str('OP_BUILD_VERSION') or get_settings().api_version,
+        release_version=get_settings().api_version,
         commit=sha[:_SHORT_COMMIT] if sha else None,
         build_date=env_optional_str('OP_BUILD_DATE'),
         api_version='v1',

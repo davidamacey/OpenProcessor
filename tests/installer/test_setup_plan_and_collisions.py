@@ -234,3 +234,24 @@ def test_port_base_moves_the_whole_block(shimmed: Shimmed) -> None:
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
     assert (env['TRITON_HTTP_PORT'], env['API_PORT']) == ('4970', '4973')
+
+
+def test_port_base_moves_cropwright_with_the_block(shimmed: Shimmed) -> None:
+    """The default base 4600 maps Cropwright to 5184, so a base of N maps it to N + 584."""
+    result = configure(shimmed, '--port-base', '5700', tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert (env['API_PORT'], env['OP_CROPWRIGHT_PORT']) == ('5703', '6284')
+    assert env['OP_LOOPBACK_PORTS'] == '5703,6284'
+
+
+def test_a_rerun_without_a_port_base_keeps_the_cropwright_port_it_has(shimmed: Shimmed) -> None:
+    assert configure(shimmed, '--port-base', '5400', tiers='cropwright').returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(
+        env_path.read_text().replace('OP_CROPWRIGHT_PORT=5984', 'OP_CROPWRIGHT_PORT=5185')
+    )
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
+    result = configure(shimmed, tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
