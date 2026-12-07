@@ -506,8 +506,12 @@ def image_names(api: HttpApi) -> dict[str, str]:
 
 
 def box_write_limit(api: HttpApi) -> int:
-    """The most boxes one ``batch_box_state`` call may name, as ``GET regions/vocabulary`` serves it."""
-    return int(api.get('/regions/vocabulary')['limits']['max_boxes_per_write'])
+    """The most boxes one ``batch_box_state`` call may name, as ``GET regions/vocabulary`` serves it
+    (``region_profile.limits.max_boxes_per_write``; ``region_profile`` is null while no profile is active)."""
+    profile = api.get('/regions/vocabulary')['region_profile']
+    if profile is None:
+        raise RouteRefusedError('regions/vocabulary names no active region profile')
+    return int(profile['limits']['max_boxes_per_write'])
 
 
 def accept_boxes(api: HttpApi, matched: dict[str, tuple[str, str]]) -> None:
