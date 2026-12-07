@@ -255,3 +255,16 @@ def test_a_rerun_without_a_port_base_keeps_the_cropwright_port_it_has(shimmed: S
     result = configure(shimmed, tiers='cropwright')
     assert result.returncode == 0, result.stderr
     assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
+
+
+def test_an_upgrade_with_a_port_base_keeps_the_cropwright_port_it_has(shimmed: Shimmed) -> None:
+    """An installed Cropwright port is what people open (and what OP_PUBLIC_URL names): an upgrade
+    that passes the same --port-base again never moves it."""
+    assert configure(shimmed, '--port-base', '5400', tiers='cropwright').returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(
+        env_path.read_text().replace('OP_CROPWRIGHT_PORT=5984', 'OP_CROPWRIGHT_PORT=5185')
+    )
+    result = configure(shimmed, '--port-base', '5400', tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_CROPWRIGHT_PORT'] == '5185'
