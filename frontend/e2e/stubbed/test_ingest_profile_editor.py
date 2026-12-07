@@ -231,7 +231,8 @@ def test_a_conflict_offers_reload_and_keep_my_edits(stub, page, app_url):
 
 def test_the_breadcrumb_and_the_sidebar_name_ingest_policy(stub, page, app_url):
     """The editor has no list page of its own: the middle crumb goes to Ingest policy (which
-    lists the profiles) and the settings sidebar marks Ingest policy, not General."""
+    lists the profiles) and the settings sidebar marks Ingest policy, not General; on a phone the
+    sections list offers it."""
     state = {'doc': doc()}
     stub_editor(stub, state)
     open_editor(page, app_url)
@@ -240,8 +241,14 @@ def test_the_breadcrumb_and_the_sidebar_name_ingest_policy(stub, page, app_url):
     current = page.get_by_test_id('sidebar-nav').locator('[aria-current="page"]')
     expect(current).to_have_text('Ingest policy')
     page.set_viewport_size({'width': 430, 'height': 1000})
-    expect(page.get_by_test_id('sidebar-select')).to_have_value('ingest-policy')
+    # Below 768 px the sections are a list the Settings control opens; Ingest policy is one of its rows.
+    to_list = page.get_by_test_id('settings-to-list')
+    expect(to_list).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     look(page, 'editor-breadcrumb')
+    to_list.click()
+    expect(
+        page.get_by_test_id('settings-list').get_by_role('link', name='Ingest policy')
+    ).to_have_attribute('href', '/p/default/settings/ingest-policy')
 
 
 def no_sideways_scroll(page) -> bool:
