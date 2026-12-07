@@ -18,6 +18,7 @@ from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.repos.identity_text_claims import IN_SCOPE, TEXT_CLAIM
+from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
 from src.db.repos.search_copy import photos_holding_object_text
 from src.db.repos.text_search import count_box_text, put_line_text
 
@@ -28,21 +29,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-LINE_OVERLAP: Final = 0.5
-"""The share of a whole-photo line that lies inside a box for the line to count as text on it."""
-
 _KEYS = ARRAY(BigInteger())
 
-# A line and a box are ``[x1, y1, x2, y2]`` in the photo's frame (``text_lines.box_norm``,
-# ``box_state.bbox``; SQL arrays count from 1). The line goes when the area it shares with one box is
-# at least LINE_OVERLAP of its own area. Boxes of any state count: a rejected plate box still marks
-# where the text is. ix_text_lines_photo_key (photo), the items' primary key, uq_box_state_item_box.
-LINE_ON_BOX = (
-    'greatest(0, least(tl.box_norm[3], b.bbox[3]) - greatest(tl.box_norm[1], b.bbox[1])) '
-    '* greatest(0, least(tl.box_norm[4], b.bbox[4]) - greatest(tl.box_norm[2], b.bbox[2])) '
-    '>= :share * (tl.box_norm[3] - tl.box_norm[1]) * (tl.box_norm[4] - tl.box_norm[2]) '
-    'AND (tl.box_norm[3] - tl.box_norm[1]) * (tl.box_norm[4] - tl.box_norm[2]) > 0'
-)
+# The line rule is src.db.repos.line_on_box. ix_text_lines_photo_key (photo), the items' primary key,
+# uq_box_state_item_box.
 DROP_OVERLAPPING_LINES: Final = text(
     'DELETE FROM text_lines tl USING items i, box_state b '  # nosec B608 constant fragments only
     'WHERE i.project_id = :project AND i.item_key = ANY(:items) AND b.item_key = i.item_key '
