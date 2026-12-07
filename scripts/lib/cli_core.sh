@@ -236,15 +236,22 @@ cmd_faces() {
 # user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL: look at people, stop or
 # restore one, or end their sessions, through the same script. No password is ever asked for or passed here:
 # a person sets theirs on the page a setup link opens.
-# _user_web_app_flag -> --no-web-app when this install has no cropwright tier: its setup link may then name
-# only OP_PUBLIC_URL, never the Cropwright port of another install.
-_user_web_app_flag() {
-    [[ ",$(_env_value COMPOSE_PROFILES)," == *,cropwright,* ]] || echo --no-web-app
+# _user_link_flags -> the flags of a link command: nothing when this install has the cropwright tier (its
+# page serves the link); otherwise --no-web-app and --api-url, this install's own API address (API_PORT and
+# OP_BIND_ADDRESS of its .env, 127.0.0.1 when published on every address), where the link is redeemed when
+# no OP_PUBLIC_URL names a page. It never names the Cropwright port of another install.
+_user_link_flags() {
+    [[ ",$(_env_value COMPOSE_PROFILES)," == *,cropwright,* ]] && return 0
+    local port bind
+    port="$(_env_value API_PORT)"
+    bind="$(_env_value OP_BIND_ADDRESS)"
+    case "$bind" in '' | 0.0.0.0 | 127.*) bind=127.0.0.1 ;; esac
+    echo --no-web-app --api-url "http://${bind}:${port:-4603}"
 }
 
 cmd_user() {
-    local web_flag
-    web_flag="$(_user_web_app_flag)"
+    local -a link_flags
+    read -r -a link_flags <<< "$(_user_link_flags)"
     local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
     local sub="${1:-}"
     case "$sub" in
@@ -257,14 +264,14 @@ cmd_user() {
             if (($#)); then
                 log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link ${web_flag:+"$web_flag"}
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link ${link_flags[@]+"${link_flags[@]}"}
             ;;
         reset-link)
             shift
             if (($# != 1)); then
                 log_error "reset-link takes one email; $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1" ${web_flag:+"$web_flag"}
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1" ${link_flags[@]+"${link_flags[@]}"}
             ;;
         list)
             shift

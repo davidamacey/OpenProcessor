@@ -373,7 +373,10 @@ replaced. Never port-forward the port to the internet; for remote access see
 Everyone signs in. The installer makes the **install owner** (the first account) and, when the stack is healthy,
 prints the owner's one-time setup link: open it, choose a password (or a passkey) and you are in. Run
 `./openprocessor user setup-link` for a fresh link if you lost it; `./openprocessor user reset-link EMAIL` does the
-same for any other person, the owner included. The owner's link comes only from the server's terminal. The built-in
+same for any other person, the owner included. The owner's link comes only from the server's terminal. An install without the web app
+(no `cropwright` tier) and without `OP_PUBLIC_URL` has no page to open: the command still makes the link and
+prints its token with the two API calls that redeem it at this install's own API address (`GET` and
+`POST /curation/auth/setup/{token}/password`), and the line that adds the web app or sets `OP_PUBLIC_URL`. The built-in
 library and the inference routes that store results belong to the install owner; other people get their own
 libraries. The commands, in one place:
 

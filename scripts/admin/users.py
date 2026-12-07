@@ -29,7 +29,9 @@ import asyncio
 import sys
 import uuid
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
+from src.config.accounts import is_loopback_address
 from src.config.env import env_optional_str
 from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
 from src.domain.access import USER_STATES
@@ -61,13 +63,53 @@ def _refused(exc: AccountRefusalError, what: str) -> int:
     return EXIT_REFUSED
 
 
-async def make_link(email: str | None, *, web_app: bool = True) -> int:
+def _api_redeem_steps(api_url: str, token: str) -> list[str]:
+    """What to run to redeem ``token`` against the install's own API when no page serves the link.
+
+    The setup routes are public (``GET`` and ``POST /curation/auth/setup/{token}``, ``/password``); the
+    cross-site rule wants the API's own origin on a non-browser POST (``src/core/csrf.py``).
+    """
+    api = api_url.rstrip('/')
+    route = f'{api}/curation/auth/setup/{token}'
+    body = '{"password": "CHOOSE_A_PASSWORD", "email": "you@example.test", "display_name": "Owner"}'
+    beyond_here = not is_loopback_address(urlsplit(api).hostname or '')
+    notes = (
+        [
+            (
+                'The API is published beyond this computer and takes a password only over https, so these '
+                'calls are refused until an https front is in front of it or OP_PUBLIC_URL names an https '
+                'address.'
+            )
+        ]
+        if beyond_here
+        else []
+    )
+    return [
+        'This install has no web app and no OP_PUBLIC_URL, so no page opens this link. The token is',
+        f'  {token}',
+        f"and it is redeemed at this install's own API ({api}) from this computer:",
+        f"  curl -sS '{route}'",
+        '    (shows who the link is for and the shortest password)',
+        f"  curl -sS -X POST '{route}/password' -H 'Origin: {api}' \\",
+        f"       -H 'Content-Type: application/json' --data '{body}'",
+        '    (chooses the password; the owner gives an email too; the answer signs the owner in)',
+        *notes,
+        (
+            'To get the page instead, add the web app (./setup-openprocessor.sh --tiers <your tiers>,'
+            'cropwright) or set OP_PUBLIC_URL in .env to the address that serves it and restart the api '
+            '(INSTALLATION.md, Sign-in, HTTPS and single sign-on).'
+        ),
+    ]
+
+
+async def make_link(email: str | None, *, web_app: bool = True, api_url: str | None = None) -> int:
     base = setup_base_url(web_app=web_app)
-    if base is None:
+    if base is None and api_url is None:
         print(
-            'no link made: this install has no web app (cropwright tier) and no OP_PUBLIC_URL, so no address '
-            'serves the setup page. Add the tier (./setup-openprocessor.sh --tiers <your tiers>,cropwright) or '
-            'set OP_PUBLIC_URL to the address that serves it, then run this again.',
+            'no link made: this install has no web app (cropwright tier) and no OP_PUBLIC_URL, and no API '
+            'address was given (--api-url), so nothing can say where to redeem it. Run it as '
+            './openprocessor user setup-link, which knows this install, or add the web app or set '
+            'OP_PUBLIC_URL.',
             file=sys.stderr,
         )
         return EXIT_REFUSED
@@ -83,7 +125,10 @@ async def make_link(email: str | None, *, web_app: bool = True) -> int:
     print(
         f'Setup link for {user.email or "the install owner"} (valid until {link.expires_at:%Y-%m-%d %H:%M} UTC):'
     )
-    print(f'{base}/setup/{link.token}')
+    if base is not None:
+        print(f'{base}/setup/{link.token}')
+    elif api_url is not None:
+        print('\n'.join(_api_redeem_steps(api_url, link.token)))
     return 0
 
 
@@ -155,6 +200,10 @@ def main(argv: list[str] | None = None) -> int:
             action='store_true',
             help='this install has no cropwright tier: name only OP_PUBLIC_URL, never a Cropwright port',
         )
+        link_parser.add_argument(
+            '--api-url',
+            help="this install's own API address: without a web app or OP_PUBLIC_URL the link is redeemed there",
+        )
     reset.add_argument('email')
     people = commands.add_parser('list', help='every person, newest first')
     people.add_argument('--state', choices=USER_STATES, help='only people in this state')
@@ -168,9 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     bind_script_actor('admin users')
     match args.command:
         case 'setup-link':
-            run = make_link(None, web_app=not args.no_web_app)
+            run = make_link(None, web_app=not args.no_web_app, api_url=args.api_url)
         case 'reset-link':
-            run = make_link(args.email, web_app=not args.no_web_app)
+            run = make_link(args.email, web_app=not args.no_web_app, api_url=args.api_url)
         case 'list':
             run = list_people(args.state)
         case 'disable':
