@@ -13,11 +13,15 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.config.crop_encoder import CROP_ENCODERS, DEFAULT_CROP_SIZE
-from src.config.env import env_choice, env_str
+from src.config.env import env_choice, env_optional_str, env_str
 
 
 def _read_version() -> str:
-    """Read version from VERSION file at project root."""
+    """The version the API serves: the build's baked ``OP_BUILD_VERSION`` (a dev build says what it
+    is), else the VERSION file at the project root, which the release step bumps."""
+    baked = env_optional_str('OP_BUILD_VERSION')
+    if baked:
+        return baked
     version_file = Path(__file__).resolve().parent.parent.parent / 'VERSION'
     try:
         return version_file.read_text().strip()
