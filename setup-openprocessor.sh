@@ -2828,13 +2828,12 @@ WORDS
     # --- 7. Cropwright tier (the `cropwright` profile of the main compose project) ---
     setup_cropwright() {
         local port
-        # Cropwright is the 5184 slot of the block whose base is 4600, so --port-base N puts it at
-        # N + 584; without a base an installed port is kept (an upgrade never moves it).
-        if [[ -n "${OP_PORT_BASE:-}" ]]; then
-            port=$((OP_PORT_BASE + 5184 - 4600))
-        else
-            port="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_PORT || true)"
-            [[ "$port" =~ ^[0-9]+$ ]] || port=5184
+        # An installed port is what people open and what OP_PUBLIC_URL names, so an upgrade never
+        # moves it, with or without --port-base. A new install takes the 5184 slot of the block whose
+        # base is 4600, so --port-base N puts it at N + 584.
+        port="$(read_env_var "${OP_DIR}/.env" OP_CROPWRIGHT_PORT || true)"
+        if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+            port=$((${OP_PORT_BASE:-4600} + 5184 - 4600))
         fi
         port="$(next_free_port "$port" "${TAKEN_PORTS}")" || die "no free port for Cropwright"
         OP_CROPWRIGHT_PORT="$port"
