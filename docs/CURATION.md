@@ -592,7 +592,10 @@ ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off` everywher
 does not set `identity_text` is not affected. In a library the text read on a photo's objects is part
 of the photo's word-search document, so the library's word search finds a plate; no share, link, guest
 answer or share zip carries it today (a per-share switch is planned), and an export carries it only
-with its include option.
+with its include option. Turning plate reading off removes the stored plate readings and the plate-box
+text lines from word search; the image-meaning half of search (`q=`, the photo encoder) can still
+match characters that are visible in a photo, the same way it matches any visible text, and copy text
+is never hidden.
 
 `GET /curation/projects/{project}/identity_text/policy` answers the mode, the ceiling, the effective
 mode, the modes this build offers and the revision (0 and mode `raw` while the project has no
