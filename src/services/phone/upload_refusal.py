@@ -25,6 +25,7 @@ _STATUS: Final[dict[str, int]] = {
     'digest_mismatch': 422,
     'format_undetected': 422,
     'upload_too_large': 413,
+    'photo_too_large': 413,
     'quota_exceeded': 413,
     'storage_unavailable': 503,
 }

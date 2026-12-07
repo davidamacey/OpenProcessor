@@ -29,6 +29,7 @@ from src.clients.photo_path_errors import (
     PhotoPathRefusedError,
     PhotoPathUnavailableError,
 )
+from src.config import frame_engine
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.library_files import NewPhotoFile
@@ -38,6 +39,7 @@ from src.domain.gps_track import TRACKS_READER_VERSION
 from src.domain.video_codec import facts_of_streams
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
 from src.services.classes.registry import get_class_registry
+from src.services.curation.ingest_models import ERROR_KIND_TOO_LARGE
 from src.services.curation.uploaded_ingest import ERROR_KIND_KEEP_FAILED, ingest_uploaded
 from src.services.library.metadata.bundles import (
     MotionMember,
@@ -83,11 +85,15 @@ async def _adopt(admitted: Admitted, path: str) -> AdoptAnswer:
 
 
 def _refusal_of_failed(error_kind: str | None, *, is_video: bool) -> UploadRefusedError:
-    """What a file the ingest could not take is told to the phone: a busy store is a retry later and
-    anything else is a file
+    """What a file the ingest could not take is told to the phone: a busy store is a retry later, a photo
+    above the engine's size limits has its own code and the limit in its words, and anything else is a file
     that does not read as what it is (a photo or a video) and will not read on another try."""
     if error_kind == ERROR_KIND_KEEP_FAILED:
         return UploadRefusedError('storage_unavailable')
+    if error_kind == ERROR_KIND_TOO_LARGE:
+        return UploadRefusedError(
+            'photo_too_large', phone_words.photo_too_large_words(frame_engine.max_message_mib())
+        )
     words = phone_words.UPLOAD_UNREADABLE_VIDEO_WORDS if is_video else None
     return UploadRefusedError('format_undetected', words)
 
@@ -168,7 +174,8 @@ async def finish_upload(admitted: Admitted, path: str) -> UploadOutcome:
     """Take the finished file at ``path`` (tusd's own file) into the library.
 
     Raises :class:`UploadRefusedError`: ``digest_mismatch``, ``upload_original_unknown`` (a member whose
-    original is gone), ``format_undetected`` (not a photo or a video that reads) or ``storage_unavailable`` (retry later).
+    original is gone), ``format_undetected`` (not a photo or a video that reads), ``photo_too_large`` (a
+    photo above the engine's limits) or ``storage_unavailable`` (retry later).
     """
     of = admitted.facts.of
     photo_key = None if of is None else await original_key(admitted)

@@ -36,6 +36,7 @@ from src.clients.photo_path_errors import (
     PhotoPathRefusedError,
     PhotoPathUnavailableError,
 )
+from src.config import frame_engine
 from src.core.exceptions import EngineUnavailableError
 from src.domain import phone_words
 from src.services.curation.ingest_models import IngestResult
@@ -132,6 +133,16 @@ async def test_a_video_that_does_not_read_is_refused_in_words_about_a_video(worl
         'format_undetected',
         phone_words.UPLOAD_UNREADABLE_VIDEO_WORDS,
     )
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_engine_refuses_for_its_size_is_refused_as_too_large_not_unreadable(
+    world: World,
+) -> None:
+    world.ingest = IngestResult(status='failed', error='big', error_kind='too_large')
+    status, code, message = refusal_of(await create(finish()))
+    assert (status, code) == (413, 'photo_too_large')
+    assert f'{frame_engine.max_message_mib()} MiB' in message
 
 
 @pytest.mark.asyncio

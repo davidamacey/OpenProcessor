@@ -322,6 +322,7 @@ def test_every_refusal_code_has_a_sentence_and_is_an_error_code() -> None:
         'photo_withheld',
         'digest_mismatch',
         'upload_too_large',
+        'photo_too_large',
         'upload_role_invalid',
         'upload_original_unknown',
         'library_not_writable',

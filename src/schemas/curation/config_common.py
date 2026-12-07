@@ -311,6 +311,7 @@ ErrorCode = Literal[
     'sync_type_unknown',
     'photo_withheld',
     'digest_mismatch',
+    'photo_too_large',
     'upload_role_invalid',
     'upload_original_unknown',
     'library_not_writable',
