@@ -236,7 +236,15 @@ cmd_faces() {
 # user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL: look at people, stop or
 # restore one, or end their sessions, through the same script. No password is ever asked for or passed here:
 # a person sets theirs on the page a setup link opens.
+# _user_web_app_flag -> --no-web-app when this install has no cropwright tier: its setup link may then name
+# only OP_PUBLIC_URL, never the Cropwright port of another install.
+_user_web_app_flag() {
+    [[ ",$(_env_value COMPOSE_PROFILES)," == *,cropwright,* ]] || echo --no-web-app
+}
+
 cmd_user() {
+    local web_flag
+    web_flag="$(_user_web_app_flag)"
     local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
     local sub="${1:-}"
     case "$sub" in
@@ -249,14 +257,14 @@ cmd_user() {
             if (($#)); then
                 log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link ${web_flag:+"$web_flag"}
             ;;
         reset-link)
             shift
             if (($# != 1)); then
                 log_error "reset-link takes one email; $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1"
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1" ${web_flag:+"$web_flag"}
             ;;
         list)
             shift

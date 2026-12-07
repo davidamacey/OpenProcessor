@@ -30,7 +30,8 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
-from src.config.phone import PhoneSettings
+from src.config.env import env_optional_str
+from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
 from src.domain.access import USER_STATES
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.services.accounts import AccountRefusalError, admin, audit, setup_links
@@ -44,9 +45,15 @@ EXIT_REFUSED = 1
 PAGE = 100
 
 
-def link_url(token: str) -> str:
-    """The page a person opens: the server's public address, else Cropwright on loopback."""
-    return f'{PhoneSettings.from_env().server_url.rstrip("/")}/setup/{token}'
+def setup_base_url(*, web_app: bool) -> str | None:
+    """Where this install serves the setup page: ``OP_PUBLIC_URL``, else its own Cropwright on loopback.
+
+    An install without the web app and without a public address serves no setup page; naming Cropwright's
+    default port there would point at another install, so it has no address (``None``).
+    """
+    if not web_app and env_optional_str(PUBLIC_URL_VAR) is None:
+        return None
+    return PhoneSettings.from_env().server_url.rstrip('/')
 
 
 def _refused(exc: AccountRefusalError, what: str) -> int:
@@ -54,7 +61,16 @@ def _refused(exc: AccountRefusalError, what: str) -> int:
     return EXIT_REFUSED
 
 
-async def make_link(email: str | None) -> int:
+async def make_link(email: str | None, *, web_app: bool = True) -> int:
+    base = setup_base_url(web_app=web_app)
+    if base is None:
+        print(
+            'no link made: this install has no web app (cropwright tier) and no OP_PUBLIC_URL, so no address '
+            'serves the setup page. Add the tier (./setup-openprocessor.sh --tiers <your tiers>,cropwright) or '
+            'set OP_PUBLIC_URL to the address that serves it, then run this again.',
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
     try:
         made = await setup_links.issue_from_terminal(email)
     except AccountRefusalError as exc:
@@ -67,7 +83,7 @@ async def make_link(email: str | None) -> int:
     print(
         f'Setup link for {user.email or "the install owner"} (valid until {link.expires_at:%Y-%m-%d %H:%M} UTC):'
     )
-    print(link_url(link.token))
+    print(f'{base}/setup/{link.token}')
     return 0
 
 
@@ -129,10 +145,16 @@ async def revoke_sessions(email: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser('setup-link', help="the install owner's setup link")
+    setup = commands.add_parser('setup-link', help="the install owner's setup link")
     reset = commands.add_parser(
         'reset-link', help='a new setup link for the person with this email'
     )
+    for link_parser in (setup, reset):
+        link_parser.add_argument(
+            '--no-web-app',
+            action='store_true',
+            help='this install has no cropwright tier: name only OP_PUBLIC_URL, never a Cropwright port',
+        )
     reset.add_argument('email')
     people = commands.add_parser('list', help='every person, newest first')
     people.add_argument('--state', choices=USER_STATES, help='only people in this state')
@@ -146,9 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     bind_script_actor('admin users')
     match args.command:
         case 'setup-link':
-            run = make_link(None)
+            run = make_link(None, web_app=not args.no_web_app)
         case 'reset-link':
-            run = make_link(args.email)
+            run = make_link(args.email, web_app=not args.no_web_app)
         case 'list':
             run = list_people(args.state)
         case 'disable':

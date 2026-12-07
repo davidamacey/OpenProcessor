@@ -50,6 +50,26 @@ def test_setup_link_makes_the_owners_first_link_and_audits_it(
     assert len(owner_world.flows) == 1
 
 
+def test_without_a_web_app_or_public_address_no_link_is_made_and_the_reason_is_plain(
+    owner_world: World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PUBLIC_URL')
+    owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
+    assert script.main(['setup-link', '--no-web-app']) == 1
+    captured = capsys.readouterr()
+    assert 'no web app' in captured.err
+    assert '5184' not in captured.out + captured.err
+    assert owner_world.flows == []
+
+
+def test_a_public_address_names_the_page_even_without_a_web_app(
+    owner_world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
+    assert script.main(['setup-link', '--no-web-app']) == 0
+    assert 'https://photos.example.test/setup/' in capsys.readouterr().out
+
+
 def test_the_link_opens_the_setup_page(
     owner_world: World, client: TestClient, capsys: pytest.CaptureFixture[str]
 ) -> None:
