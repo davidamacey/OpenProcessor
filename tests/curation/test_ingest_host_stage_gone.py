@@ -8,11 +8,11 @@ import asyncio
 import inspect
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from _content_fake import offline_files
+from fastapi import FastAPI, Request
 from PIL import Image
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -58,7 +58,15 @@ async def test_an_ingest_without_a_usable_engine_is_engine_unavailable_and_decod
 
 
 def test_engine_unavailable_answers_503_with_retry_after_and_its_code() -> None:
-    request = cast('Any', SimpleNamespace(url=SimpleNamespace(path='/curation/ingest')))
+    request = Request(
+        {
+            'type': 'http',
+            'method': 'POST',
+            'path': '/curation/ingest',
+            'headers': [],
+            'app': FastAPI(),
+        }
+    )
     response = asyncio.run(engine_unavailable_response(request, EngineUnavailableError('down')))
     assert response.status_code == 503
     assert int(response.headers['retry-after']) > 0

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 import grpc
 import pytest
 from fake_clock import ManualClock
+from fastapi import FastAPI, Request
 from tritonclient.utils import InferenceServerException
 
 from curation.engine_fakes import Engine
@@ -83,7 +84,9 @@ async def test_a_single_image_the_engine_keeps_refusing_is_a_503_naming_the_stag
     assert named is not None
     assert named.startswith(f'stage=engine cause=slab attempts={world.engine.tries} waited_s=')
 
-    request = cast('Any', SimpleNamespace(url=SimpleNamespace(path='/ingest/image')))
+    request = Request(
+        {'type': 'http', 'method': 'POST', 'path': '/ingest/image', 'headers': [], 'app': FastAPI()}
+    )
     response = await engine_unavailable_response(request, caught.value)
     assert response.status_code == 503
     assert response.headers['Retry-After'] == '5'
