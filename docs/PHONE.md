@@ -45,6 +45,13 @@ twice and carries on after the app was closed or the network dropped. Settings:
 | Download originals from iCloud (iPhone, on) | Fetch originals that are only in iCloud, so the library holds the original |
 | Picture cache | How much space browsing may keep on the phone (1, 2, 5 or 10 GB) |
 
+A video backs up the same way as a photo, up to `OP_PHONE_UPLOAD_MAX_BYTES` (4 GiB by default; the upload resumes
+after a break). When the last byte is in, the server tells a video from a photo by the first bytes of the file (an MP4,
+QuickTime or 3GP container), keeps the original and registers it in the library at once, the same way the library
+scan does; its analysis runs later on the media worker. The answer is the same as for a photo: the video's id, and
+`ingested`, or `duplicate` when the library already holds exactly that file. The clip of a Live Photo is a part of
+its photo, not a video of its own. Video types other than MP4, QuickTime and 3GP are not accepted by the library.
+
 On iPhone the system decides when background work runs; on Android about every 6 hours at best. "Back up now"
 is the sure way. When it would send a hundred photos and videos or more, it asks first and shows how many.
 
@@ -104,7 +111,7 @@ and the last error, and "Forget" to end its key.
 |---|---|
 | The server cannot be reached | Check both ports are open (`./openprocessor network status`). "This server's certificate is not the one this phone was connected to": scan the code on the Phones page again |
 | Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
-| A photo shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
+| A photo or video shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused when the upload starts (the upload service answers `413` in plain text, `ERR_MAX_SIZE_EXCEEDED`, before the server's own check runs; the app shows it as a refusal, not a retry); a photo above what the image engine reads (`OP_FRAME_ENGINE_MAX_MESSAGE_MIB`, default 256 MiB for one photo file) is refused when it has arrived as "too large for this server to read", with the limit in the sentence; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
 | The phone was forgotten | Pair it again |
 
 To report a problem, use the list in [phone_device_testing.md](phone_device_testing.md#report-a-problem).
