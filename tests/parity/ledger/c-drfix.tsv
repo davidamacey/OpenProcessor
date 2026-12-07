@@ -1,0 +1,2 @@
+# Lane c-drfix: owner setup asks for the email on both ways, so the passkey setup test is renamed.
+tests/auth/test_passkeys.py::test_a_setup_link_makes_a_passkey_only_account_and_signs_it_in	gone: renamed test_a_setup_link_makes_a_passkey_only_account_with_the_typed_email_and_signs_it_in (the passkey way now takes the typed email)

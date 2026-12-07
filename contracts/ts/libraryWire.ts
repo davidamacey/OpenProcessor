@@ -4307,8 +4307,20 @@ export interface SetupLinkAnswer {
   warning: string | null;
 }
 
+export interface SetupPasskeyVerifyRequest {
+  display_name: string | null;
+  email: string | null;
+  flow_id: string;
+  credential: Record<string, unknown>;
+}
+
 export interface SetupPasswordRequest {
+  display_name: string | null;
+  email: string | null;
   password: string;
+}
+
+export interface SetupProfile {
   display_name: string | null;
   email: string | null;
 }

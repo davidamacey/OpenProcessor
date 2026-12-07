@@ -512,7 +512,7 @@ async def _link(world: World, user_key: int) -> str:
 
 
 @pytest.mark.asyncio
-async def test_a_setup_link_makes_a_passkey_only_account_and_signs_it_in(
+async def test_a_setup_link_makes_a_passkey_only_account_with_the_typed_email_and_signs_it_in(
     client: TestClient, world: World, store: Store
 ) -> None:
     person = world.add_user(state='pending', password_hash=None, email=None)
@@ -521,13 +521,23 @@ async def test_a_setup_link_makes_a_passkey_only_account_and_signs_it_in(
     options = served['options']
     assert base64url_to_bytes(options['user']['id']) == person.id.bytes
     auth = SoftAuthenticator()
+    credential = auth.create(options)
+    refused = _post(
+        client, f'{SETUP}/{token}/passkey/verify', flow_id=served['flow_id'], credential=credential
+    )
+    assert (refused.status_code, refused.json()['detail']['error']) == (422, 'email_required')
+    assert store.passkeys == {}
     done = _post(
         client,
         f'{SETUP}/{token}/passkey/verify',
         flow_id=served['flow_id'],
-        credential=auth.create(options),
+        credential=credential,
+        display_name='Ben',
+        email='ben@example.test',
     )
     assert done.status_code == 200, done.text
+    stored = world.users[person.user_key]
+    assert (stored.email, stored.display_name) == ('ben@example.test', 'Ben')
     body = done.json()
     assert body['auth_method'] == 'setup'
     assert body['user']['passkey_count'] == 1

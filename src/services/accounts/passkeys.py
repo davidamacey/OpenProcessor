@@ -351,6 +351,9 @@ async def setup_register(
     credential: dict[str, Any],
     origin: str | None,
     context: audit.AuditContext,
+    *,
+    display_name: str | None = None,
+    email: str | None = None,
 ) -> setup_links.SetupResult:
     """Redeem a setup link with a passkey: the passkey is stored, the person is activated and signed in.
 
@@ -362,26 +365,38 @@ async def setup_register(
     )
     link = await setup_links.read(token, context)
     user = link.user
+    setup_links.require_email(user, email)
     now = sessions.utc_now()
     flow = await _consume(flow_id, KIND_REGISTER, now)
     if flow.user_key != user.user_key or flow.session_key is not None:
         raise _failed()
     found = await _verify_registration(credential, flow, party)
-    async with credential_tx('passkey setup') as session:
-        if (
-            await accounts.redeem_setup_flow(session, setup_links.token_digest(token), now)
-            != user.user_key
-        ):
-            raise AccountRefusalError(404, 'setup_link_invalid')
-        done = await setup_links.finish(session, user, context, now, method='passkey')
-        row = await _store(session, user.user_key, found, now)
-        acted = audit.AuditContext(
-            ip=context.ip,
-            user_agent=context.user_agent,
-            actor_user_key=user.user_key,
-            session_id=done.issued.session_id,
-        )
-        await _audit_added(session, acted, user.user_key, row)
+    try:
+        async with credential_tx('passkey setup') as session:
+            if (
+                await accounts.redeem_setup_flow(session, setup_links.token_digest(token), now)
+                != user.user_key
+            ):
+                raise AccountRefusalError(404, 'setup_link_invalid')
+            done = await setup_links.finish(
+                session,
+                user,
+                context,
+                now,
+                method='passkey',
+                display_name=display_name,
+                email=email,
+            )
+            row = await _store(session, user.user_key, found, now)
+            acted = audit.AuditContext(
+                ip=context.ip,
+                user_agent=context.user_agent,
+                actor_user_key=user.user_key,
+                session_id=done.issued.session_id,
+            )
+            await _audit_added(session, acted, user.user_key, row)
+    except IntegrityError:
+        raise AccountRefusalError(409, 'email_taken') from None
     return replace(done, passkeys=done.passkeys + 1)
 
 

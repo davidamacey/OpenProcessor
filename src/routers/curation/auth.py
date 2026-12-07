@@ -49,6 +49,7 @@ from src.schemas.curation.accounts import (
     ReauthRequest,
     SessionInfo,
     SetupInfo,
+    SetupPasskeyVerifyRequest,
     SetupPasswordRequest,
     UserSelf,
 )
@@ -323,7 +324,7 @@ async def setup_passkey_options(
 @global_router.post('/auth/setup/{token}/passkey/verify', response_model=SessionInfo, tags=['auth'])
 async def setup_passkey_verify(
     token: str,
-    body: PasskeyVerifyRequest,
+    body: SetupPasskeyVerifyRequest,
     request: Request,
     response: Response,
     _secure: SecureTransport,
@@ -335,6 +336,8 @@ async def setup_passkey_verify(
         body.credential,
         request.headers.get('origin'),
         request_context(request),
+        display_name=body.display_name,
+        email=body.email,
     )
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')

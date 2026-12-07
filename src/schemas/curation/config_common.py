@@ -343,6 +343,7 @@ ErrorCode = Literal[
     'password_common',
     'setup_link_invalid',
     'email_taken',
+    'email_required',
     'owner_protected',
     'last_sign_in_method',
     'passkey_unavailable',
