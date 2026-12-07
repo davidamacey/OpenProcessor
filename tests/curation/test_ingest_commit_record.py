@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
+from curation.ingest_fakes import bound_recipe
 from src.config import DetectionProfile
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.analysers import config_sha256
@@ -31,7 +32,6 @@ from src.services.curation.ingest_index import (
     commit_group,
 )
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
-from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates.content_key import content_image_id
 
@@ -67,7 +67,7 @@ def _service(*, later: tuple[DetectionProfile, ...] = (), mode: str = 'all') -> 
         profile=_profile(A, 'primary'),
         later_profiles=later,
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode=mode)),
-        recipe=curation_recipe(),
+        recipe=bound_recipe(),
         location_policy=location_policy,
     )
 

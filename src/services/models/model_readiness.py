@@ -19,7 +19,7 @@ from src.config.faces import (
     faces_enabled,
 )
 from src.config.installed_tiers import installed_tiers
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ def active_core_models() -> list[str]:
     The image engines always. The text tower only for MobileCLIP: the PE text tower has an
     ONNX Runtime fallback (``src/clients/pe_encoder.py``), the MobileCLIP one has none.
     """
-    core = core_encoder()
+    core = install_encoder()
     names = [core.frame.model, core.crop.model]
     if core.key == 'mobileclip':
         names.append(core.text_model)
@@ -72,7 +72,7 @@ def _configured_or_default() -> list[str]:
     if configured:
         return configured
     models = get_settings().models
-    core = core_encoder()
+    core = install_encoder()
     wanted = [
         models.YOLO_MODEL,
         FRAME_ENGINE_FACE_DETECTOR,

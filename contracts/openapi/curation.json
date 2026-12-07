@@ -22174,6 +22174,50 @@
         "title": "EncoderMismatchSpace",
         "type": "object"
       },
+      "EncoderOption": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "built": true,
+            "encoder": "mobileclip",
+            "label": "MobileCLIP2-S2"
+          }
+        ],
+        "properties": {
+          "built": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether this install has built its models (only a built one may be chosen); null when the model server cannot be asked.",
+            "title": "Built"
+          },
+          "encoder": {
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Encoder",
+            "type": "string"
+          },
+          "label": {
+            "description": "The encoder as a person reads it.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encoder",
+          "label",
+          "built"
+        ],
+        "title": "EncoderOption",
+        "type": "object"
+      },
       "EncoderProgress": {
         "additionalProperties": false,
         "examples": [
@@ -36747,24 +36791,57 @@
         "additionalProperties": false,
         "examples": [
           {
+            "chosen_encoder": "mobileclip",
+            "chosen_label": "MobileCLIP2-S2",
             "encoder": "pe",
-            "install_encoder": "mobileclip",
-            "install_label": "MobileCLIP2-S2",
+            "install_encoder": "pe",
+            "install_label": "PE-Core L/14-336",
             "job_ids": [],
             "label": "PE-Core L/14-336",
             "model": "pe_core_l14_336@1",
-            "reason": "This library's photos were embedded with PE-Core L/14-336; this install serves MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "options": [
+              {
+                "built": true,
+                "encoder": "pe",
+                "label": "PE-Core L/14-336"
+              },
+              {
+                "built": true,
+                "encoder": "mobileclip",
+                "label": "MobileCLIP2-S2"
+              }
+            ],
+            "reason": "This library's photos were embedded with PE-Core L/14-336; it is set to MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "revision": 7,
             "state": "switch_needed"
           }
         ],
         "properties": {
+          "chosen_encoder": {
+            "description": "The encoder the library chose (the install's until it chooses): what its vectors are re-embedded with.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Chosen Encoder",
+            "type": "string"
+          },
+          "chosen_label": {
+            "description": "The same, as a person reads it.",
+            "title": "Chosen Label",
+            "type": "string"
+          },
           "encoder": {
             "description": "The library's encoder: `pe` or `mobileclip`.",
             "title": "Encoder",
             "type": "string"
           },
           "install_encoder": {
-            "description": "The install's library encoder: `pe` or `mobileclip`.",
+            "description": "The install's encoder (`OP_CORE_ENCODER`): the default of a library.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
             "title": "Install Encoder",
             "type": "string"
           },
@@ -36791,6 +36868,14 @@
             "title": "Model",
             "type": "string"
           },
+          "options": {
+            "description": "Both encoders, each with whether this install has built it.",
+            "items": {
+              "$ref": "#/components/schemas/EncoderOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
           "progress": {
             "anyOf": [
               {
@@ -36807,6 +36892,11 @@
             "title": "Reason",
             "type": "string"
           },
+          "revision": {
+            "description": "The library settings revision the choice was read at: the `expected_revision` of a `PUT`.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "state": {
             "enum": [
               "ready",
@@ -36822,14 +36912,51 @@
           "encoder",
           "label",
           "model",
+          "chosen_encoder",
+          "chosen_label",
           "install_encoder",
           "install_label",
+          "options",
+          "revision",
           "state",
           "reason",
           "progress",
           "job_ids"
         ],
         "title": "LibraryEncoder",
+        "type": "object"
+      },
+      "LibraryEncoderChoice": {
+        "additionalProperties": false,
+        "description": "The body of ``PUT {L}/encoder``.",
+        "examples": [
+          {
+            "encoder": "mobileclip",
+            "expected_revision": 7
+          }
+        ],
+        "properties": {
+          "encoder": {
+            "description": "`pe` or `mobileclip`; it must be built on this install.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Encoder",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the last read; a stale one is 409 `revision_conflict`.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "encoder",
+          "expected_revision"
+        ],
+        "title": "LibraryEncoderChoice",
         "type": "object"
       },
       "LibraryFilter": {
@@ -117849,7 +117976,7 @@
     },
     "/curation/projects/{project}/library/encoder": {
       "get": {
-        "description": "The model this library's photos were embedded with, the model this install serves, and the\nstate of the re-embed between them.",
+        "description": "The model this library's photos were embedded with, the model it chose, the models this\ninstall has built, and the state of the re-embed between them.",
         "operationId": "get_library_encoder_curation_projects__project__library_encoder_get",
         "parameters": [
           {
@@ -117889,11 +118016,83 @@
           "Curation",
           "Library encoder"
         ]
+      },
+      "put": {
+        "description": "Choose this library's encoder (`pe` or `mobileclip`) and start the re-embed to it: no\nre-ingest, no restart. The library's owner only (404 for anyone else). 202 when builds were\nqueued; 200 when there was nothing to queue (the library is already on it). 409\n`encoder_fixed` for the built-in library, 409 `encoder_not_built` when this install has not\nbuilt the encoder's models, 409 `revision_conflict` when `expected_revision` is behind, 503\nwhile the models cannot be loaded; the switch's own refusals are those of `re_embed`.",
+        "operationId": "choose_library_encoder_curation_projects__project__library_encoder_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "8-190 characters; a repeat answers the first job.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 190,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "8-190 characters; a repeat answers the first job.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryEncoderChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryEncoder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Library Encoder",
+        "tags": [
+          "Curation",
+          "Library encoder"
+        ]
       }
     },
     "/curation/projects/{project}/library/encoder/re_embed": {
       "post": {
-        "description": "Re-embed this library's photos, boxes and objects with the encoder of this install: no\nre-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is\nnothing to queue. A space of the encoder that the library held and retired is built again from\nnothing. 409 `embedding_capacity_unknown` when the counts cannot be read, 409\n`embedding_space_state` while the old vectors of a wanted space are still being cleared (start\nthe re-embed again when that finishes).",
+        "description": "Re-embed this library's photos, boxes and objects with the encoder it chose: no\nre-ingest, nothing else changes. 202 when builds were queued; 200 with the status when there is\nnothing to queue. A space of the encoder that the library held and retired is built again from\nnothing. 409 `embedding_capacity_unknown` when the counts cannot be read, 409\n`embedding_space_state` while the old vectors of a wanted space are still being cleared (start\nthe re-embed again when that finishes).",
         "operationId": "re_embed_library_curation_projects__project__library_encoder_re_embed_post",
         "parameters": [
           {

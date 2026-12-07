@@ -1,9 +1,11 @@
-"""The encoder of the library side: one deployment choice, read from the model catalogue.
+"""The encoders of the library side, read from the model catalogue: ``pe`` or ``mobileclip``.
 
-``OP_CORE_ENCODER`` is ``pe`` (the default) or ``mobileclip``. It picks the frame, crop and text
-encoders of the core routes (``/embed``, ``/analyze``, ``/search``, core ``/ingest``, core
-duplicates) and of every library project (``kind: "library"``). Workspaces (curation projects) stay
-PE only and never read this module.
+:func:`encoder_of` gives the frame, crop and text encoders of either family. Which family a caller
+uses is the caller's to name: the core routes (``/embed``, ``/analyze``, ``/search``, core
+``/ingest``, core duplicates) and the built-in ``core`` library use :func:`install_encoder`
+(``OP_CORE_ENCODER``, also the default of a new library and what the installer builds); a library
+project uses its own choice (:func:`src.services.library.encoder_choice.library_encoder`).
+Workspaces (curation projects) stay PE only and never read this module.
 
 Every number of a row (size, width, resize rule, pad) comes from ``examples/embedding/catalog.tsv``
 through :func:`load_catalog`; the only things fixed here are which catalogue rows each choice uses
@@ -117,6 +119,8 @@ def _use(row: NewModelVersion, model: str, target: Target) -> EncoderUse:
     )
 
 
+#: The two families, in the order a choice lists them.
+ENCODER_KEYS: tuple[CoreKey, ...] = ('pe', 'mobileclip')
 #: What a person is told the library's encoder is called.
 ENCODER_LABELS: dict[str, str] = {'pe': 'PE-Core L/14-336', 'mobileclip': 'MobileCLIP2-S2'}
 
@@ -145,7 +149,7 @@ def encoder_name_of_space(space: str) -> str:
 
 
 def require_frame_space(stored_space: str) -> None:
-    """Refuse a query of the served core encoder against the stored frame space ``stored_space``.
+    """Refuse a query of the core routes' encoder against the core library's frame space ``stored_space``.
 
     The stored space follows the encoder the ``db-migrate`` step ran with; the query vector is made
     by the encoder this process was started with. When they differ (a half-finished switch) the
@@ -155,7 +159,7 @@ def require_frame_space(stored_space: str) -> None:
     Raises:
         EmbeddingSpaceError: the stored space is not the served encoder's frame space.
     """
-    served = core_encoder()
+    served = install_encoder()
     if stored_space == served.frame.space:
         return
     msg = (
@@ -168,10 +172,20 @@ def require_frame_space(stored_space: str) -> None:
     raise EmbeddingSpaceError('encoder_mismatch', msg, status=409)
 
 
-def core_encoder() -> CoreEncoder:
-    """The encoders of the core routes for the deployment's ``OP_CORE_ENCODER``."""
+def install_encoder() -> CoreEncoder:
+    """The encoders of the deployment's ``OP_CORE_ENCODER``: the core routes, the ``core`` library,
+    and the default of a library that has not chosen."""
+    return encoder_of(TritonModelConfig.CORE_ENCODER)
+
+
+def encoder_of(key: CoreKey) -> CoreEncoder:
+    """The frame, crop and text encoders of the family ``key``.
+
+    Raises:
+        CoreEncoderError: the catalogue has no available row the family needs.
+    """
     models = TritonModelConfig
-    if models.CORE_ENCODER == 'pe':
+    if key == 'pe':
         crop_key, crop_version = CROP_ENCODERS[models.PE_CROP_SIZE]
         return CoreEncoder(
             key='pe',
@@ -186,3 +200,14 @@ def core_encoder() -> CoreEncoder:
         crop=_use(row, models.CLIP_IMAGE_MODEL, 'crop'),
         text_model=models.CLIP_TEXT_MODEL,
     )
+
+
+def encoder_models(encoder: CoreEncoder) -> tuple[str, ...]:
+    """The Triton models a library on ``encoder`` calls: its frame, crop and text encoders."""
+    return tuple(dict.fromkeys((encoder.frame.model, encoder.crop.model, encoder.text_model)))
+
+
+def built_encoders(installed: frozenset[str]) -> list[CoreKey]:
+    """The families whose every model is among ``installed`` (the models Triton lists as serving
+    or loadable, :func:`src.services.models.model_readiness.installed_models`), in a fixed order."""
+    return [k for k in ENCODER_KEYS if set(encoder_models(encoder_of(k))) <= installed]

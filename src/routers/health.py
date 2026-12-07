@@ -31,7 +31,7 @@ from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
 from src.db.session import system_actor
 from src.services import core_library
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
 from src.services.library.video import transcript_link
 from src.services.models.model_readiness import (
@@ -181,7 +181,7 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
         if problem:
             bad = [{'name': settings.PE_CROP_MODEL, 'state': 'MISCONFIGURED', 'reason': problem}]
             return False, problem, bad
-    core = core_encoder()
+    core = install_encoder()
     if core.key == 'mobileclip' and core.frame.model in required:
         problem = encoder_input_problem(
             await TritonControlService().get_model_config(core.frame.model), core.frame.model
@@ -322,7 +322,7 @@ def root() -> dict[str, Any]:
     """
     settings = get_settings()
     faces_on = faces_enabled()
-    core = core_encoder()
+    core = install_encoder()
 
     return {
         'service': 'Visual AI API',

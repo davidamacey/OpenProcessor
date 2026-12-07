@@ -1,4 +1,4 @@
-"""A library whose spaces are PE, an install on MobileCLIP, and the snapshot the switch reads.
+"""A library whose spaces are PE, set to MobileCLIP, and the snapshot the switch reads.
 
 Shared by the switch tests and the library encoder route tests: the rows are plain data, no
 database. ``spaces`` are the library's rows, ``runs`` the newest run view of each wanted space.
@@ -80,6 +80,7 @@ def run(
 def snapshot(
     spaces: list[repo.SpaceRow], runs: dict[Target, dict[str, Any]] | None = None
 ) -> switch.Snapshot:
+    """The snapshot of a library whose chosen encoder is MobileCLIP (settings revision 3)."""
     wanted = [switch.Wanted(t, 'mobileclip2_s2', 2, KEY_CLIP) for t in TARGETS]
     frame_model = repo.ModelVersionRow(
         id=uuid.uuid4(),
@@ -100,4 +101,4 @@ def snapshot(
         licence='apache-2.0',
         status='available',
     )
-    return switch.Snapshot(spaces, wanted, runs or {}, dict(SUBJECTS), frame_model)
+    return switch.Snapshot(spaces, wanted, runs or {}, dict(SUBJECTS), frame_model, 'mobileclip', 3)

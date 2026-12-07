@@ -4,8 +4,9 @@
 picture, ``POST /models/{name}/test`` and the core ``/ingest`` routes send the client's bytes (or a
 file the engine reads by its key) to the engine once and read the products back. Nothing here decodes
 a picture. The plan of every call is built by :func:`engine_plan` from the branch vocabulary of
-:mod:`src.domain.processing_plan`; the frame and crop encoders come from
-:func:`src.services.core_encoder.core_encoder` (``OP_CORE_ENCODER``).
+:mod:`src.domain.processing_plan`; the frame and crop encoders of the core routes come from
+:func:`src.services.core_encoder.install_encoder` (``OP_CORE_ENCODER``); a library caller passes its
+own encoder (``encoder=``, :mod:`src.services.library.encoder_choice`).
 
 Mapping, engine output to the answer field (the engine's tensors are in
 :mod:`src.domain.frame_engine_wire`, ``BRANCH_OUTPUTS``):
@@ -47,7 +48,7 @@ from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
 from src.domain.quality_signals import face_sharpness
-from src.services.core_encoder import EncoderUse, core_encoder
+from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
 from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
 from src.services.models.triton_control import TritonControlService
 from src.services.near_duplicates.candidates import unit_rows
@@ -170,8 +171,9 @@ class Engine:
 # --- the plan ----------------------------------------------------------------------------------
 
 
-def _use(target: Target) -> EncoderUse:
-    enc = core_encoder()
+def _use(target: Target, encoder: CoreEncoder | None = None) -> EncoderUse:
+    """The ``target`` encoder of ``encoder``; ``None`` is the core routes' (the install's)."""
+    enc = install_encoder() if encoder is None else encoder
     return enc.frame if target == 'frame' else enc.crop
 
 
@@ -188,12 +190,12 @@ def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
 
 
 def frame_embed_spec() -> wire.EmbedSpec:
-    """The whole-frame encoder of the deployment's ``OP_CORE_ENCODER``."""
+    """The whole-frame encoder of the core routes (``OP_CORE_ENCODER``)."""
     return embed_spec_of(_use('frame'))
 
 
 def crop_embed_spec() -> wire.CropEmbedSpec:
-    """The crop encoder of the deployment's ``OP_CORE_ENCODER``."""
+    """The crop encoder of the core routes (``OP_CORE_ENCODER``)."""
     return crop_spec_of(_use('crop'))
 
 
@@ -249,10 +251,12 @@ def engine_plan(
     face_regions: Sequence[Sequence[float]] = (),
     has_boxes: bool = False,
     crop_embed: wire.CropEmbedSpec | None = None,
+    encoder: CoreEncoder | None = None,
 ) -> wire.EnginePlan:
     """The plan for ``branches`` (names of :data:`src.domain.processing_plan.BRANCHES`), each with the
-    spec this deployment runs it at (``crop_embed`` overrides the core encoder's crop spec: the
-    curation search by picture stays on PE whatever ``OP_CORE_ENCODER`` says).
+    spec this deployment runs it at. The frame and crop encoders are ``encoder``'s (a library's own),
+    the core routes' when ``None``; ``crop_embed`` overrides the crop spec (the search by picture
+    passes the bound project's).
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
@@ -273,8 +277,10 @@ def engine_plan(
     return wire.EnginePlan(
         branches=engine_branches,
         detector=detector,
-        embed=frame_embed_spec() if 'embed_frame' in chosen else None,
-        crop_embed=(crop_embed or crop_embed_spec()) if 'embed_crops' in chosen else None,
+        embed=embed_spec_of(_use('frame', encoder)) if 'embed_frame' in chosen else None,
+        crop_embed=(crop_embed or crop_spec_of(_use('crop', encoder)))
+        if 'embed_crops' in chosen
+        else None,
         faces=face_spec(face_confidence, face_regions) if 'faces' in chosen else None,
         ocr=ocr_spec() if 'ocr' in chosen else None,
     )
@@ -501,24 +507,27 @@ async def run(
 # --- the products ------------------------------------------------------------------------------
 
 
-def _vectors(out: dict[str, Any], name: str, target: Target) -> np.ndarray:
+def _vectors(
+    out: dict[str, Any], name: str, target: Target, encoder: CoreEncoder | None = None
+) -> np.ndarray:
     """The L2-normalized ``[n, dim]`` vectors of output ``name``, checked against the encoder's width.
 
     Raises:
-        RequestRejectedError: 502 ``encoder_width_mismatch``, the width is not the deployment encoder's.
+        RequestRejectedError: 502 ``encoder_width_mismatch``, the width is not the encoder's.
     """
     raw = np.asarray(out[name], np.float32)
-    use = _use(target)
+    use = _use(target, encoder)
     dim = raw.shape[-1] if raw.ndim >= 2 else raw.size
     if raw.size and dim != use.width:
         raise width_mismatch(target, int(dim), use.width, use.space)
     return unit_rows(raw.reshape(-1, use.width)) if raw.size else raw.reshape(0, use.width)
 
 
-def frame_vector(eng: Engine) -> np.ndarray:
-    """The whole-frame vector, L2-normalized, ``encoder_width`` long."""
+def frame_vector(eng: Engine, encoder: CoreEncoder | None = None) -> np.ndarray:
+    """The whole-frame vector, L2-normalized, as wide as ``encoder``'s (the core routes' when
+    ``None``)."""
     eng.require('embed_frame')
-    vector: np.ndarray = _vectors(eng.outputs, wire.WHOLE_EMBEDDING, 'frame')[0]
+    vector: np.ndarray = _vectors(eng.outputs, wire.WHOLE_EMBEDDING, 'frame', encoder)[0]
     return vector
 
 

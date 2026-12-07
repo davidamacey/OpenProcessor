@@ -10,7 +10,10 @@ import numpy as np
 from PIL import Image
 
 from src.config import CurationConfig, DetectionProfile
+from src.services.core_encoder import install_encoder
 from src.services.curation.ingest import CurationIngestService
+from src.services.curation.ingest_library import is_library
+from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 
 
 #: The network input size of the primary profile these tests build.
@@ -133,9 +136,16 @@ def _make_service(
         later_profiles=later_profiles,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
+        recipe=bound_recipe(),
     )
     _attach_engine(svc, triton, detections)
     return svc, triton
+
+
+def bound_recipe() -> IngestRecipe:
+    """The recipe of the bound project, as ``with_library_settings`` builds it for a library that
+    never chose an encoder (the install's); a workspace's PE."""
+    return curation_recipe(install_encoder() if is_library() else None)
 
 
 async def adopted_context(

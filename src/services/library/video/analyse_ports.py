@@ -35,9 +35,11 @@ from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
 from src.domain.wire_ids import to_wire
 from src.services import engine_inference
+from src.services.core_encoder import encoder_of
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.jobs.service import SYSTEM_REQUESTER
 from src.services.library import settings as library_settings
+from src.services.library.encoder_choice import chosen_key
 from src.services.library.people.face_switch import faces_on
 from src.services.library.video import analyse_stills, job_common, lifecycle, storyboard_job
 from src.services.library.video.analyse_job import CopyState, Ports
@@ -378,7 +380,11 @@ async def open_ports(
 
     async def poster(jpeg: bytes) -> analyse_stills.PosterResult | None:
         return await analyse_stills.poster(
-            jpeg, pool=photo_engine, project_key=project_key, image_id=image_id
+            jpeg,
+            pool=photo_engine,
+            project_key=project_key,
+            image_id=image_id,
+            encoder=encoder_of(chosen_key(db.values)),
         )
 
     return Ports(

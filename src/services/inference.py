@@ -14,7 +14,7 @@ import numpy as np
 
 from src.config import get_settings
 from src.services.clip_text_encoder import clip_text_encoder
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 from src.utils.cache import get_text_cache
 
 
@@ -45,7 +45,7 @@ class InferenceService:
         text: str,
         use_cache: bool = True,
     ) -> np.ndarray:
-        """Encode text with the text encoder of ``core_encoder().key``.
+        """Encode text with the text encoder of ``install_encoder().key``.
 
         Args:
             text: Query text
@@ -55,7 +55,7 @@ class InferenceService:
             L2-normalized vector, as wide as the core encoder (1,024 for ``pe``, 512 for
             ``mobileclip``)
         """
-        enc = core_encoder()
+        enc = install_encoder()
         cache = get_text_cache()
         cache_key = hashlib.sha256(f'{enc.key}:{text}'.encode()).hexdigest()
         if use_cache:

@@ -12,6 +12,7 @@ import dataclasses
 
 import pytest
 from curation.engine_fakes import engine_service
+from curation.ingest_fakes import bound_recipe
 
 from src.config import footprint
 from src.config.env import EnvError
@@ -23,7 +24,7 @@ from src.services.curation.ingest_library import (
     LibraryPhoto,
     library_rows,
 )
-from src.services.curation.ingest_recipe import CoreFlags, core_recipe, curation_recipe
+from src.services.curation.ingest_recipe import CoreFlags, core_recipe
 
 
 FULL = ('detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals')
@@ -44,13 +45,13 @@ def test_the_footprint_decides_whether_ingest_is_staged(
 ) -> None:
     monkeypatch.setenv('OP_FOOTPRINT', name)
     assert footprint.staged_ingest() is staged
-    assert curation_recipe().staged is staged
+    assert bound_recipe().staged is staged
     assert core_recipe(CoreFlags()).staged is staged
 
 
 def test_an_install_with_no_footprint_is_not_staged() -> None:
     assert footprint.staged_ingest() is False
-    assert curation_recipe().staged is False
+    assert bound_recipe().staged is False
 
 
 def test_the_setting_wins_over_the_footprint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,7 +75,7 @@ def test_a_library_plan_off_the_tiny_footprint_is_unchanged(
 ) -> None:
     monkeypatch.setenv('OP_FOOTPRINT', name)
     svc, *_ = engine_service(tmp_path)
-    svc.recipe = curation_recipe()
+    svc.recipe = bound_recipe()
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     assert plan.branches == FULL
     assert plan.faces is not None
@@ -84,7 +85,7 @@ def test_a_library_plan_off_the_tiny_footprint_is_unchanged(
 def test_a_staged_library_plan_leaves_the_faces_and_the_text_out(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
     svc, *_ = engine_service(tmp_path)
-    svc.recipe = curation_recipe()
+    svc.recipe = bound_recipe()
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     assert plan.branches == STAGED
     assert plan.faces is None
@@ -94,7 +95,7 @@ def test_a_staged_library_plan_leaves_the_faces_and_the_text_out(tmp_path, monke
 def test_staged_changes_no_workspace_plan(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
     svc, *_ = engine_service(tmp_path)
-    svc.recipe = curation_recipe()
+    svc.recipe = bound_recipe()
     assert ingest_gpu_decode.ingest_engine_plan(svc).branches == (
         'detect',
         'embed_frame',
@@ -103,12 +104,12 @@ def test_staged_changes_no_workspace_plan(tmp_path, monkeypatch) -> None:
 
 
 def test_a_recipe_defers_only_what_the_install_would_have_read(monkeypatch) -> None:
-    staged = dataclasses.replace(curation_recipe(), staged=True)
+    staged = dataclasses.replace(bound_recipe(), staged=True)
     assert staged.defers_faces()
     assert staged.defers_text()
     assert not staged.runs_faces()
     assert not staged.runs_text()
-    plain = curation_recipe()
+    plain = bound_recipe()
     assert not plain.defers_faces()
     assert not plain.defers_text()
     assert plain.runs_text()

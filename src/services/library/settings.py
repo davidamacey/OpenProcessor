@@ -105,6 +105,10 @@ class LibraryValues:
     health_check_minutes: int = 60
     health_check_share: float = 0.05
     video_transcript: bool = False
+    encoder: str | None = None
+    """The library's encoder, ``pe`` or ``mobileclip``; ``None`` is the install's ``OP_CORE_ENCODER``. Set only by
+    ``PUT {L}/encoder`` (:func:`set_encoder`), never by the settings patch;
+    :func:`src.services.library.encoder_choice.chosen_key` is the one reader."""
     home_model_cut: str | None = None
     """A machine key (never patched, never on the wire): the fingerprint of the home the events were last cut with
     (:mod:`src.services.library.graph.home_cut`)."""
@@ -418,6 +422,31 @@ async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> Lib
             lookup_available=available,
             plates=plates,
         )
+
+
+async def set_encoder(
+    session: AsyncSession, project_id: uuid.UUID, encoder: str, expected_revision: int
+) -> LibraryValues:
+    """Store the library's encoder choice (``PUT {L}/encoder``); every other key stays. 409
+    ``revision_conflict`` when ``expected_revision`` is not the row's revision."""
+    async with project_tx(session, project_id):
+        row = await repo.get_settings(session, project_id, for_update=True)
+        stored = {} if row is None else row.library
+        try:
+            saved = await repo.put_settings(
+                session,
+                project_id,
+                expected_revision=expected_revision,
+                changes={'library': {**stored, 'encoder': encoder}},
+            )
+        except RevisionConflictError as exc:
+            raise rejection(
+                409,
+                'revision_conflict',
+                'the library settings changed since you loaded them',
+                current_revision=exc.current_revision,
+            ) from exc
+        return values_of(saved.library, saved.revision)
 
 
 async def patch_settings(

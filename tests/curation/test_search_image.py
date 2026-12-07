@@ -111,7 +111,7 @@ def test_happy_path_sends_the_engine_one_call_with_the_pe_crop_plan(client):
     ((photo, plan, boxes),) = client.engine.calls
     assert photo == data
     assert plan.branches == ('embed_crops',)
-    assert plan.crop_embed == crop_embed_spec()
+    assert plan.crop_embed == crop_embed_spec(None)
     assert boxes.tolist() == [[0.0, 0.0, 1.0, 1.0]]
     assert client.calls.vectors[0].startswith('[1.0,0.0,0.0')
     assert client.calls.transactions == 1
@@ -126,7 +126,7 @@ def test_no_core_encoder_setting_changes_the_plan(
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
-    assert plan.crop_embed == crop_embed_spec()
+    assert plan.crop_embed == crop_embed_spec(None)
 
 
 def test_item_target_does_not_report_a_matched_box(client):

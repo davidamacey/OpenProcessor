@@ -58,7 +58,7 @@ def test_setting_unset_is_pe_and_a_bad_value_names_the_variable() -> None:
 
 def test_the_pe_row(choose: Callable[[str], None]) -> None:
     choose('pe')
-    enc = ce.core_encoder()
+    enc = ce.install_encoder()
     assert enc.key == 'pe'
     assert (enc.frame.model, enc.frame.size, enc.frame.recipe, enc.frame.fill, enc.frame.width) == (
         TritonModelConfig.PE_IMAGE_MODEL,
@@ -79,13 +79,13 @@ def test_the_pe_crop_row_follows_the_crop_size(
 ) -> None:
     choose('pe')
     monkeypatch.setattr(TritonModelConfig, 'PE_CROP_SIZE', 336)
-    crop = ce.core_encoder().crop
+    crop = ce.install_encoder().crop
     assert (crop.size, crop.space) == (336, PE_CROP_336)
 
 
 def test_the_mobileclip_row(choose: Callable[[str], None]) -> None:
     choose('mobileclip')
-    enc = ce.core_encoder()
+    enc = ce.install_encoder()
     assert enc.key == 'mobileclip'
     assert enc.frame.model == enc.crop.model == TritonModelConfig.CLIP_IMAGE_MODEL
     assert (enc.frame.size, enc.frame.recipe, enc.frame.fill, enc.frame.width) == (
@@ -108,7 +108,7 @@ def test_the_mobileclip_row(choose: Callable[[str], None]) -> None:
 @pytest.mark.parametrize('key', ['pe', 'mobileclip'])
 def test_every_recipe_a_row_gives_is_in_the_wire(choose: Callable[[str], None], key: str) -> None:
     choose(key)
-    enc = ce.core_encoder()
+    enc = ce.install_encoder()
     assert enc.frame.recipe in wire.FRAME_RECIPES
     assert enc.crop.recipe in wire.CROP_RECIPES
 

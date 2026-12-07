@@ -33,10 +33,11 @@ library on the other encoder is `switch_needed` and its only way out is to follo
    (`encoder_guard.served_build_for(target, encoder)`), the ingest recipe
    (`with_library_settings` puts the library's frame and crop specs in the `IngestRecipe`;
    `curation_recipe` refuses a library without them), the stored-box and reprocess embeds
-   (`service.recipe` specs), the search by picture (`semantic_search_image`), and video stills and
-   posters (`engine_plan(..., encoder=)`, `frame_vector(eng, encoder)`). A writer still refuses
+   (`service.recipe` specs), the re-index job's model check (`reindex_encoder`), the region box
+   embeds (`region_embed_stage`), the search by picture (`semantic_search_image`), and video stills
+   and posters (`engine_plan(..., encoder=)`, `frame_vector(eng, encoder)`). A writer still refuses
    while the library's primary spaces are not of its chosen encoder ("new photos wait until it
-   finishes").
+   finishes"); so does the search by picture (422 with the re-embed sentence), as before.
 4. **Readers follow the vectors.** Library text search, saved search and ask already embed the
    query with the text tower of each space's own model (`semantic_search.text_vectors`,
    `text_tower_for`), so a library answers with its primary space's encoder, also mid-switch. The

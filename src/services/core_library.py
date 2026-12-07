@@ -3,7 +3,7 @@
 ``/ingest``, ``/search/*``, ``/query/*``, ``/persons`` and ``/clusters`` keep their paths and wire
 models, but their photos are rows of the library tables like any other library's. ``core`` is a
 reserved project: created here at start, never listed, never deleted, never created by a person.
-Its frame, item and box spaces follow ``OP_CORE_ENCODER`` (``core_encoder()``), not the curation
+Its frame, item and box spaces follow ``OP_CORE_ENCODER`` (``install_encoder()``), not the curation
 PE defaults.
 
 :func:`ensure_core_library` runs in the ``db-migrate`` one-shot, before any server starts: that is
@@ -32,7 +32,7 @@ from src.db.repos import (
 )
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
-from src.services.core_encoder import CoreEncoder, core_encoder
+from src.services.core_encoder import CoreEncoder, install_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
 from src.services.models.model_readiness import active_core_models, unserved_models
@@ -246,7 +246,7 @@ async def ensure_core_library() -> ProjectRecord:
             encoder whose Triton engines are not READY (``embedding_model_unavailable``), or the
             catalogue lacks the encoder's version.
     """
-    encoder = core_encoder()
+    encoder = install_encoder()
     row = await _create_or_read(encoder)
     record = record_from_row(row)
     assert record.id is not None
@@ -298,7 +298,7 @@ async def core_library_problem() -> str | None:
     Read only, as the application role: it creates nothing (the ``db-migrate`` step does), so it
     never opens the vector role. The answer names the missing part and the step that makes it.
     """
-    encoder = core_encoder()
+    encoder = install_encoder()
     async with (
         async_session_factory()() as session,
         deployment_tx(session, 'check the core library'),

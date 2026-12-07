@@ -1,13 +1,15 @@
-"""A library's engine plan and writer guard follow the deployment's library encoder.
+"""A library's engine plan and writer guard follow the library's encoder.
 
-``OP_CORE_ENCODER`` is the encoder of the library side; a workspace is PE whatever it says. The
-specs and the guard read the bound project's kind: ingest, reprocess, a box edit, a region refresh
-and search by picture all run inside a bound project.
+A library that never chose takes ``OP_CORE_ENCODER`` (these libraries; the per-library choice is
+``tests/library/test_per_library_encoder.py``); a workspace is PE whatever it says. The specs and
+the guard read the bound project: ingest, reprocess, a box edit, a region refresh and search by
+picture all run inside a bound project.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -21,9 +23,12 @@ from src.config.projects import new_project_record
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
+from src.services import core_encoder as ce
 from src.services.curation import ingest_gpu_decode, reprocess_gpu_embed, semantic_search_image
 from src.services.curation.ingest_recipe import curation_recipe
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
+from src.services.library import encoder_choice
+from src.services.library.settings import LibraryValues
 
 
 if TYPE_CHECKING:
@@ -34,6 +39,16 @@ FACE_SPACE = 'arcface_w600k_r50_v1'
 BOX = (0.1, 0.1, 0.6, 0.6)
 
 
+@pytest.fixture(autouse=True)
+def _no_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every library here never chose: it takes the install's encoder."""
+
+    async def library_values(_project: uuid.UUID) -> LibraryValues:
+        return LibraryValues()
+
+    monkeypatch.setattr(encoder_choice, 'library_values', library_values)
+
+
 @pytest.fixture
 def mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
@@ -42,7 +57,7 @@ def mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def library() -> Iterator[None]:
     record = dataclasses.replace(
-        new_project_record('shots', base_curation_config()), kind='library'
+        new_project_record('shots', base_curation_config()), kind='library', id=uuid.uuid4()
     )
     with bind_project(record):
         yield
@@ -65,8 +80,8 @@ def mobile_spaces(embedding_registry: Any) -> None:
 def test_a_mobileclip_librarys_specs_are_the_mobileclip_ones(
     mobileclip: None, library: None
 ) -> None:
-    frame = ingest_gpu_decode.embed_spec()
-    crop = ingest_gpu_decode.crop_embed_spec()
+    frame = ingest_gpu_decode.embed_spec(ce.install_encoder())
+    crop = ingest_gpu_decode.crop_embed_spec(ce.install_encoder())
     assert (frame.model, frame.size, frame.frame_recipe) == (
         TritonModelConfig.CLIP_IMAGE_MODEL,
         256,
@@ -80,8 +95,8 @@ def test_a_mobileclip_librarys_specs_are_the_mobileclip_ones(
 
 
 def test_a_workspace_under_mobileclip_keeps_the_pe_specs(mobileclip: None) -> None:
-    frame = ingest_gpu_decode.embed_spec()
-    crop = ingest_gpu_decode.crop_embed_spec()
+    frame = ingest_gpu_decode.embed_spec(None)
+    crop = ingest_gpu_decode.crop_embed_spec(None)
     assert (frame.model, frame.size) == (TritonModelConfig.PE_IMAGE_MODEL, 336)
     assert (crop.model, crop.size) == (
         TritonModelConfig.PE_CROP_MODEL,
@@ -93,8 +108,9 @@ def test_a_library_under_pe_plans_the_same_specs_as_before(
     monkeypatch: pytest.MonkeyPatch, library: None
 ) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
-    assert ingest_gpu_decode.embed_spec() == wire.EmbedSpec(TritonModelConfig.PE_IMAGE_MODEL, 336)
-    assert ingest_gpu_decode.crop_embed_spec() == wire.CropEmbedSpec(
+    pe = ce.install_encoder()
+    assert ingest_gpu_decode.embed_spec(pe) == wire.EmbedSpec(TritonModelConfig.PE_IMAGE_MODEL, 336)
+    assert ingest_gpu_decode.crop_embed_spec(pe) == wire.CropEmbedSpec(
         TritonModelConfig.PE_CROP_MODEL, TritonModelConfig.PE_CROP_SIZE, 32
     )
 
@@ -116,7 +132,7 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
         ),
         later_profiles=(),
         policy=IngestPolicy(),
-        recipe=curation_recipe(),
+        recipe=curation_recipe(ce.install_encoder()),
     )
     plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)  # type: ignore[arg-type]
     assert plan.embed is not None
@@ -198,7 +214,9 @@ async def test_core_under_mobileclip_passes_the_guard_finish_photos_makes(
         input_size=served_encoder_for(Target.FACE).size,
     )
     embedding_registry.add(face, primary=True)
-    core = dataclasses.replace(new_project_record('core', base_curation_config()), kind='library')
+    core = dataclasses.replace(
+        new_project_record('core', base_curation_config()), kind='library', reserved=True
+    )
     with bind_project(core):
         await require_encoder_for(*encoder_targets())
 
@@ -250,13 +268,13 @@ async def test_the_project_record_of_a_mobileclip_library_under_mobileclip_has_n
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ('encoder', 'kind', 'reads'), [('mobileclip', 'workspace', 1), ('pe', 'workspace', 0)]
+    ('encoder', 'kind', 'reads'), [('mobileclip', 'workspace', 1), ('pe', 'workspace', 1)]
 )
-async def test_the_project_record_reads_the_projects_kind_at_most_once(
+async def test_the_project_record_reads_the_projects_kind_once(
     monkeypatch: pytest.MonkeyPatch, embedding_registry: Any, encoder: str, kind: str, reads: int
 ) -> None:
-    """A workspace's finding names no re-embed route, so the kind is read once under a MobileCLIP
-    install (to pick the encoder to compare with) and not at all under PE with no mismatch."""
+    """The kind (and for a library its own encoder) picks the encoder to compare with, so the
+    project's row is read once, whatever the install's encoder is."""
     from src.services.embedding_spaces import encoder_guard
 
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
@@ -282,7 +300,7 @@ def test_search_by_picture_on_a_mobileclip_library_passes_its_guard(
     mobileclip: None, library: None
 ) -> None:
     semantic_search_image.require_crop_encoder(
-        [_mobile_space(Target.ITEM), _mobile_space(Target.BOX)]
+        [_mobile_space(Target.ITEM), _mobile_space(Target.BOX)], ce.install_encoder()
     )
 
 
@@ -290,13 +308,15 @@ def test_search_by_picture_on_a_pe_library_under_mobileclip_is_refused_with_the_
     mobileclip: None, library: None
 ) -> None:
     with pytest.raises(EmbeddingSpaceError) as err:
-        semantic_search_image.require_crop_encoder([default_space(Target.ITEM)])
+        semantic_search_image.require_crop_encoder(
+            [default_space(Target.ITEM)], ce.install_encoder()
+        )
     assert err.value.status == 422
     assert 'library/encoder/re_embed' in err.value.detail
 
 
 def test_search_by_picture_on_a_workspace_is_still_pe(mobileclip: None) -> None:
-    semantic_search_image.require_crop_encoder([default_space(Target.ITEM)])
+    semantic_search_image.require_crop_encoder([default_space(Target.ITEM)], None)
     with pytest.raises(EmbeddingSpaceError) as err:
-        semantic_search_image.require_crop_encoder([_mobile_space(Target.ITEM)])
+        semantic_search_image.require_crop_encoder([_mobile_space(Target.ITEM)], None)
     assert 'new project' in err.value.detail

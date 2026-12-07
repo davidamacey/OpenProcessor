@@ -156,8 +156,11 @@ builder holds beside it: on `minimal` and `small` 4 GB for the detector, the fac
 and 10 GB for the PE encoders; on `standard` and `full` 6 GB, OCR 10 GB and PE 16 GB. A library-only plan with
 `--encoder mobileclip` therefore builds, OCR included, on a card with 9 GB free. `--force` keeps the placement anyway; the automatic placement only warns.
 
-**Encoders.** The library (the built-in `core` library and every library) searches, groups and finds
-near-duplicates with one encoder, `OP_CORE_ENCODER` in `.env`; workspaces (curation projects) are always PE.
+**Encoders.** A library searches, groups and finds near-duplicates with one encoder. `OP_CORE_ENCODER` in
+`.env` is the encoder of the built-in `core` library and the default of every library; each library can
+choose the other one when it is built (Cropwright Settings, Library, Search model, or
+`PUT /curation/projects/{project}/library/encoder`), which re-embeds that library with no restart.
+Workspaces (curation projects) are always PE.
 `--encoder pe` is PE-Core L/14-336 (Apache-2.0 weights, needs about 2 GB more card memory than MobileCLIP2-S2).
 `--encoder mobileclip` is MobileCLIP2-S2, the small encoder for a card that cannot hold PE; its weights are
 Apple's research license (`apple-amlr`, [ATTRIBUTION.md](ATTRIBUTION.md)), so the option is your acceptance

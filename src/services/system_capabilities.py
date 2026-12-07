@@ -32,7 +32,7 @@ from src.schemas.curation.system_capabilities import (
     CapabilityReason,
     SystemCapabilities,
 )
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 
 
 if TYPE_CHECKING:
@@ -296,7 +296,7 @@ def _semantic_search(facts: Facts) -> CapabilityFeature:
             'footprint_off',
             'Search by meaning is switched off for this deployment (OP_SEMANTIC_SEARCH_ENABLED=false).',
         )
-    core = core_encoder()
+    core = install_encoder()
     return _needs_models(
         facts,
         name,

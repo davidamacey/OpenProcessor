@@ -1,8 +1,9 @@
-"""A library's encoder switch: re-embed its photos, boxes and objects with the install's encoder.
+"""A library's encoder switch: re-embed its photos, boxes and objects with the library's chosen encoder.
 
-A library's frame, item and box spaces are made by the install's library encoder
-(``OP_CORE_ENCODER``, :func:`~src.services.core_encoder.core_encoder`). When the install's encoder
-is not the one the library was embedded with, :func:`start_switch` registers (or builds again) the
+A library's frame, item and box spaces are made by the encoder the library chose (``pe`` or
+``mobileclip``, :func:`~src.services.library.encoder_choice.chosen_encoder`; the install's
+``OP_CORE_ENCODER`` until it chooses). When that encoder is not the one the library was embedded
+with, :func:`start_switch` registers (or builds again) the
 encoder's three spaces as candidates and queues one ``embedding_reindex`` build for each, marked
 ``switch``. The build that finishes last calls :func:`promote_when_built`: when all three are ready,
 each run is finished and complete and no photo, box or object lacks a vector, one fenced
@@ -30,11 +31,13 @@ from src.db.repos import embedding_spaces as repo, reindex_reads as reads
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
 from src.domain.job_states import ACTIVE, INTERRUPTED
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import encoder_of
 from src.services.embedding_spaces import promotion, reindex_runs, spaces, start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode
+from src.services.library.encoder_choice import chosen_key
+from src.services.library.settings import read_values
 from src.services.projects.store import versions_of_encoder
 
 
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.services.core_encoder import CoreEncoder, CoreKey
     from src.services.embedding_spaces.capacity import SpaceCapacity
 
 TARGETS = (*spaces.DEFAULT_TARGETS, Target.VIDEO_FRAME)
@@ -59,7 +63,7 @@ _LOST_RACE = frozenset({'embedding_space_already_primary', 'embedding_space_chan
 
 @dataclass(frozen=True)
 class Wanted:
-    """The space the install's encoder makes the vectors of one target of a library in."""
+    """The space the library's chosen encoder makes the vectors of one target in."""
 
     target: Target
     model_key: str
@@ -77,14 +81,18 @@ def _primary(rows: list[repo.SpaceRow], target: Target) -> repo.SpaceRow | None:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """What the switch reads, once: the library's spaces, the newest run of each wanted space with
-    its counts, and how many subjects each target has."""
+    """What the switch reads, once: the library's chosen encoder and spaces, the newest run of each
+    wanted space with its counts, and how many subjects each target has."""
 
     spaces: list[repo.SpaceRow]
     wanted: list[Wanted]
     runs: dict[Target, dict[str, Any]]
     subjects: dict[Target, int]
     frame_model: repo.ModelVersionRow | None
+    encoder: CoreKey
+    """The library's chosen encoder: what ``wanted`` is made by."""
+    settings_revision: int
+    """The revision of the library settings the choice was read at."""
 
     def space(self, target: Target, key: str) -> repo.SpaceRow | None:
         return _find(self.spaces, target, key)
@@ -93,7 +101,7 @@ class Snapshot:
         return _primary(self.spaces, target)
 
     def unflipped(self) -> list[Wanted]:
-        """The wanted spaces whose target is not on the install's encoder yet."""
+        """The wanted spaces whose target is not on the chosen encoder yet."""
         return [
             w
             for w in self.wanted
@@ -101,8 +109,8 @@ class Snapshot:
         ]
 
     @property
-    def on_install_encoder(self) -> bool:
-        """Whether every target's primary space is the install encoder's."""
+    def on_chosen_encoder(self) -> bool:
+        """Whether every target's primary space is the chosen encoder's."""
         return not self.unflipped()
 
 
@@ -139,8 +147,7 @@ async def has_missing(session: AsyncSession, project_id: uuid.UUID, space: repo.
     return bool(found)
 
 
-async def _wanted(session: AsyncSession) -> list[Wanted]:
-    encoder = core_encoder()
+async def _wanted(session: AsyncSession, encoder: CoreEncoder) -> list[Wanted]:
     versions = await versions_of_encoder(session, encoder)
     out = []
     for target in TARGETS:
@@ -155,7 +162,9 @@ async def read(session: AsyncSession, project_id: uuid.UUID) -> Snapshot:
     """The snapshot, in one project transaction (existing reads only: the space list, the newest
     run of each wanted space, the subject counts that summaries already keep)."""
     async with project_tx(session, project_id):
-        wanted = await _wanted(session)
+        values = await read_values(session, project_id)
+        encoder = encoder_of(chosen_key(values))
+        wanted = await _wanted(session, encoder)
         rows = await repo.list_spaces(session, project_id)
         found = [(w, s) for w in wanted if (s := _find(rows, w.target, w.space_key)) is not None]
         latest = await reindex_runs.latest_runs_by_space(session, [s.id for _w, s in found])
@@ -172,7 +181,7 @@ async def read(session: AsyncSession, project_id: uuid.UUID) -> Snapshot:
             if primary is None
             else await repo.get_model_version_by_id(session, primary.model_version_id)
         )
-    return Snapshot(rows, wanted, runs, subjects, frame_model)
+    return Snapshot(rows, wanted, runs, subjects, frame_model, encoder.key, values.revision)
 
 
 def _clearing(w: Wanted) -> EmbeddingSpaceError:
@@ -290,7 +299,7 @@ async def start_switch(
             refuses.
     """
     snap = await read(session, project_id)
-    if snap.on_install_encoder:
+    if snap.on_chosen_encoder:
         await _retry_clears(session, project_id, requested_by)
         return []
     room = capacity or RecordCapacity(project_id)
@@ -322,12 +331,12 @@ async def _all_built(session: AsyncSession, project_id: uuid.UUID, snap: Snapsho
 
 
 async def promote_when_built(project_id: uuid.UUID) -> bool:
-    """Make the install encoder's spaces primary when all of them are built and complete.
+    """Make the chosen encoder's spaces primary when all of them are built and complete.
 
     Returns whether this call made them primary. A second caller finds them primary (or loses the
-    fence) and does nothing; a loss while the library is still not on the install's encoder is not
+    fence) and does nothing; a loss while the library is still not on its chosen encoder is not
     a race and raises. A short run or a hole promotes nothing: the next ``POST re_embed`` runs a
-    backfill on the short space and tries again. A target that is already on the install's encoder
+    backfill on the short space and tries again. A target that is already on the chosen encoder
     (a hand promote) is left as it is.
 
     After the flip the old primaries are retiring: their clear runs are queued, and what reads the
@@ -339,7 +348,7 @@ async def promote_when_built(project_id: uuid.UUID) -> bool:
     """
     async with async_session_factory()() as session:
         snap = await read(session, project_id)
-        if snap.on_install_encoder or not await _all_built(session, project_id, snap):
+        if snap.on_chosen_encoder or not await _all_built(session, project_id, snap):
             return False
     keys = [(w.target, w.space_key) for w in snap.unflipped()]
     async with async_session_factory()() as session:
@@ -353,7 +362,7 @@ async def promote_when_built(project_id: uuid.UUID) -> bool:
                 requested_by=REQUESTER,
             )
         except EmbeddingSpaceError as lost:
-            if lost.code in _LOST_RACE and (await read(session, project_id)).on_install_encoder:
+            if lost.code in _LOST_RACE and (await read(session, project_id)).on_chosen_encoder:
                 return False
             raise
     return True
