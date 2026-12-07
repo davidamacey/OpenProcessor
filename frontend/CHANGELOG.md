@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Escape closes the "What is this?" pane beside the photo from wherever the focus is in the viewer (after using the zoom control, for one), and closes the viewer on the next press. Before, the pane only closed on Escape while it held focus, and any other Escape closed the whole viewer.
 - The certificate steps in the Connect a phone dialog use heading level 4 under the dialog title (they skipped a level).
 - "Back to Home" on the account, Users and Audit log pages sometimes led to another project: it was a link to `/`, which redirects to the deployment's default project, and a click stepped through the browser's history (a tab change, a reload and a sign-in redirect each broke it). It now goes to the page you came from.
 - At 430 px the Queues and classes drawer closes when you pick a queue or a class, so the result is not left behind it; you no longer have to press Close first. Wide screens keep the rail in view.

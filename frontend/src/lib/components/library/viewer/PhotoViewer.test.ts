@@ -278,6 +278,35 @@ describe('the look-up button', () => {
     expect(viewer.querySelector('[aria-label="Zoom in"]')).not.toBeNull();
   });
 
+  it('closes the pane on Escape while the zoom control holds focus, and the viewer on the next', async () => {
+    settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
+    const onclose = vi.fn();
+    mountUi(PhotoViewer, {
+      viewer: viewerOf(detail()),
+      onclose,
+      onstep: vi.fn(),
+      onact: vi.fn(),
+      busy: null,
+      onretry: vi.fn(),
+    });
+    await vi.waitFor(() => expect(button()).not.toBeNull());
+    (button() as HTMLElement).click();
+    flushSync();
+    const zoomIn = document.querySelector<HTMLElement>('[aria-label="Zoom in"]')!;
+    zoomIn.focus();
+    const escape = () =>
+      zoomIn.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    escape();
+    await vi.waitFor(() =>
+      expect(document.querySelector('aside[aria-label="What is this?"]')).toBeNull(),
+    );
+    expect(onclose).not.toHaveBeenCalled();
+    escape();
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
   it('is offered on a 360 photo too: it asks about the whole picture', async () => {
     settings.get.mockResolvedValue(librarySettings({ lookup_available: true }));
     mount(detail({ panorama: 'equirectangular' }));

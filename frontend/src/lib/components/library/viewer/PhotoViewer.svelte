@@ -119,6 +119,12 @@
     const opener = narrow.current ? 'viewer-more' : 'viewer-lookup';
     document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
   }
+  /** Escape closes the topmost layer: the look-up pane beside the photo first, whatever has focus
+   *  (the pane's own Escape only sees the key while it holds focus), then the viewer. */
+  function escapeLayer(): void {
+    if (lookingUp && infoBeside.current) void stopLookUp();
+    else onclose();
+  }
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? infoBeside.current);
 
@@ -350,7 +356,7 @@
 
 <Modal
   label="Photo viewer"
-  {onclose}
+  onclose={escapeLayer}
   layer="drawer"
   align="start"
   scrim="bg-surface-0"
