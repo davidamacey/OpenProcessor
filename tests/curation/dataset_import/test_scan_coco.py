@@ -110,3 +110,43 @@ def test_a_labels_directory_keeps_images_beside_annotations_yolo(tmp_path: Path)
         (tmp_path / name).mkdir()
     _write(tmp_path / 'annotations', 'instances_val.json', _base_data())
     assert detect_format(tmp_path) == 'yolo'
+
+
+def test_polygon_only_annotation_becomes_its_tight_box(tmp_path: Path) -> None:
+    """A segmentation-only annotation (no ``bbox``) is imported as the box that holds its polygon,
+    the box pycocotools derives from the mask (https://cocodataset.org/#format-data)."""
+    data = _base_data(
+        annotations=[
+            {
+                'id': 1,
+                'image_id': 1,
+                'category_id': 10,
+                'segmentation': [[10, 20, 30, 20, 30, 60, 10, 60], [50, 50, 70, 50, 60, 80]],
+                'iscrowd': 0,
+            }
+        ]
+    )
+    ann_path = _write(tmp_path, 'instances_train.json', data)
+    scan = scan_coco([CocoAnnotationFile(path=ann_path, images_dir=tmp_path)])
+    entry = scan.entries[0]
+    assert entry.label_state == 'labeled'
+    assert [b.bbox_norm for b in entry.boxes] == [(0.1, 0.2, 0.7, 0.8)]
+    assert not scan.issues.issues()
+
+
+def test_bbox_wins_over_the_polygon(tmp_path: Path) -> None:
+    data = _base_data(
+        annotations=[
+            {
+                'id': 1,
+                'image_id': 1,
+                'category_id': 10,
+                'bbox': [10, 10, 20, 20],
+                'segmentation': [[0, 0, 90, 0, 90, 90]],
+                'iscrowd': 0,
+            }
+        ]
+    )
+    ann_path = _write(tmp_path, 'instances_train.json', data)
+    scan = scan_coco([CocoAnnotationFile(path=ann_path, images_dir=tmp_path)])
+    assert [b.bbox_norm for b in scan.entries[0].boxes] == [(0.1, 0.1, 0.3, 0.3)]

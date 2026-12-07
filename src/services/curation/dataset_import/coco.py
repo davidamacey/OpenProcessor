@@ -95,13 +95,34 @@ def _categories(data: dict[str, Any], issues: IssueCollector, file_name: str) ->
     return categories
 
 
+def _polygon_bbox(segmentation: Any) -> tuple[float, float, float, float]:
+    """``(x, y, w, h)`` of the tight box around a COCO polygon segmentation (a list of flat
+    ``[x1, y1, x2, y2, ...]`` rings), the box pycocotools derives from its mask
+    (https://cocodataset.org/#format-data). Raises ``ValueError`` for anything else (run-length
+    masks included) or a ring with no point."""
+    if not isinstance(segmentation, list):
+        raise ValueError('segmentation is not a polygon list')
+    xs: list[float] = []
+    ys: list[float] = []
+    for ring in segmentation:
+        if not isinstance(ring, list) or len(ring) % 2:
+            raise ValueError('polygon ring is not an x, y list')
+        xs.extend(float(v) for v in ring[0::2])
+        ys.extend(float(v) for v in ring[1::2])
+    if not xs:
+        raise ValueError('polygon has no point')
+    return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+
+
 def _annotation_box(
     ann: dict[str, Any], categories: dict[Any, str], width: Any, height: Any
 ) -> LabelBox | None:
-    """The normalized box for one annotation, or ``None`` when its
-    category, size or coordinates are unusable."""
+    """The normalized box for one annotation (its ``bbox``, else the box of its polygon
+    ``segmentation``), or ``None`` when its category, size or coordinates are unusable."""
     try:
-        bx, by, bw, bh = (float(v) for v in ann['bbox'])
+        bx, by, bw, bh = (
+            (float(v) for v in ann['bbox']) if 'bbox' in ann else _polygon_bbox(ann['segmentation'])
+        )
         cat_name = categories.get(ann['category_id'])
         w, h = float(width), float(height)
     except (KeyError, TypeError, ValueError):
