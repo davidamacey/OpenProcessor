@@ -38,7 +38,7 @@ from src.utils import maintenance_state
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Sequence
+    from collections.abc import Awaitable, Mapping, Sequence
 
     from src.db.repos.backup_targets import TargetRow
 
@@ -98,8 +98,31 @@ def password_path(name: str) -> str:
     return f'{SECRETS_FOLDER}/{name}/{targets.REPOSITORY_KEY_FILE}'
 
 
-def recovery_sheet(rows: Sequence[TargetRow], credential_files: dict[str, list[str]]) -> str:
-    """The sheet to print and keep elsewhere: where each target is and which files open it, never a secret."""
+def host_repository(repository: str, host_folders: Mapping[str, str]) -> str:
+    """The repository as a person on the host knows it: the container folders ``/backup/local`` and
+    ``/backup/nas`` are the install's ``OP_BACKUP_DIR`` and ``OP_BACKUP_NAS_DIR``, which the CLI passes in
+    (``--host-dir``, ``--nas-host-dir``). Any other repository (``s3:``, ``rest:``) is returned as it is."""
+    for root, host in host_folders.items():
+        if repository == root or repository.startswith(f'{root}/'):
+            return host.rstrip('/') + repository[len(root) :]
+    return repository
+
+
+def _host_folders(args: argparse.Namespace) -> dict[str, str]:
+    named = ((LOCAL_ROOT, args.host_dir), (NAS_ROOT, args.nas_host_dir))
+    return {root: host for root, host in named if host}
+
+
+def recovery_sheet(
+    rows: Sequence[TargetRow],
+    credential_files: dict[str, list[str]],
+    host_folders: Mapping[str, str] | None = None,
+) -> str:
+    """The sheet to print and keep elsewhere: where each target is and which files open it, never a secret.
+
+    A local place is named by its folder on the host (``host_folders``), the one a person on a new machine
+    must find and copy, not the path inside the worker's container.
+    """
     lines = [
         'RECOVERY SHEET: keep a copy of this page and of the files it names OFF this server.',
         '',
@@ -111,7 +134,7 @@ def recovery_sheet(rows: Sequence[TargetRow], credential_files: dict[str, list[s
     for row in rows:
         lines += [
             f'Backup place: {row.name} ({row.kind})',
-            f'  where it is:   {row.repository}',
+            f'  where it is:   {host_repository(row.repository, host_folders or {})}',
             f'  password file: {password_path(row.name)}  (in your install folder)',
         ]
         for variable in credential_files.get(row.name, []):
@@ -196,7 +219,7 @@ def _find(rows: Sequence[TargetRow], name: str) -> TargetRow | None:
     return next((r for r in rows if r.name == name), None)
 
 
-def cmd_init(_args: argparse.Namespace) -> int:
+def cmd_init(args: argparse.Namespace) -> int:
     """The default target: its row, its repository, then the sheet. Running it again changes nothing."""
     rows = _all()
     row = _find(rows, DEFAULT_TARGET)
@@ -204,9 +227,12 @@ def cmd_init(_args: argparse.Namespace) -> int:
         row = _write(_insert(DEFAULT_TARGET, 'local', DEFAULT_REPOSITORY))
         rows = [*rows, row]
     outcome = _open_or_create(row, create=True)
-    say(f'Backup place {row.name}: repository {outcome} at {row.repository}.')
+    hosts = _host_folders(args)
+    say(
+        f'Backup place {row.name}: repository {outcome} at {host_repository(row.repository, hosts)}.'
+    )
     say()
-    say(recovery_sheet(rows, {r.name: _credential_files(r.name) for r in rows}))
+    say(recovery_sheet(rows, {r.name: _credential_files(r.name) for r in rows}, hosts))
     return 0
 
 
@@ -249,11 +275,13 @@ def cmd_target_remove(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_recovery_sheet(_args: argparse.Namespace) -> int:
+def cmd_recovery_sheet(args: argparse.Namespace) -> int:
     rows = _all()
     if not rows:
         raise CliError('No backup place is set up. Run ./openprocessor backup init.')
-    say(recovery_sheet(rows, {r.name: _credential_files(r.name) for r in rows}))
+    say(
+        recovery_sheet(rows, {r.name: _credential_files(r.name) for r in rows}, _host_folders(args))
+    )
     return 0
 
 
@@ -401,9 +429,16 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest='command', required=True)
-    commands.add_parser(
-        'init', help='Make the default place and print the recovery sheet.'
-    ).set_defaults(run=cmd_init)
+    for name, run, text in (
+        ('init', cmd_init, 'Make the default place and print the recovery sheet.'),
+        ('recovery-sheet', cmd_recovery_sheet, 'Print the recovery sheet.'),
+    ):
+        sheet = commands.add_parser(name, help=text)
+        sheet.add_argument('--host-dir', help='the host folder of /backup/local (OP_BACKUP_DIR)')
+        sheet.add_argument(
+            '--nas-host-dir', help='the host folder of /backup/nas (OP_BACKUP_NAS_DIR)'
+        )
+        sheet.set_defaults(run=run)
     target = commands.add_parser('target', help='Add, list or remove a backup place.')
     actions = target.add_subparsers(dest='action', required=True)
     add = actions.add_parser('add')
@@ -415,7 +450,6 @@ def build_parser() -> argparse.ArgumentParser:
     remove = actions.add_parser('remove')
     remove.add_argument('name')
     remove.set_defaults(run=cmd_target_remove)
-    commands.add_parser('recovery-sheet').set_defaults(run=cmd_recovery_sheet)
     for name, run in (
         ('now', cmd_now),
         ('verify', cmd_verify),

@@ -30,6 +30,13 @@ Run these from the install directory. The stack must be up (they run inside the 
 | `user disable EMAIL` / `enable EMAIL` | Stop or restore a person's way in; disabling ends their sessions and keys |
 | `user sessions-revoke EMAIL` | End every session of a person, without disabling them |
 
+An install with no web app (no `cropwright` tier) and no `OP_PUBLIC_URL` has no page that opens a link. `user setup-link`
+and `user reset-link` still make the link and print its token with the calls that redeem it at this install's own API
+address: `GET /curation/auth/setup/{token}` shows who it is for, and `POST /curation/auth/setup/{token}/password`
+(a JSON body with `password`, and `email` for the owner) chooses the password and signs the person in. To get the
+page, add the web app (`./setup-openprocessor.sh --tiers <your tiers>,cropwright`) or set `OP_PUBLIC_URL`.
+If the API is published beyond this computer, those calls need https.
+
 An email is the whole address, in any case. An unknown email exits with status 1 and says there is no account.
 The owner cannot be disabled or have sessions ended from here, so the server cannot lock itself out. No command
 asks for or takes a password: a person chooses theirs on the page a link opens. Each act is written to the audit

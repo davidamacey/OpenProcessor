@@ -69,7 +69,10 @@ to free the space. The app never removes it by itself.
 
 - `./openprocessor backup restore ... --offline` needs the stack stopped (`./openprocessor stop`). If it fails, the
   stack stays stopped, because the library may be only partly restored; `./openprocessor backup maintenance status`
-  shows where it stopped. Fix the cause and run the same command again.
+  shows where it stopped. Fix the cause and run the same command again. A restore refused before it changed anything
+  (an unknown restore point id, `--fresh` over a library that holds photos) says "nothing was changed"; the library is
+  as it was and `./openprocessor start` brings it back. Either way "stopped" means the apps; PostgreSQL and Valkey
+  keep running.
 - Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
 - A backup made by a newer version cannot be restored by an older one.
 - A restore is refused when another restore is running, a previous library is still kept, the backup

@@ -373,7 +373,10 @@ replaced. Never port-forward the port to the internet; for remote access see
 Everyone signs in. The installer makes the **install owner** (the first account) and, when the stack is healthy,
 prints the owner's one-time setup link: open it, choose a password (or a passkey) and you are in. Run
 `./openprocessor user setup-link` for a fresh link if you lost it; `./openprocessor user reset-link EMAIL` does the
-same for any other person, the owner included. The owner's link comes only from the server's terminal. The built-in
+same for any other person, the owner included. The owner's link comes only from the server's terminal. An install without the web app
+(no `cropwright` tier) and without `OP_PUBLIC_URL` has no page to open: the command still makes the link and
+prints its token with the two API calls that redeem it at this install's own API address (`GET` and
+`POST /curation/auth/setup/{token}/password`), and the line that adds the web app or sets `OP_PUBLIC_URL`. The built-in
 library and the inference routes that store results belong to the install owner; other people get their own
 libraries. The commands, in one place:
 
@@ -499,13 +502,15 @@ retention and what is included; the server's terminal does what the page cannot 
 ./openprocessor backup maintenance status|resume
 ```
 
+The recovery sheet names a local place by its folder on this computer (`OP_BACKUP_DIR`, or `./library-backup` in the install folder), the folder to copy to a new machine; a bucket or `rest:` place is named as it was added.
+
 A second place on a NAS: mount the share on the server, set `OP_BACKUP_NAS_DIR=<its absolute folder>` in `.env` (it
 adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
 `./openprocessor backup target add nas --repository /backup/nas/repository --create`. The installer, `start` and
 `backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
 not mounted never gets a repository written into its empty folder.
 
-`--offline` is for a stopped stack and is refused while the API answers (one runner only; run `./openprocessor stop` first). A `backup restore --offline` that fails leaves the stack stopped, because the library may be only partly restored: read `./openprocessor backup maintenance status`, fix the cause and run the same command again, or `./openprocessor start` to go on with the library as it is. A restore builds the
+`--offline` is for a stopped stack and is refused while the API answers (one runner only; run `./openprocessor stop` first). A `backup restore --offline` that is refused before it changed anything (an unknown restore point id, `--fresh` over a library that holds photos) says so, and `./openprocessor start` brings the library back as it was. One that fails part way leaves the stack stopped, because the library may be only partly restored: read `./openprocessor backup maintenance status`, fix the cause and run the same command again, or `./openprocessor start` to go on with the library as it is. A restore builds the
 chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
 restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
 point is the copy you pick; there is no point-in-time recovery in 0.7.0.

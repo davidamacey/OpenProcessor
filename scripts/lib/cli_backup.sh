@@ -28,6 +28,7 @@ _BACKUP_USAGE="usage: openprocessor backup init
        openprocessor backup maintenance status|resume"
 
 _BACKUP_STARTED=()
+_BACKUP_HOST_ARGS=()
 
 # `-e OP_API_KEY` without a value hands the container the caller's own OP_API_KEY (docker compose run:
 # https://docs.docker.com/reference/cli/docker/compose/run/), so the key is in neither argv nor a file; it is
@@ -62,6 +63,19 @@ _backup_py_db() {
     _backup_py_online "$@"
 }
 
+# The host folders behind the worker's /backup/local and /backup/nas (OP_BACKUP_DIR, default ./library-backup in
+# the install folder; OP_BACKUP_NAS_DIR, when set), as flags for the commands that print where a place is: the
+# recovery sheet names what a person on a new machine must find, not the path inside the container.
+_backup_host_dir_args() {
+    local dir nas
+    dir="${OP_BACKUP_DIR:-$(_env_value OP_BACKUP_DIR)}"
+    dir="${dir:-./library-backup}"
+    [[ "$dir" == /* ]] || dir="${PROJECT_DIR}/${dir#./}"
+    nas="${OP_BACKUP_NAS_DIR:-$(_env_value OP_BACKUP_NAS_DIR)}"
+    _BACKUP_HOST_ARGS=(--host-dir "$dir")
+    [[ -z "$nas" ]] || _BACKUP_HOST_ARGS+=(--nas-host-dir "$nas")
+}
+
 # The API answers when its container of this project runs and gives any HTTP answer, even a 503 in
 # maintenance; 000 means nothing answers (another stack on the port does not count).
 _backup_api_answers() {
@@ -86,11 +100,20 @@ _backup_down_offline() {
     _BACKUP_STARTED=()
 }
 
-# A failed offline restore leaves the stack stopped: the library may be half restored, and an API started
-# over it would serve (and write to) that. Starting it again is the person's decision, and so is the retry.
+# "Stopped" after an offline restore that did not finish means the apps (the API and the workers) are down;
+# postgres and valkey stay running. A failed restore leaves the stack stopped: the library may be half restored,
+# and an API started over it would serve (and write to) that. Starting it again is the person's decision, and
+# so is the retry.
 _backup_stay_stopped() {
     log_error "$1; the stack stays stopped because the library may be only partly restored"
-    log_error "next: ./openprocessor backup maintenance status shows where it stopped; fix the cause and run the same command again (--offline works while the stack is stopped); ./openprocessor start brings the library up as it is now"
+    log_error "next: ./openprocessor backup maintenance status shows where it stopped; fix the cause and run the same command again (--offline works while the stack is stopped); ./openprocessor start brings the library up as it is now. postgres and valkey keep running meanwhile"
+}
+
+# The restore script refused (its exit 2: no such restore point, a library that holds photos under --fresh, no
+# room, a restore already holding the install) before it changed anything: say so, and how to carry on.
+_backup_restore_refused() {
+    log_error "the restore was refused and nothing was changed: the library is as it was"
+    log_error "next: fix what the line above says and run the same command again (--offline works while the stack is stopped), or ./openprocessor start brings the library back as it was; the apps stay stopped until then, postgres and valkey keep running"
 }
 
 _backup_need_tty() {
@@ -122,7 +145,8 @@ _backup_init() {
         log_error "could not create secrets/backup"; return 1
     }
     mkdir -p "${PROJECT_DIR}/library-backup" 2> /dev/null || true
-    _backup_py init
+    _backup_host_dir_args
+    _backup_py init "${_BACKUP_HOST_ARGS[@]}"
 }
 
 # The NAS place needs OP_BACKUP_NAS_DIR in .env and the share mounted; else nothing is made.
@@ -362,10 +386,18 @@ _backup_restore() {
     }
     local -a args=(--target "${target:-local}" --run "$point")
     ((fresh)) && args+=(--fresh)
-    if ! dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}"; then
-        _backup_stay_stopped "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
-        return 1
-    fi
+    local restore_rc=0
+    dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}" || restore_rc=$?
+    case "$restore_rc" in
+        0) ;;
+        2)
+            _backup_restore_refused; return 1
+            ;;
+        *)
+            _backup_stay_stopped "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
+            return 1
+            ;;
+    esac
     dc up -d || return 1
     log_success "restored restore point ${point}"
 }
@@ -459,7 +491,10 @@ cmd_backup() {
             ;;
         now | verify | list) _backup_gateway_cmd "$sub" "$@" ;;
         restore) _backup_restore "$@" ;;
-        recovery-sheet) _backup_py_db recovery-sheet ;;
+        recovery-sheet)
+            _backup_host_dir_args
+            _backup_py_db recovery-sheet "${_BACKUP_HOST_ARGS[@]}"
+            ;;
         maintenance) _backup_maintenance "$@" ;;
         *)
             log_error "$_BACKUP_USAGE"; return 2

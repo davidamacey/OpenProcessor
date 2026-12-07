@@ -62,6 +62,27 @@ def test_without_a_web_app_or_public_address_no_link_is_made_and_the_reason_is_p
     assert owner_world.flows == []
 
 
+def test_without_a_web_app_or_public_address_the_link_is_redeemed_at_the_installs_own_api(
+    owner_world: World,
+    client: TestClient,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('OP_PUBLIC_URL')
+    owner = owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
+    assert script.main(['setup-link', '--no-web-app', '--api-url', 'http://127.0.0.1:5803']) == 0
+    out = capsys.readouterr().out
+    token = next(ln for ln in out.splitlines() if ln.startswith('  ') and '/' not in ln).strip()
+    assert "curl -sS 'http://127.0.0.1:5803/curation/auth/setup/" + token + "'" in out
+    assert f"'http://127.0.0.1:5803/curation/auth/setup/{token}/password'" in out
+    assert 'OP_PUBLIC_URL' in out
+    assert 'cropwright' in out
+    assert '5184' not in out
+    assert owner_world.kinds() == ['setup_link_issued']
+    assert owner_world.audit[-1]['subject_user_key'] == owner.user_key
+    assert client.get(f'/curation/auth/setup/{token}').status_code == 200
+
+
 def test_a_public_address_names_the_page_even_without_a_web_app(
     owner_world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -106,3 +127,12 @@ def test_an_unknown_person_or_a_missing_owner_is_named_and_exits_1(
     assert script.main(['setup-link']) == 1
     assert 'install owner' in capsys.readouterr().err
     assert owner_world.flows == []
+
+
+def test_an_api_published_beyond_this_computer_says_the_calls_need_https(
+    owner_world: World, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PUBLIC_URL')
+    owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
+    assert script.main(['setup-link', '--no-web-app', '--api-url', 'http://192.168.1.20:4603']) == 0
+    assert 'only over https' in capsys.readouterr().out
