@@ -116,12 +116,13 @@ async def test_a_second_person_s_activation_and_settings_save_replace_the_key(
     project, first, _public = world
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         second = person(conn)
-        conn.execute(
-            "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'owner')",
-            (project, second),
-        )
     with bind_user_actor(first):
         await _save_activate_and_set(project, 'shared')
+    # a project has one member row, its owner (uq_project_members_owner): the second person takes it over
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE project_members SET user_key = %s WHERE project_id = %s', (second, project)
+        )
     with bind_user_actor(second):
         async with async_session_factory()() as session, project_tx(session, project):
             doc = await repo.get_config(

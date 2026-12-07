@@ -13,6 +13,14 @@ script); the person is a key, the way ``config_documents.updated_by_user_key`` a
 * ``project_settings`` gets the trigger ``op_updated_by`` of 0036 (it stamps ``updated_by_user_key`` on every
   UPDATE), so no other mechanism is added; an activation's update names its key in the statement.
 
+The statements are idempotent (``IF NOT EXISTS`` / ``IF EXISTS`` before each add), as 0061 and 0064 are: the
+installed-database catch-up (``tests/db/test_installed_catchup.py``) replays every revision after the install's
+version over a database that may already hold what the revision adds.
+
+The foreign keys keep the default ``NO ACTION`` delete rule, as 0036 declares ``config_documents.updated_by_user_key``:
+a person is never deleted (``users_never_deleted``; ``accounts/deletion.py`` makes the row a tombstone), so the key
+stays valid and the read path still shows the plain label of someone who left.
+
 ``ADD COLUMN ... DEFAULT op_scope_user()`` has a STABLE default, evaluated once and stored in the catalogue, so no
 table is rewritten; rows written before this revision keep a NULL person (history is not re-attributed).
 
@@ -44,11 +52,15 @@ STAMPED: Final = 'project_settings'
 
 def upgrade() -> None:
     for table, column in COLUMNS:
-        op.execute(f'ALTER TABLE {table} ADD COLUMN {column} bigint NULL DEFAULT op_scope_user()')
+        op.execute(
+            f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} bigint NULL DEFAULT op_scope_user()'
+        )
+        op.execute(f'ALTER TABLE {table} DROP CONSTRAINT IF EXISTS fk_{table}_{column}_users')
         op.execute(
             f'ALTER TABLE {table} ADD CONSTRAINT fk_{table}_{column}_users '
             f'FOREIGN KEY ({column}) REFERENCES users(user_key)'
         )
+    op.execute(f'DROP TRIGGER IF EXISTS {STAMPED}_updated_by ON {STAMPED}')
     op.execute(
         f'CREATE TRIGGER {STAMPED}_updated_by BEFORE UPDATE ON {STAMPED} '
         'FOR EACH ROW EXECUTE FUNCTION op_updated_by()'

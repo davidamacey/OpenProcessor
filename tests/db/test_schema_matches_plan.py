@@ -428,6 +428,15 @@ PLAIN_INDEXES -= db_audit.DROPPED_INDEXES
 # 0062: a space's newest relist runs, read by the back-off of the index beat
 PARTIAL_INDEXES |= {'ix_embedding_reindex_runs_relist'}
 
+# 0066: the person key of every config write (a person is never deleted, so the delete rule is no action, as 0036's)
+FOREIGN_KEYS |= {
+    ('config_revisions', 'created_by_user_key', 'users', 'a'),
+    ('config_activations', 'activated_by_user_key', 'users', 'a'),
+    ('config_activation_events', 'by_user_key', 'users', 'a'),
+    ('project_settings', 'updated_by_user_key', 'users', 'a'),
+}
+TRIGGERS |= {('project_settings', 'project_settings_updated_by')}
+
 
 @pytest.fixture(scope='module')
 def catalog(pg: PgDatabase):
