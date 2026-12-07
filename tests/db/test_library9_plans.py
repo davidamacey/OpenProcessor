@@ -64,7 +64,10 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
 
-pytestmark = pytest.mark.db
+# Measured seeds at -n 1, load 25-30: people_planner 430 s, planner 138 s, library_planner 118 s;
+# 1,200 s is about three times the heaviest, so load cannot fake a red and a hung seed still ends.
+SETUP_TIMEOUT_S = 1200
+pytestmark = [pytest.mark.db, pytest.mark.timeout(SETUP_TIMEOUT_S)]
 
 PERSONS = 30_000
 PINNED_EVERY = 300
