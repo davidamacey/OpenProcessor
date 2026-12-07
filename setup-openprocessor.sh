@@ -4351,7 +4351,16 @@ EOF
         fetch_release_artifacts "$INSTALL_REF" "$RESOLVED_MODE" "${OP_DIR}/.install/staging"
         log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
         ((upgrading)) && handoff_to_release_installer "${OP_DIR}/.install/staging"
-        if ((existing)); then
+        # An install that never reached its health check and has taken no pre-upgrade backup was stopped
+        # part way (model builds, say): it holds no data and no migrated schema, so there is nothing to
+        # back up and the dump would only fail. The run resumes it instead.
+        local unfinished=0
+        if ((existing)) && [[ "$(state_get health || true)" == not-run ]] \
+            && [[ -z "$(find "${OP_DIR}/backups" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]]; then
+            unfinished=1
+            log_info "the earlier install never finished: resuming it (nothing to back up yet)"
+        fi
+        if ((existing && ! unfinished)); then
             local bdir
             # The backup starts postgres with the CURRENT install's files and .env; only the library that
             # builds the file list comes from the new, verified release.

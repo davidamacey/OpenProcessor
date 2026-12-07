@@ -292,3 +292,38 @@ def test_an_upgrade_is_run_by_the_release_installer_not_the_installed_copy(
     assert 'handing the upgrade to the verified' in done.stderr + done.stdout
     assert _installed_version(shimmed.root / 'inst') == NEXT
     assert len(_backups(shimmed)) == 1
+
+
+def _mark_install_unfinished(shimmed: Shimmed) -> None:
+    """The state an install stopped during model setup leaves: files placed, health never run."""
+    state = shimmed.root / 'inst' / '.install' / 'state.json'
+    state.write_text(state.read_text().replace('"health": "ok"', '"health": "not-run"'))
+    assert '"health": "not-run"' in state.read_text()
+
+
+def test_a_rerun_of_an_install_that_never_finished_resumes_without_a_backup(
+    shimmed: Shimmed,
+) -> None:
+    """A half-installed dir has no data worth a restore point and no schema for the dump to read."""
+    assert install(shimmed).returncode == 0
+    _mark_install_unfinished(shimmed)
+    shimmed.flag('postgres_volume')
+    shimmed.flag('backup_cli_fail')
+    shimmed.log.write_text('')
+    done = install(shimmed)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert 'could not back up' not in done.stderr + done.stdout
+    assert 'never finished' in done.stdout + done.stderr
+    assert not _backups(shimmed)
+    assert '"health": "ok"' in (shimmed.root / 'inst' / '.install' / 'state.json').read_text()
+
+
+def test_an_unfinished_upgrade_that_has_a_backup_is_still_backed_up(shimmed: Shimmed) -> None:
+    assert install(shimmed).returncode == 0
+    _mark_install_unfinished(shimmed)
+    (shimmed.root / 'inst' / 'backups' / '20260101T000000Z').mkdir(parents=True)
+    shimmed.flag('postgres_volume')
+    shimmed.flag('backup_cli_fail')
+    done = install(shimmed)
+    assert done.returncode != 0
+    assert 'could not back up the current install' in done.stderr + done.stdout
