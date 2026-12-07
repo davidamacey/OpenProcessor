@@ -7,6 +7,7 @@
  */
 import { getIdentityTextWords } from '$lib/api_identityText';
 import { apiErrorText } from '$lib/api_errors';
+import type { MediaNoun } from '$lib/library/mediaKind';
 import { humanizeId } from '$lib/humanizeId';
 import type { IdentityTextWord, IdentityTextWords } from '$contracts/ts/libraryWire';
 
@@ -39,8 +40,14 @@ export const identityTextWords = {
   tier: (id: string): IdentityTextWord => wordsOf(served?.tiers, id),
   /** How the two readers stand to each other (`agree`, `disagree`, `single`). */
   agreement: (id: string): IdentityTextWord => wordsOf(served?.agreements, id),
-  /** What the plate row of a photo says while it shows no reading (`pending`, `none_found`). */
-  state: (id: string): IdentityTextWord => wordsOf(served?.states, id),
+  /** What the plate row of a photo or video says (`{kind}` is the item's noun) while it shows no reading (`pending`, `none_found`). */
+  state: (id: string, noun: MediaNoun = 'photo'): IdentityTextWord => {
+    const w = wordsOf(served?.states, id);
+    return {
+      label: w.label.replaceAll('{kind}', noun),
+      help: w.help.replaceAll('{kind}', noun),
+    };
+  },
   /** Why plates cannot be read here, by the served reason id. */
   unavailable: (reason: string): IdentityTextWord => wordsOf(served?.unavailable, reason),
   /** A button, chip or switch of the plate screens by its control id; its help is the sentence of

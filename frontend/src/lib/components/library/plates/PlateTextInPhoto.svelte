@@ -21,12 +21,14 @@
     otherReadings,
     platePhase,
   } from '$lib/library/plateView';
+  import { mediaNoun } from '$lib/library/mediaKind';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
   import { onMount, untrack } from 'svelte';
 
   let { photo }: { photo: PhotoDetail } = $props();
 
   const MAX_CHARS = 16;
+  const noun = $derived(mediaNoun(photo));
   const phase = $derived(platePhase(photo.identity_text));
   const mine = $derived(plateReadings.imageId === photo.image_id);
   let editing = $state<string | null>(null);
@@ -96,7 +98,7 @@
     <p class="text-body text-fg-3" data-testid="plate-state">{words.offSentence}</p>
   {:else if phase !== 'done'}
     <p class="text-body text-fg-3" data-testid="plate-state" data-state={phase}>
-      {words.state(phase).label}
+      {words.state(phase, noun).label}
     </p>
     {@render addPlate()}
   {:else if !mine || plateReadings.status === 'loading' || plateReadings.status === 'idle'}
@@ -125,7 +127,7 @@
     {/if}
     {#if plateReadings.readings.length === 0}
       <p class="text-body text-fg-3" data-testid="plate-state" data-state="none_found">
-        {words.state('none_found').label}
+        {words.state('none_found', noun).label}
       </p>
       {@render addPlate()}
     {:else}

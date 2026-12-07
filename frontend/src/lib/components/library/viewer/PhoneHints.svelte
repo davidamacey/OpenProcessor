@@ -5,6 +5,7 @@
    * shown as text, labels as chips, a score as a number. Collapsed until opened. Nothing is drawn
    * when the phone sent no hints.
    */
+  import type { MediaNoun } from '$lib/library/mediaKind';
   import Icon from '$components/ui/Icon.svelte';
   import type {
     LabelsHintPayload,
@@ -15,8 +16,10 @@
 
   interface Props {
     hints: PhotoHint[];
+    /** What the opened item is called in the sentence: "photo" or "video". */
+    noun?: MediaNoun;
   }
-  let { hints }: Props = $props();
+  let { hints, noun = 'photo' }: Props = $props();
 
   const asText = (h: PhotoHint) => (h.payload as TextHintPayload).lines;
   const asLabels = (h: PhotoHint) => (h.payload as LabelsHintPayload).labels;
@@ -29,7 +32,7 @@
   <details class="group px-4 py-3" data-testid="phone-hints">
     <summary
       class="flex min-h-6 cursor-pointer items-center gap-1.5 touch:min-h-11"
-      title="What your phone read in this photo. The values above are the server's own."
+      title="What your phone read in this {noun}. The values above are the server's own."
     >
       <Icon name="smartphone" size={14} class="text-fg-3" />
       <h2 id="info-phone" class="text-body font-semibold text-fg-1">From your phone</h2>

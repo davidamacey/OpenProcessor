@@ -65,11 +65,11 @@ AGREEMENT_WORDS: Final = {
 }
 STATE_WORDS: Final = {
     'pending': IdentityTextWord(
-        label='The plates in this photo are not read yet',
+        label='The plates in this {kind} are not read yet',
         help='They are read in the background. Check back in a little while.',
     ),
     'none_found': IdentityTextWord(
-        label='No plate found in this photo',
+        label='No plate found in this {kind}',
         help='If a plate is there, draw a box round it to add it.',
     ),
 }

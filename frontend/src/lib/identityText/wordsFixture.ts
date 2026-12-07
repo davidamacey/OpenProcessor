@@ -23,7 +23,10 @@ export const WORDS_FIXTURE: IdentityTextWords = {
     single: { label: 'One reader', help: 'Only one reader read it.' },
   },
   states: {
-    pending: { label: 'Not read yet', help: 'It is read in the background.' },
+    pending: {
+      label: 'Not read in this {kind} yet',
+      help: 'It is read in the background.',
+    },
     none_found: { label: 'None found', help: 'Draw a box round one to add it.' },
   },
   unavailable: {

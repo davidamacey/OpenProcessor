@@ -200,10 +200,31 @@ describe('PlateTextInPhoto', () => {
     for (const state of ['pending', 'none_found'] as const) {
       const el = await mounted([], state);
       expect(el.querySelector('[data-testid=plate-readings]')).toBeNull();
-      expect(text(el, 'plate-state')).toBe(WORDS_FIXTURE.states[state]!.label);
+      expect(text(el, 'plate-state')).toBe(
+        WORDS_FIXTURE.states[state]!.label.replace('{kind}', 'photo'),
+      );
       expect(el.querySelector(`[data-state=${state}]`)).not.toBeNull();
     }
     expect(api.getPhotoReadings).not.toHaveBeenCalled();
+  });
+
+  it('puts the media kind into the served state sentence', async () => {
+    api.getPhotoReadings.mockResolvedValue(answer());
+    for (const [kind, noun] of [
+      ['video', 'video'],
+      ['photo', 'photo'],
+    ] as const) {
+      const el = mountUi(PlateTextInPhoto, {
+        photo: {
+          image_id: 'p1',
+          media_kind: kind,
+          identity_text: { state: 'pending', count: 0, to_check: 0 },
+        } as never,
+      });
+      await vi.waitFor(() =>
+        expect(text(el, 'plate-state')).toBe(`Not read in this ${noun} yet`),
+      );
+    }
   });
 
   it('offers "Add a plate" in its served words and asks the viewer for a box', async () => {
