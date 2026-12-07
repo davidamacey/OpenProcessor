@@ -29194,7 +29194,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/IdentityTextWord"
             },
-            "description": "By state id of a photo whose plates are not shown (`pending`, `none_found`): the sentence the photo panel says (`label`) and what to do next (`help`).",
+            "description": "By state id of a photo whose plates are not shown (`pending`, `none_found`): the sentence the info panel says (`label`) and what to do next (`help`). `{kind}` in a sentence stands for the opened item's noun, `photo` or `video` (its `media_kind`).",
             "title": "States",
             "type": "object"
           },

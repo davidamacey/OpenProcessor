@@ -95,6 +95,13 @@ def client() -> Any:
     return crops_client()
 
 
+def test_the_state_sentences_name_the_item_by_a_kind_placeholder_not_by_photo() -> None:
+    for word in identity_text_words().states.values():
+        assert '{kind}' in word.label
+        assert 'photo' not in word.label
+        assert 'video' not in word.label
+
+
 def test_the_route_serves_the_answer_with_no_session(client: Any) -> None:
     res = client.get(f'{BASE}/words')
 

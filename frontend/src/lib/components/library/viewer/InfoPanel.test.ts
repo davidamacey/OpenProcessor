@@ -220,6 +220,37 @@ describe('the info panel people', () => {
   });
 });
 
+describe('the info panel words follow the media kind', () => {
+  const sentences = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
+
+  it('says video, never photo, in the sentences of an opened video', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: { ...photo, media_kind: 'video', text: { ocr: '', available: false } },
+    });
+    const text = sentences(panel);
+    expect(text).toContain('No objects were found in this video');
+    expect(text).toContain('Text in the video');
+    expect(text).toContain('The text in this video has not been read yet');
+    expect(text).toContain('while videos are processed');
+    expect(text).not.toMatch(/\bphotos?\b/);
+  });
+
+  it('says no text was found in this video once the text is read', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, media_kind: 'video' } });
+    expect(panel.querySelector('[data-testid=info-ocr]')?.textContent).toContain(
+      'No text was found in this video',
+    );
+  });
+
+  it('keeps the photo words for a photo', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, media_kind: 'photo' } });
+    const text = sentences(panel);
+    expect(text).toContain('No objects were found in this photo');
+    expect(text).toContain('Text in the photo');
+    expect(text).toContain('No text was found in this photo');
+  });
+});
+
 describe('the info panel HDR and phone hints', () => {
   it('shows the served HDR words in the file section', () => {
     const panel = mountUi(InfoPanel, {

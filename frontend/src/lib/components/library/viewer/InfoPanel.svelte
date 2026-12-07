@@ -21,7 +21,7 @@
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { isVideoDetail } from '$lib/library/mediaKind';
+  import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
   import { projectHref } from '$lib/projectPaths';
   import { UNGROUPED_FACE } from '$lib/library/ungroupedFace';
   import {
@@ -78,6 +78,7 @@
     ),
   );
 
+  const noun = $derived(mediaNoun(photo));
   const videoWithoutFaces = $derived(isVideoDetail(photo) && photo.faces.length === 0);
 
   /** The person being named, from a face with no name yet. */
@@ -252,7 +253,7 @@
   <section class="px-4 py-3" aria-labelledby="info-objects">
     {@render heading('info-objects', 'Objects found')}
     {#if photo.objects.length === 0}
-      <p class="text-body text-fg-3">No objects were found in this photo</p>
+      <p class="text-body text-fg-3">No objects were found in this {noun}</p>
     {:else}
       <ul class="flex flex-wrap gap-1.5" data-testid="info-objects">
         {#each photo.objects as o (o.class_name)}
@@ -270,17 +271,16 @@
   <PlateTextInPhoto {photo} />
 
   <section class="px-4 py-3" aria-labelledby="info-text">
-    {@render heading('info-text', 'Text in the photo')}
+    {@render heading('info-text', `Text in the ${noun}`)}
     {#if !photo.text.available}
       <p class="text-body text-fg-3" data-testid="info-ocr">
-        The text in this photo has not been read yet. It is read while photos are
-        processed; <a href={resolve(projectHref('/ingest'))}>
-          see the progress on Ingest
-        </a>.
+        The text in this {noun} has not been read yet. It is read while {noun}s are
+        processed;
+        <a href={resolve(projectHref('/ingest'))}> see the progress on Ingest </a>.
       </p>
     {:else if photo.text.ocr === ''}
       <p class="text-body text-fg-3" data-testid="info-ocr">
-        No text was found in this photo
+        No text was found in this {noun}
       </p>
     {:else}
       <p class="text-body whitespace-pre-line text-fg-1" data-testid="info-ocr">
@@ -428,11 +428,11 @@
   </section>
 
   {#if SLOTS.actions.length > 0}
-    <section class="flex flex-wrap gap-2 px-4 py-3" aria-label="More about this photo">
+    <section class="flex flex-wrap gap-2 px-4 py-3" aria-label="More about this {noun}">
       {#each SLOTS.actions as Filler, i (i)}<Filler {photo} />{/each}
     </section>
   {/if}
-  <PhoneHints hints={photo.phone_hints} />
+  <PhoneHints hints={photo.phone_hints} {noun} />
   {#each SLOTS['info.panel'] as Filler, i (i)}<Filler {photo} />{/each}
 </div>
 

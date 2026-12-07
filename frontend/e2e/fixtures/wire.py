@@ -544,11 +544,11 @@ def identity_text_words(**over: Any) -> dict[str, Any]:
             },
             'states': {
                 'pending': word(
-                    'The plates in this photo are not read yet',
+                    'The plates in this {kind} are not read yet',
                     'They are read in the background. Check back in a little while.',
                 ),
                 'none_found': word(
-                    'No plate found in this photo',
+                    'No plate found in this {kind}',
                     'If a plate is there, draw a box round it to add it.',
                 ),
             },

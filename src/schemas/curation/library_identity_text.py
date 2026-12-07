@@ -312,7 +312,8 @@ class IdentityTextWords(LibraryResponse):
     )
     states: dict[str, IdentityTextWord] = Field(
         description='By state id of a photo whose plates are not shown (`pending`, `none_found`): '
-        'the sentence the photo panel says (`label`) and what to do next (`help`).'
+        'the sentence the info panel says (`label`) and what to do next (`help`). `{kind}` in a sentence '
+        "stands for the opened item's noun, `photo` or `video` (its `media_kind`)."
     )
     unavailable: dict[str, IdentityTextWord] = Field(
         description='By the reason id of `identity_text_unavailable_reason` (`model_not_built`, '
