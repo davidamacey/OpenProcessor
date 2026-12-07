@@ -29,6 +29,8 @@
   let email = $state(untrack(() => info.email ?? ''));
   let password = $state('');
   let busy = $state(false);
+  let emailInput = $state<HTMLInputElement | null>(null);
+  const FORM_ID = 'setup-password-form';
   let error = $state<string | null>(null);
 
   const offer = (id: AuthMethodOffer['method']): AuthMethodOffer | undefined =>
@@ -52,12 +54,20 @@
   }
 
   async function withPasskey(o: AuthMethodOffer): Promise<void> {
+    // The browser asks for the passkey before the server sees the email, so a missing one is
+    // pointed out first rather than after the authenticator has made a credential.
+    if (emailInput && !emailInput.reportValidity()) return;
     busy = true;
     error = null;
     try {
       const served = await setupPasskeyOptions(token);
       const credential = await register(served);
-      await setupPasskeyVerify(token, { flow_id: served.flow_id, credential });
+      await setupPasskeyVerify(token, {
+        flow_id: served.flow_id,
+        credential,
+        display_name: name,
+        email: info.email_editable ? email : null,
+      });
       navigateAway('/');
     } catch (err) {
       if (!(err instanceof CeremonyCancelled)) {
@@ -69,50 +79,53 @@
 </script>
 
 <div class="space-y-5" data-testid="setup-form">
+  <div class="space-y-3">
+    <div>
+      <label class="mb-1 block text-control text-fg-1" for="setup-name">Name</label>
+      <input
+        id="setup-name"
+        class="input w-full"
+        type="text"
+        name="name"
+        autocomplete="name"
+        required
+        form={FORM_ID}
+        bind:value={name}
+        data-testid="setup-name"
+      />
+    </div>
+    <div>
+      <label class="mb-1 block text-control text-fg-1" for="setup-email">Email</label>
+      {#if info.email_editable}
+        <input
+          id="setup-email"
+          class="input w-full"
+          type="email"
+          name="email"
+          autocomplete="username"
+          required
+          form={FORM_ID}
+          bind:this={emailInput}
+          bind:value={email}
+          data-testid="setup-email"
+        />
+      {:else}
+        <input
+          id="setup-email"
+          class="input w-full"
+          type="email"
+          name="email"
+          autocomplete="username"
+          readonly
+          value={info.email ?? ''}
+          data-testid="setup-email"
+        />
+      {/if}
+    </div>
+  </div>
   {#if offer('password')}
     {@const o = offer('password')!}
-    <form class="space-y-3" onsubmit={withPassword}>
-      <div>
-        <label class="mb-1 block text-control text-fg-1" for="setup-name">Name</label>
-        <input
-          id="setup-name"
-          class="input w-full"
-          type="text"
-          name="name"
-          autocomplete="name"
-          required
-          disabled={!o.offered}
-          bind:value={name}
-          data-testid="setup-name"
-        />
-      </div>
-      <div>
-        <label class="mb-1 block text-control text-fg-1" for="setup-email">Email</label>
-        {#if info.email_editable}
-          <input
-            id="setup-email"
-            class="input w-full"
-            type="email"
-            name="email"
-            autocomplete="username"
-            required
-            disabled={!o.offered}
-            bind:value={email}
-            data-testid="setup-email"
-          />
-        {:else}
-          <input
-            id="setup-email"
-            class="input w-full"
-            type="email"
-            name="email"
-            autocomplete="username"
-            readonly
-            value={info.email ?? ''}
-            data-testid="setup-email"
-          />
-        {/if}
-      </div>
+    <form id={FORM_ID} class="space-y-3" onsubmit={withPassword}>
       <div>
         <label class="mb-1 block text-control text-fg-1" for="setup-password">
           Password

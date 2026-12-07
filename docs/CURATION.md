@@ -2946,7 +2946,7 @@ outside `/curation/projects/{project}`. A target is made, and its password and c
 What the Backup page cannot do (it never takes a password) is done on the server: `backup init` makes the default
 place and prints the recovery sheet; `backup target add NAME --repository URL [--create]` adds a folder below
 `OP_BACKUP_DIR`, an `s3:` bucket or a `rest:` server, asking for its password and keys on the terminal;
-`backup now`, `verify`, `list` and `restore <run id|latest>` work through the API, or with `--offline` on a stopped
+`backup now`, `verify`, `list` and `restore <run id|latest>` work through the API (with an admin-scope API key, `--api-key` or `OP_API_KEY`), or with `--offline` on a stopped
 stack (refused while the API answers); `backup restore --offline --fresh` rebuilds an empty new machine from a place
 (install first, then `backup target password NAME --file PATH` gives each place its old password); `backup maintenance status|resume` shows or carries on a restore that
 stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files

@@ -61,7 +61,11 @@ def test_setup_link_runs_the_users_script_in_the_api_image(shimmed: Shimmed, ins
     shimmed.flag('allow_mutations')
     done = cli(shimmed, inst, 'user', 'setup-link')
     assert done.returncode == 0, done.stderr
-    assert _run_lines(shimmed)[-1].rstrip().endswith('python -m scripts.admin.users setup-link')
+    assert (
+        _run_lines(shimmed)[-1]
+        .rstrip()
+        .endswith('python -m scripts.admin.users setup-link --no-web-app')
+    )
 
 
 def test_reset_link_forwards_the_email(shimmed: Shimmed, inst: Path) -> None:
@@ -71,8 +75,20 @@ def test_reset_link_forwards_the_email(shimmed: Shimmed, inst: Path) -> None:
     assert (
         _run_lines(shimmed)[-1]
         .rstrip()
-        .endswith('python -m scripts.admin.users reset-link ben@example.test')
+        .endswith('python -m scripts.admin.users reset-link ben@example.test --no-web-app')
     )
+
+
+def test_an_install_with_the_web_app_makes_its_link_without_the_flag(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    shimmed.flag('allow_mutations')
+    env = inst / '.env'
+    kept = [ln for ln in env.read_text().splitlines() if not ln.startswith('COMPOSE_PROFILES=')]
+    env.write_text('\n'.join([*kept, 'COMPOSE_PROFILES=curation,cropwright']) + '\n')
+    done = cli(shimmed, inst, 'user', 'setup-link')
+    assert done.returncode == 0, done.stderr
+    assert _run_lines(shimmed)[-1].rstrip().endswith('python -m scripts.admin.users setup-link')
 
 
 def test_list_forwards_the_state_filter(shimmed: Shimmed, inst: Path) -> None:

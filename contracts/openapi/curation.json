@@ -15964,6 +15964,7 @@
               "password_common",
               "setup_link_invalid",
               "email_taken",
+              "email_required",
               "owner_protected",
               "last_sign_in_method",
               "passkey_unavailable",
@@ -74088,6 +74089,64 @@
         "title": "SetupLinkAnswer",
         "type": "object"
       },
+      "SetupPasskeyVerifyRequest": {
+        "additionalProperties": false,
+        "description": "``POST /auth/setup/{token}/passkey/verify``: the ceremony answer and the profile typed on the setup page.",
+        "examples": [
+          {
+            "credential": {
+              "id": "AQID",
+              "type": "public-key"
+            },
+            "display_name": "Ben",
+            "email": "ben@example.test",
+            "flow_id": "0192f3ac-2b95-7d41-a6f3-8c1e4d9a7b60"
+          }
+        ],
+        "properties": {
+          "credential": {
+            "additionalProperties": true,
+            "title": "Credential",
+            "type": "object"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when `SetupInfo.email_editable`.",
+            "title": "Email"
+          },
+          "flow_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Flow Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "credential"
+        ],
+        "title": "SetupPasskeyVerifyRequest",
+        "type": "object"
+      },
       "SetupPasswordRequest": {
         "additionalProperties": false,
         "description": "``POST /auth/setup/{token}/password``.",
@@ -94331,7 +94390,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PasskeyVerifyRequest"
+                "$ref": "#/components/schemas/SetupPasskeyVerifyRequest"
               }
             }
           },

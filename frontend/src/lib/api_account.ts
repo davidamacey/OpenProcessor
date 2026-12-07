@@ -32,6 +32,7 @@ import type {
   SessionPage,
   SessionView,
   SetupInfo,
+  SetupPasskeyVerifyRequest,
   SetupPasswordRequest,
   UsageView,
   UserSelf,
@@ -65,6 +66,7 @@ export type {
   SessionPage,
   SessionView,
   SetupInfo,
+  SetupPasskeyVerifyRequest,
   SetupPasswordRequest,
   UsageView,
   UserSelf,
@@ -138,7 +140,7 @@ export function setupPasskeyOptions(token: string): Promise<PasskeyOptions> {
 }
 export function setupPasskeyVerify(
   token: string,
-  body: PasskeyVerifyRequest,
+  body: SetupPasskeyVerifyRequest,
 ): Promise<SessionInfo> {
   return post<SessionInfo>(`${AUTH}/setup/${id(token)}/passkey/verify`, body);
 }

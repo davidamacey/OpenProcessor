@@ -53,6 +53,8 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
 ./openprocessor backup maintenance status|resume
 ```
 
+`backup now`, `verify`, `list` and `restore` go through the API, which needs an admin-scope API key (`--api-key` or `OP_API_KEY`); with `--offline` no key is needed.
+
 - `target password NAME --file PATH` copies a saved `repository_password` over the place's own (mode 600; the replaced
   file stays beside it as `repository_password.replaced-<time>`), so a new install can open the repository an old one
   made. Run it after the installer, before `backup restore latest --offline --fresh`.

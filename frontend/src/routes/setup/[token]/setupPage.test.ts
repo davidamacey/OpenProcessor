@@ -178,7 +178,28 @@ describe('setup page', () => {
     expect(api.setupPasskeyVerify).toHaveBeenCalledWith('tok123', {
       flow_id: 'f9',
       credential: { id: 'new' },
+      display_name: 'Alex Guest',
+      email: null,
     });
+  });
+
+  it('a passkey with an editable empty email stops before the browser ceremony', async () => {
+    const el = await shown(info({ email: null, email_editable: true }));
+    q(el, 'setup-passkey')!.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(webauthn.startRegistration).not.toHaveBeenCalled();
+    expect(api.setupPasskeyOptions).not.toHaveBeenCalled();
+  });
+
+  it('a passkey sends the typed email when the link leaves it editable', async () => {
+    api.setupPasskeyOptions.mockResolvedValue({ flow_id: 'f1', options: {} });
+    webauthn.startRegistration.mockResolvedValue({ id: 'n' });
+    api.setupPasskeyVerify.mockResolvedValue({});
+    const el = await shown(info({ email: null, email_editable: true }));
+    type(el, 'setup-email', 'me@example.test');
+    q(el, 'setup-passkey')!.click();
+    await vi.waitFor(() => expect(api.setupPasskeyVerify).toHaveBeenCalled());
+    expect(api.setupPasskeyVerify.mock.calls[0]![1].email).toBe('me@example.test');
   });
 
   it('shows the served reason a way is off and cannot be used', async () => {

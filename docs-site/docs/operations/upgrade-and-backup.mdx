@@ -270,6 +270,8 @@ Backup page.
 ./openprocessor backup restore latest  # go back to a copy
 ```
 
+Through the API these need an admin-scope API key (`--api-key` or `OP_API_KEY`); `--offline` needs none.
+
 Keep the recovery sheet, `secrets/` and `.env` somewhere off this server: without a place's password file its copies
 cannot be opened. Your photo folders are not copied unless you name them; follow the 3-2-1 rule (three copies,
 two kinds of media, one off site) for them with your own tool. Setup, adding a bucket, a new machine and what is

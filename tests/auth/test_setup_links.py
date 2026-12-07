@@ -160,6 +160,20 @@ async def test_a_person_who_must_use_a_passkey_is_not_offered_the_password_path(
 
 
 @pytest.mark.asyncio
+async def test_a_person_without_an_email_must_give_one_and_a_refusal_keeps_the_link(
+    client: TestClient, world: World
+) -> None:
+    owner = world.add_user(is_owner=True, state='pending', password_hash=None, email=None)
+    token = await _link(world, owner.user_key)
+    refused = _post(client, token, display_name='Ann')
+    assert (refused.status_code, refused.json()['detail']['error']) == (422, 'email_required')
+    assert world.users[owner.user_key].state == 'pending'
+    done = _post(client, token, display_name='Ann', email='ann@example.test')
+    assert done.status_code == 200, done.text
+    assert world.users[owner.user_key].email == 'ann@example.test'
+
+
+@pytest.mark.asyncio
 async def test_an_email_another_person_has_is_409_and_keeps_the_link(
     client: TestClient, world: World
 ) -> None:

@@ -157,6 +157,14 @@ async def read(token: str, context: audit.AuditContext) -> SetupLink:
     return link
 
 
+def require_email(user: UserRecord, email: str | None) -> None:
+    """Refuse a redemption that would leave the person without an email: a lost password or passkey is
+    recovered with a setup link made for an email (``user reset-link EMAIL``), so the owner, whose account
+    starts without one, must give it here."""
+    if user.email is None and email is None:
+        raise AccountRefusalError(422, 'email_required')
+
+
 async def complete_with_password(
     token: str,
     password: str,
@@ -174,6 +182,7 @@ async def complete_with_password(
     user = link.user
     if user.require_passkey:
         raise AccountRefusalError(403, 'passkey_required')
+    require_email(user, email)
     chosen = passwords.check_policy(password)
     hashed = await passwords.hash_password(chosen)
     now = sessions.utc_now()

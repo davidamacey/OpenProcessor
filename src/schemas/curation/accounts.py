@@ -416,12 +416,9 @@ class SetupInfo(LibraryResponse):
     )
 
 
-class SetupPasswordRequest(LibraryWire):
-    """``POST /auth/setup/{token}/password``."""
+class SetupProfile(LibraryWire):
+    """The profile a person types on the setup page, shared by the password and passkey ways."""
 
-    model_config = examples({'password': EXAMPLE_PHRASE, 'display_name': 'Ben'})
-
-    password: str = Field(min_length=1, max_length=MAX_PASSWORD_CHARS)
     display_name: str | None = Field(default=None, max_length=200)
     email: str | None = Field(default=None, description='Only when `SetupInfo.email_editable`.')
 
@@ -434,6 +431,14 @@ class SetupPasswordRequest(LibraryWire):
     @classmethod
     def _email_shape(cls, value: str | None) -> str | None:
         return None if value is None else email_shape(value)
+
+
+class SetupPasswordRequest(SetupProfile):
+    """``POST /auth/setup/{token}/password``."""
+
+    model_config = examples({'password': EXAMPLE_PHRASE, 'display_name': 'Ben'})
+
+    password: str = Field(min_length=1, max_length=MAX_PASSWORD_CHARS)
 
 
 class PasskeyOptions(LibraryResponse):
@@ -459,6 +464,17 @@ class PasskeyVerifyRequest(LibraryWire):
 
     flow_id: str = Field(min_length=1, max_length=64)
     credential: dict[str, Any]
+
+
+class SetupPasskeyVerifyRequest(PasskeyVerifyRequest, SetupProfile):
+    """``POST /auth/setup/{token}/passkey/verify``: the ceremony answer and the profile typed on the setup page."""
+
+    model_config = example(
+        flow_id=FLOW_ID,
+        credential={'id': 'AQID', 'type': 'public-key'},
+        display_name='Ben',
+        email='ben@example.test',
+    )
 
 
 class PasskeyView(LibraryResponse):

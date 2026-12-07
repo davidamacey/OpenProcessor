@@ -39,6 +39,9 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     ),
     'setup_link_invalid': 'This link has expired or was already used. Ask an administrator for a new one.',
     'email_taken': 'Another account already uses that email address.',
+    'email_required': (
+        'Enter your email address. A new setup link is made for it if you ever lose your password or passkey.'
+    ),
     'owner_protected': 'The server owner cannot be changed this way.',
     'last_sign_in_method': 'That is the only way this account can sign in. Add another one first.',
     'passkey_unavailable': 'Passkeys need this server to be opened over HTTPS at its set address, or on localhost.',
