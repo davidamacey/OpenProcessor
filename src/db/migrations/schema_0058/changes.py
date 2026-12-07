@@ -107,12 +107,12 @@ BACK: Final = 'RESET ROLE'
 # fill: a filter on ``del_keys IS NULL`` is a sequential scan per chunk whenever the planner thinks few rows
 # match. The rows of a chunk that have keys are left as they are, so a re-run does only what is missing. The
 # rounds are counted first, so the loop is bounded.
-def backfill_chunk_sql(*, last: str, into: str) -> str:
-    """One chunk: the next ``BACKFILL_CHUNK`` rows after the key ``last`` that have no keys get them; the answer is
+def backfill_chunk_sql(*, last: str, into: str, chunk: int) -> str:
+    """One chunk: the next ``chunk`` rows after the key ``last`` that have no keys get them; the answer is
     how many rows the chunk read and the greatest key. ``into`` is ``INTO v_seen, v_last `` inside the block and
     empty when a test explains the statement."""
     return f"""WITH c AS (
-      SELECT i.item_key FROM {BOX_TEXT_TABLE} AS i WHERE i.item_key > {last} ORDER BY i.item_key LIMIT {BACKFILL_CHUNK}
+      SELECT i.item_key FROM {BOX_TEXT_TABLE} AS i WHERE i.item_key > {last} ORDER BY i.item_key LIMIT {chunk}
     ), u AS (
       UPDATE {BOX_TEXT_TABLE} AS t SET {KEY_COLUMN} = {TEXT_SCHEMA}.deletion_keys(t.folds, 2)
         FROM c WHERE t.item_key = c.item_key AND t.{KEY_COLUMN} IS NULL RETURNING t.item_key
@@ -120,13 +120,16 @@ def backfill_chunk_sql(*, last: str, into: str) -> str:
     SELECT count(*), coalesce(max(c.item_key), {last}) {into}FROM c"""  # nosec B608  constants and two fixed fragments, no input
 
 
-BACKFILL_SQL: Final = f"""
+def backfill_sql(chunk: int) -> str:
+    """The whole backfill, ``chunk`` rows to a transaction (``BACKFILL_CHUNK`` in a run; a test passes a small one
+    to see several chunks without storing thousands of rows)."""
+    return f"""
 DO $$
 DECLARE v_rounds integer; v_seen integer; v_last bigint := 0;
 BEGIN
-  SELECT ceil(count(*) / {BACKFILL_CHUNK}.0)::integer + 1 INTO v_rounds FROM {BOX_TEXT_TABLE};
+  SELECT ceil(count(*) / {chunk}.0)::integer + 1 INTO v_rounds FROM {BOX_TEXT_TABLE};
   FOR v_round IN 1..v_rounds LOOP
-    {backfill_chunk_sql(last='v_last', into='INTO v_seen, v_last ')};
+    {backfill_chunk_sql(last='v_last', into='INTO v_seen, v_last ', chunk=chunk)};
     EXIT WHEN v_seen = 0;
     COMMIT;
   END LOOP;

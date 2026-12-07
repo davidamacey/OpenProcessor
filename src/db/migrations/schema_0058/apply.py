@@ -58,7 +58,7 @@ def upgrade_all() -> None:
         )  # the key function runs once per row: JIT costs tens of ms a call
         try:
             _as_owner(
-                changes.BACKFILL_SQL,
+                changes.backfill_sql(changes.BACKFILL_CHUNK),
                 f'DROP INDEX CONCURRENTLY IF EXISTS {changes.TEXT_SCHEMA}.{changes.KEY_INDEX}',
                 _key_index_sql(),
             )

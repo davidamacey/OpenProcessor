@@ -6,13 +6,14 @@ and event stream. Its assertions are on behaviour, read from PostgreSQL and the 
 (a) every scoped route is called as project A; no response carries a public id (a uuid or 32-hex
     id found in the rows) of another project, nor another project's slug-derived marker, and every
     served URL is under A's prefix;
-(b) after every write route, the snapshot of every other project's rows (count and an md5 of the
-    ordered rows, per table, over every project-scoped table found in the catalogue) is unchanged;
+(b) after every write route, every other project's rows (count and an md5 of the rows, per table,
+    over every project-scoped table found in the catalogue) are unchanged: a trigger on each table
+    names the tables the route wrote to and those are digested again (``_touch_audit``);
 (c) :func:`test_row_level_security_hides_every_foreign_row`: one direct check per table and pair
     of projects that the application role, under A's scope, reads none of the other's rows.
 
 A sweep that checked nothing is red: the number of routes exercised, of responses scanned and of
-snapshot comparisons that held rows are asserted.
+digest comparisons that held rows are asserted.
 
 Also, per route and pass:
 - the bound project never drifts and no event reaches another project's stream or the global one;
@@ -284,8 +285,8 @@ def _sweep(env: LeakEnv, slug: str, foreign: ForeignWitness) -> SweepResult:
         if key in PREPARE:
             PREPARE[key](env, slug)
         tree_before = _written_tree(env, slug) if method != 'GET' else {}
-        own_before = foreign.rows_of_asker() if method != 'GET' else {}
-        others_before = foreign.rows_of_others() if method != 'GET' else {}
+        if method != 'GET':
+            foreign.settle()
         store_before = store_files(env.root / 'store')
         kwargs: dict[str, Any] | None = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
@@ -332,10 +333,11 @@ def _sweep(env: LeakEnv, slug: str, foreign: ForeignWitness) -> SweepResult:
             result.write_routes += 1
             if response.status_code == 422 and key not in NO_WRITE:
                 leaks.append(f'{tag}: unmapped body (422 {body[:200]})')
-            leaks.extend(foreign.unchanged(others_before, tag))
+            foreign_leaks, own_rows_changed = foreign.after_write(tag)
+            leaks.extend(foreign_leaks)
             # A write changes a row of the bound project or a file it created or changed
             # (another project's dirs are checked apart).
-            if _written_tree(env, slug) != tree_before or foreign.rows_of_asker() != own_before:
+            if _written_tree(env, slug) != tree_before or own_rows_changed:
                 result.wrote.add(key)
             elif key not in NO_WRITE and key not in UNSEEDED_WRITES:
                 leaks.append(
@@ -397,8 +399,7 @@ def _unreached(
     return out
 
 
-# Every route twice, with a snapshot of every table of the other projects per write route: ~600 s
-# measured on a loaded host (the default 400 s timeout cut it off while it was still passing).
+# Every route twice, a digest of each table a write route touched: the timeout leaves room for a loaded host.
 @pytest.mark.timeout(1500)
 @pytest.mark.parametrize(('first', 'second'), [('alpha', 'beta'), ('beta', 'alpha')])
 @pytest.mark.usefixtures('library_world')
@@ -654,8 +655,9 @@ def test_every_library_route_stays_inside_the_library(
         if key in LIBRARY_PLATES_OFF_LAST:
             turn_plate_text_off(library_world.project)
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
-        before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)
-        asker_before = foreign.rows_of_asker() if method != 'GET' else {}
+        before = library_rows(conninfo, library_world.project)
+        if method != 'GET':
+            foreign.settle()
         response = _library_request(client, method, template, library_world)
         leaks.extend(foreign.scan(response, tag))
         leaks.extend(
@@ -683,11 +685,9 @@ def test_every_library_route_stays_inside_the_library(
         if key in LIBRARY_QUEUES_FIRST:
             _cancel_queued(conninfo, library_world.project, LIBRARY_QUEUES_FIRST[key])
         writes += 1
-        leaks.extend(foreign.unchanged(before[0], tag))
-        wrote = (
-            library_rows(conninfo, library_world.project) != before[1]
-            or foreign.rows_of_asker() != asker_before
-        )
+        foreign_leaks, own_rows_changed = foreign.after_write(tag)
+        leaks.extend(foreign_leaks)
+        wrote = library_rows(conninfo, library_world.project) != before or own_rows_changed
         if not wrote and key not in LIBRARY_NO_WRITE and key not in LIBRARY_REFUSED:
             leaks.append(f'{tag}: mutating library route wrote nothing')
     assert not leaks, 'library route leak(s):\n' + '\n'.join(sorted(set(leaks)))

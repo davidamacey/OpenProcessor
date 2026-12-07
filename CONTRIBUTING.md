@@ -73,7 +73,8 @@ and `full_page_writes` are off, `/dev/shm` is 256 MB and `max_connections` 400
 (`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
 after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
 flake. Each worker migrates its own template database and each test module gets a copy of it.
-Use `--dist loadfile`: a module seeds a library of 100,000 photos once, and the default `load`
+A run whose `-m` expression selects `db` tests uses `--dist loadfile` on its own
+(`tests/fixtures/db_xdist_grouping.py`; an explicit `--dist` is kept): a module seeds a library of 100,000 photos once, and the default `load`
 mode spreads a module over several workers so each one seeds it again (measured on the 40 plan
 files at `-n 8`: 490 s with `load`, 319 s with `loadfile`; one container shared by all workers was
 slower still, 348 s with `loadfile`, because one server's checkpoints and WAL stall every worker).

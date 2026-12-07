@@ -1,9 +1,11 @@
 """What one asking project's sweep records about every other project of the world.
 
 The asker calls routes; this object holds the other projects' public ids (to scan each response
-for them) and takes a snapshot of their rows before and after a write (to prove it changed none).
-It also counts what it compared, so a sweep that checked nothing can be failed on the counts
-(:meth:`assert_checked`).
+for them) and a digest of every project's rows in every scoped table (to prove a write route
+changed none of another project's). A digest of every table after every route is too much to read
+(``_touch_audit``): a trigger on each table says which tables a route wrote to, and only those are
+digested again, against the digest the witness holds. It also counts what it compared, so a sweep
+that checked nothing can be failed on the counts (:meth:`assert_checked`).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 
+from curation.cross_project_leak import _touch_audit
 from curation.cross_project_leak._row_witness import (
     ScopedTable,
     changed_tables,
@@ -31,6 +34,8 @@ if TYPE_CHECKING:
 
 Snapshots = dict[uuid.UUID, dict[str, tuple[int, str]]]
 _TEXT_TYPES = ('application/json', 'text/')
+MIN_ARMED_PER_PROJECT = 20
+"""Tables a project of the world holds rows in, at the least: fewer and the sweep proves little."""
 
 
 def projects_of(conninfo: str) -> dict[uuid.UUID, str]:
@@ -44,10 +49,15 @@ class ForeignWitness:
     """``asker``'s view of the other projects: their ids to scan for and their rows to hold still."""
 
     app: str
+    super: str
     tables: tuple[ScopedTable, ...]
     asker: uuid.UUID
     others: dict[uuid.UUID, str]
     ids: frozenset[str]
+    digests: Snapshots
+    """Every project's ``(count, md5)`` per scoped table as of the last :meth:`settle` or :meth:`after_write`."""
+    armed: int = 0
+    """The ``(other project, table)`` pairs that held rows when the witness opened."""
     responses_scanned: int = 0
     write_routes_compared: int = 0
     table_comparisons: int = 0
@@ -59,30 +69,52 @@ class ForeignWitness:
         asker = next(pid for pid, slug in projects.items() if slug == asker_slug)
         others = {pid: slug for pid, slug in projects.items() if pid != asker}
         tables = scoped_tables(super_conninfo)
+        _touch_audit.install(super_conninfo, tables)
+        digests = {pid: snapshot(app_conninfo, tables, pid) for pid in projects}
         return cls(
-            app_conninfo, tables, asker, others, foreign_ids(app_conninfo, tables, asker, others)
+            app_conninfo,
+            super_conninfo,
+            tables,
+            asker,
+            others,
+            foreign_ids(app_conninfo, tables, asker, others),
+            digests,
+            armed=sum(1 for pid in others for count, _d in digests[pid].values() if count),
         )
 
-    def rows_of_others(self) -> Snapshots:
-        return {pid: snapshot(self.app, self.tables, pid) for pid in self.others}
+    def _refresh(self) -> tuple[list[ScopedTable], Snapshots, Snapshots]:
+        """Digest again the tables written to since the last call: ``(those tables, the digests held
+        for them before, the digests now)``, per project; the held digests become the new ones."""
+        written = _touch_audit.drain(self.super)
+        touched = [t for t in self.tables if t.label in written]
+        before: Snapshots = {}
+        after: Snapshots = {}
+        for pid, held in self.digests.items():
+            before[pid] = {t.label: held[t.label] for t in touched}
+            after[pid] = snapshot(self.app, touched, pid) if touched else {}
+            held.update(after[pid])
+        return touched, before, after
 
-    def rows_of_asker(self) -> dict[str, tuple[int, str]]:
-        return snapshot(self.app, self.tables, self.asker)
+    def settle(self) -> None:
+        """Take in what was written since the last call (a route's set-up, a seeded row), so the
+        next :meth:`after_write` compares against the state the route started from."""
+        self._refresh()
 
-    def unchanged(self, before: Snapshots, tag: str) -> list[str]:
-        """Leaks: a table of another project whose rows differ from ``before``."""
-        after = self.rows_of_others()
+    def after_write(self, tag: str) -> tuple[list[str], bool]:
+        """After a write route: ``(leaks, the asker's rows changed)``. A leak is a table of another
+        project whose rows differ from what they were when the route started."""
+        _touched, before, after = self._refresh()
         self.write_routes_compared += 1
-        out: list[str] = []
+        leaks: list[str] = []
         for pid, slug in self.others.items():
             self.table_comparisons += len(before[pid])
             self.nonempty_comparisons += sum(1 for count, _d in before[pid].values() if count)
-            out.extend(
+            leaks.extend(
                 f'{tag}: the rows of {slug} changed in {table}: '
                 f'{before[pid][table]} -> {after[pid][table]}'
                 for table in changed_tables(before[pid], after[pid])
             )
-        return out
+        return leaks, bool(changed_tables(before[self.asker], after[self.asker]))
 
     def scan(self, response: Any, tag: str) -> list[str]:
         """Leaks: a public id of another project in a text response."""
@@ -109,8 +141,11 @@ class ForeignWitness:
             f'{write_routes} write routes'
         )
         assert self.table_comparisons > 0, 'no table of another project was compared'
-        assert self.nonempty_comparisons >= write_routes * len(self.others), (
-            f'only {self.nonempty_comparisons} comparisons held rows: the snapshots are vacuous'
+        assert self.armed >= MIN_ARMED_PER_PROJECT * len(self.others), (
+            f'only {self.armed} tables of the other projects held rows: a leak would change nothing'
+        )
+        assert self.nonempty_comparisons >= write_routes, (
+            f'only {self.nonempty_comparisons} comparisons held rows: the digests are vacuous'
         )
 
 

@@ -24,6 +24,7 @@ from alembic.script import ScriptDirectory
 from psycopg import errors
 
 from scripts.db import migrate
+from src.db.migrations.schema_0058 import changes
 
 
 if TYPE_CHECKING:
@@ -210,11 +211,15 @@ def test_a_rerun_over_a_finished_upgrade_changes_nothing(
         )
 
 
-def test_the_backfill_fills_more_rows_than_one_chunk(pg: PgDatabase, world: dict[str, Any]) -> None:
-    """12,000 stored folds with no keys (three chunks of 5,000) are all keyed by one re-run of the revision."""
+def test_the_backfill_fills_more_rows_than_one_chunk(
+    pg: PgDatabase, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """120 stored folds with no keys, a chunk of 40: all are keyed by one re-run of the revision, in three
+    transactions at least (a chunk commits alone, so the rows of one chunk share the transaction that wrote them)."""
+    monkeypatch.setattr(changes, 'BACKFILL_CHUNK', 40)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = make_project(conn, f'near-chunks-{uuid.uuid4().hex[:6]}')
-        library(conn, project, 12_000)
+        library(conn, project, 120)
         conn.execute(
             'INSERT INTO txt.item_box_text (item_key, project_id, folds) '
             'SELECT item_key, project_id, upper(substr(md5(item_key::text), 1, 8)) '
@@ -224,12 +229,16 @@ def test_the_backfill_fills_more_rows_than_one_chunk(pg: PgDatabase, world: dict
         conn.execute('UPDATE alembic_version SET version_num = %s', (PREVIOUS,))
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        assert conn.execute(
+        row = conn.execute(
             'SELECT count(*), count(*) FILTER (WHERE del_keys IS NULL), '
-            'count(*) FILTER (WHERE del_keys = txt.deletion_keys(folds, 2)) FROM txt.item_box_text '
-            'WHERE project_id = %s',
+            'count(*) FILTER (WHERE del_keys = txt.deletion_keys(folds, 2)), '
+            'count(DISTINCT xmin::text) FROM txt.item_box_text WHERE project_id = %s',
             (project,),
-        ).fetchone() == (12_000, 0, 12_000)
+        ).fetchone()
+        assert row is not None
+        assert row[:3] == (120, 0, 120)
+        # the chunks run over the keys of the whole table, so the project's rows fall in three or more
+        assert row[3] >= 3, f'the rows were written in {row[3]} transaction(s)'
 
 
 def test_the_writer_keeps_the_keys_of_a_changed_fold(pg: PgDatabase, world: dict[str, Any]) -> None:

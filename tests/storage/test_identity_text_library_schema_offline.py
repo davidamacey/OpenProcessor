@@ -105,7 +105,7 @@ def test_the_upgrade_orders_the_check_the_lists_the_columns_the_functions_then_o
 
 
 def test_the_keys_are_filled_by_primary_key_chunks_that_commit_and_are_counted_first() -> None:
-    sql = _flat(changes.BACKFILL_SQL)
+    sql = _flat(changes.backfill_sql(changes.BACKFILL_CHUNK))
     assert 'ceil(count(*) / 5000.0)::integer + 1 INTO v_rounds' in sql, 'the loop is bounded'
     assert 'WHERE i.item_key > v_last ORDER BY i.item_key LIMIT 5000' in sql, (
         'a read of the key in order'
@@ -113,6 +113,19 @@ def test_the_keys_are_filled_by_primary_key_chunks_that_commit_and_are_counted_f
     assert 'AND t.del_keys IS NULL RETURNING' in sql, 'rows that have keys are left as they are'
     assert 'EXIT WHEN v_seen = 0; COMMIT;' in sql
     assert 'txt.deletion_keys(t.folds, 2)' in sql
+
+
+def test_the_chunk_of_the_backfill_is_the_one_asked_for() -> None:
+    sql = _flat(changes.backfill_sql(7))
+    assert 'ceil(count(*) / 7.0)::integer + 1 INTO v_rounds' in sql
+    assert 'ORDER BY i.item_key LIMIT 7' in sql
+
+
+def test_the_migration_backfills_in_the_chunk_the_module_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(changes, 'BACKFILL_CHUNK', 7)
+    assert 'LIMIT 7' in _flat(_render('upgrade'))
 
 
 def test_the_index_is_built_after_the_backfill_as_the_owner_of_the_copies() -> None:

@@ -92,7 +92,7 @@ def test_the_cap_of_near_folds_is_a_limit_on_the_probe(planner: Any) -> None:
 
 def test_a_backfill_chunk_walks_the_copys_primary_key_in_order(planner: Any) -> None:
     conn, _ = planner
-    statement = changes.backfill_chunk_sql(last='%(last)s', into='')
+    statement = changes.backfill_chunk_sql(last='%(last)s', into='', chunk=changes.BACKFILL_CHUNK)
     rows = app_explain(
         conn, 'EXPLAIN ' + statement, {'last': 0}, role=TEXT_OWNER
     ).fetchall()  # the DO block runs as the owner of the copies
