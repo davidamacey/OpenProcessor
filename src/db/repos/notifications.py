@@ -97,6 +97,37 @@ async def insert_outbox(
             raise
 
 
+class OutboxRow(NamedTuple):
+    """One row to write for one person, due at ``send_after``."""
+
+    user_key: int
+    kind: str
+    payload: dict[str, Any]
+    dedupe_key: str
+    send_after: dt.datetime
+
+
+INSERT_BATCH = 1000
+"""Rows in one ``INSERT`` (five bound values each, far under the driver's 65,535)."""
+
+
+async def insert_outbox_many(session: AsyncSession, rows: Sequence[OutboxRow]) -> None:
+    """Write ``rows`` in the caller's transaction, one ``INSERT`` for each :data:`INSERT_BATCH` of them (no
+    statement per row). A repeated event (a ``dedupe_key`` already held) refuses its whole statement, so that
+    statement's rows are written one by one, each by :func:`insert_outbox`, which drops only the repeated ones."""
+    for start in range(0, len(rows), INSERT_BATCH):
+        batch = rows[start : start + INSERT_BATCH]
+        values = [row._asdict() for row in batch]
+        try:
+            async with session.begin_nested():
+                await session.execute(pg_insert(NotificationOutbox).values(values).inline())
+        except IntegrityError as exc:
+            if DEDUPE_CONSTRAINT not in str(exc.orig):
+                raise
+            for row in batch:
+                await insert_outbox(session, **row._asdict())
+
+
 def due_rows_stmt(now: dt.datetime, limit: int) -> Select[Any]:
     """S18: the pending rows whose time has come, oldest first, with their person (the partial index
     ``ix_notification_outbox_due``, then the person by primary key)."""

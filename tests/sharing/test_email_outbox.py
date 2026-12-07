@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _accounts_rows import person
@@ -13,6 +13,7 @@ from _sharing_rows import library
 
 from src.config.accounts import account_settings
 from src.config.smtp import smtp_settings
+from src.db.repos import notifications
 from src.db.session import async_session_factory, bind_user_actor, project_tx
 from src.services.sharing.email import outbox
 from src.services.sharing.email.outbox import OutboxError, enqueue
@@ -131,12 +132,73 @@ def test_every_row_of_a_window_is_due_at_the_same_moment() -> None:
 
 
 def test_the_photos_of_one_album_and_person_share_a_key_prefix() -> None:
+    window = dt.datetime(2026, 12, 3, 10, 15, tzinfo=dt.UTC)
     first, second = str(uuid.uuid4()), str(uuid.uuid4())
-    assert outbox.photos_added_key(SHARE, 7, first).startswith(outbox.photos_added_prefix(SHARE, 7))
-    assert outbox.photos_added_key(SHARE, 7, first) != outbox.photos_added_key(SHARE, 7, second)
-    assert not outbox.photos_added_key(SHARE, 8, first).startswith(
+    key = outbox.photos_added_key(SHARE, 7, window, [first, second])
+    assert key.startswith(outbox.photos_added_prefix(SHARE, 7))
+    assert key == outbox.photos_added_key(SHARE, 7, window, [second, first])
+    assert key != outbox.photos_added_key(SHARE, 7, window, [first])
+    assert key != outbox.photos_added_key(
+        SHARE, 7, window + dt.timedelta(minutes=15), [first, second]
+    )
+    assert not outbox.photos_added_key(SHARE, 8, window, [first]).startswith(
         outbox.photos_added_prefix(SHARE, 7)
     )
+
+
+@pytest.fixture
+def written(monkeypatch: pytest.MonkeyPatch) -> list[notifications.OutboxRow]:
+    rows: list[notifications.OutboxRow] = []
+
+    async def many(_session: Any, batch: Any) -> None:
+        rows.extend(batch)
+
+    monkeypatch.setattr(notifications, 'insert_outbox_many', many)
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_each_person_gets_one_row_naming_the_photos_all_due_at_the_end_of_the_window(
+    mail_on: None, written: list[notifications.OutboxRow]
+) -> None:
+    now = dt.datetime(2026, 12, 3, 10, 7, 31, tzinfo=dt.UTC)
+    photos = [uuid.uuid4().hex for _ in range(3)]
+    await outbox.tell_photos_added(cast('Any', object()), SHARE, [5, 6], photos, now=now)
+    assert sorted(r.user_key for r in written) == [5, 6]
+    assert {r.kind for r in written} == {'photos_added'}
+    assert {r.send_after for r in written} == {outbox.digest_due(now)}
+    for row in written:
+        assert row.payload['share_id'] == SHARE
+        assert sorted(row.payload['photo_ids']) == sorted(str(uuid.UUID(p)) for p in photos)
+        assert row.dedupe_key.startswith(outbox.photos_added_prefix(SHARE, row.user_key))
+    assert written[0].dedupe_key != written[1].dedupe_key
+
+
+@pytest.mark.asyncio
+async def test_more_photos_than_one_row_may_name_are_split_over_rows(
+    mail_on: None, written: list[notifications.OutboxRow]
+) -> None:
+    photos = [str(uuid.uuid4()) for _ in range(outbox.MAX_PHOTO_IDS + 1)]
+    await outbox.tell_photos_added(cast('Any', object()), SHARE, [5], photos)
+    assert sorted(len(r.payload['photo_ids']) for r in written) == [1, outbox.MAX_PHOTO_IDS]
+    assert len({r.dedupe_key for r in written}) == 2
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_written_for_no_one_no_photo_or_without_a_mail_account(
+    mail_on: None, written: list[notifications.OutboxRow]
+) -> None:
+    await outbox.tell_photos_added(cast('Any', object()), SHARE, [], [str(uuid.uuid4())])
+    await outbox.tell_photos_added(cast('Any', object()), SHARE, [5], [])
+    assert written == []
+
+
+@pytest.mark.asyncio
+async def test_no_row_is_written_while_the_mail_account_is_not_set(
+    mail_off: None, written: list[notifications.OutboxRow]
+) -> None:
+    await outbox.tell_photos_added(cast('Any', object()), SHARE, [5], [str(uuid.uuid4())])
+    assert written == []
 
 
 # --- against the database, as the application role --------------------------------------------------------
@@ -193,6 +255,27 @@ async def test_a_rolled_back_writer_leaves_no_row(
     with pytest.raises(RuntimeError):
         await _write_as_owner(lib, friend, fail=True)
     assert _rows(super_conn, friend) == []
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_photos_added_of_one_window_are_rows_for_each_person_and_a_repeat_adds_none(
+    super_conn: Any, bound_async_engine: Any, mail_on: None
+) -> None:
+    """Both people get a row, the same photos told twice in the window write no second row, and other photos
+    told in it write theirs (the repeat's statement is refused whole and falls back to one row at a time)."""
+    lib = library(super_conn, 'outbox-photos-added')
+    one, two = person(super_conn), person(super_conn)
+    now = dt.datetime(2026, 12, 3, 10, 7, tzinfo=dt.UTC)
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    for photos in ([first], [first], [first, second]):
+        with bind_user_actor(lib.owner):
+            async with async_session_factory()() as session, project_tx(session, lib.project):
+                await outbox.tell_photos_added(session, SHARE, [one, two], photos, now=now)
+    for user in (one, two):
+        rows = _rows(super_conn, user)
+        assert [r[0] for r in rows] == ['photos_added', 'photos_added']
+        assert [sorted(r[2]['photo_ids']) for r in rows] == [[first], sorted([first, second])]
 
 
 @pytest.mark.db
