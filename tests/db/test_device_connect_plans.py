@@ -106,8 +106,9 @@ def pairing_planner(planner: Any) -> Any:
     conn.execute('SET session_replication_role = replica')
     conn.execute(
         'INSERT INTO phone_connect_codes (code_sha256, user_key, project_id, pairing_id, expires_at) '
-        "SELECT sha256(convert_to('p' || n::text, 'UTF8')), %s, project_id, gen_random_uuid(), "
-        "now() + interval '5 minutes' FROM phone_connect_codes LIMIT %s",
+        "SELECT sha256(convert_to('p' || n::text, 'UTF8')), %s, c.project_id, gen_random_uuid(), "
+        "now() + interval '5 minutes' FROM generate_series(1, %s) AS n "
+        'CROSS JOIN (SELECT project_id FROM phone_connect_codes LIMIT 1) AS c',
         (params['user'], CODES),
     )
     conn.execute('RESET session_replication_role')
