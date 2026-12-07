@@ -22,7 +22,7 @@ from src.db.models.config import (
     ProjectSettings,
     ProjectState,
 )
-from src.db.repos.config import DEFAULT_ACTOR, RevisionConflictError, bump_epoch
+from src.db.repos.config import RevisionConflictError, actor_label, bump_epoch
 from src.db.repos.deployment_counters import bump_settings_revision
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -60,6 +60,7 @@ class SettingsRow:
     revision: int
     updated_at: dt.datetime
     updated_by: str
+    updated_by_user_key: int | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ def _settings_row(row: ProjectSettings) -> SettingsRow:
         row.revision,
         row.updated_at,
         row.updated_by,
+        row.updated_by_user_key,
     )
 
 
@@ -145,7 +147,7 @@ async def put_settings(
     *,
     expected_revision: int,
     changes: Mapping[str, Any],
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
 ) -> SettingsRow:
     """Replace the named columns when ``expected_revision`` is current; the revision advances by one.
 
@@ -163,7 +165,7 @@ async def put_settings(
     if expected_revision == 0:
         created = await session.execute(
             pg_insert(ProjectSettings)
-            .values(project_id=project_id, updated_by=by, **changes)
+            .values(project_id=project_id, updated_by=actor_label(by), **changes)
             .on_conflict_do_nothing(index_elements=['project_id'])
             .returning(ProjectSettings.revision)
         )
@@ -179,7 +181,7 @@ async def put_settings(
                 **changes,
                 revision=ProjectSettings.revision + 1,
                 updated_at=func.now(),
-                updated_by=by,
+                updated_by=actor_label(by),
             )
             .returning(ProjectSettings.revision)
         )
@@ -210,13 +212,13 @@ async def put_keymap(
     *,
     overrides: dict[str, list[str]],
     expected_revision: int,
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
 ) -> KeymapRow:
     """Replace the override map when ``expected_revision`` is current (``0``: no row yet)."""
     if expected_revision == 0:
         created = await session.execute(
             pg_insert(ProjectKeymap)
-            .values(project_id=project_id, overrides=overrides, updated_by=by)
+            .values(project_id=project_id, overrides=overrides, updated_by=actor_label(by))
             .on_conflict_do_nothing(index_elements=['project_id'])
             .returning(ProjectKeymap.revision)
         )
@@ -231,7 +233,7 @@ async def put_keymap(
                 overrides=overrides,
                 revision=ProjectKeymap.revision + 1,
                 updated_at=func.now(),
-                updated_by=by,
+                updated_by=actor_label(by),
             )
             .returning(ProjectKeymap.revision)
         )

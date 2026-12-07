@@ -46,6 +46,7 @@ from src.services.config_store.research_kinds import (
     list_documents,
     save_document,
     wire_doc,
+    wire_docs,
 )
 
 
@@ -82,7 +83,7 @@ def _register_documents(kind: str, path: str, *, tag: str, group: Any) -> None:
 
     @group.get(f'/{path}', response_model=ResearchConfigList, tags=[tag], name=f'list_{kind}')
     async def list_all() -> ResearchConfigList:
-        return ResearchConfigList(items=[wire_doc(d) for d in await list_documents(kind)])
+        return ResearchConfigList(items=await wire_docs(await list_documents(kind)))
 
     @group.get(
         f'/{path}/{{name}}', response_model=ResearchConfigDoc, tags=[tag], name=f'get_{kind}'
@@ -93,7 +94,7 @@ def _register_documents(kind: str, path: str, *, tag: str, group: Any) -> None:
         doc = await get_document(kind, name, revision)
         if doc is None:
             raise api_error(404, 'not_found', f'no {kind} {name!r}')
-        return wire_doc(doc)
+        return await wire_doc(doc)
 
     @group.put(
         f'/{path}/{{name}}', response_model=ResearchConfigDoc, tags=[tag], name=f'put_{kind}'
@@ -111,7 +112,7 @@ def _register_documents(kind: str, path: str, *, tag: str, group: Any) -> None:
             raise _conflict(name, exc) from exc
         except InvalidConfigBodyError as exc:
             raise _invalid(exc) from exc
-        return wire_doc(doc)
+        return await wire_doc(doc)
 
     @group.delete(f'/{path}/{{name}}', status_code=204, tags=[tag], name=f'delete_{kind}')
     async def delete_one(name: str, expected_revision: int = Query(ge=1)) -> Response:

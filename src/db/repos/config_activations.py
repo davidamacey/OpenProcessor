@@ -24,12 +24,12 @@ from src.db.models.config import (
 from src.db.models.projects import Project
 from src.db.repos.config_base import (
     AXIS_KIND,
-    DEFAULT_ACTOR,
     ActivationEvent,
     ActivationEventLoad,
     ActiveConflictError,
     ActiveRef,
     AxisKindError,
+    actor_label,
     bump_epoch,
 )
 from src.db.rowcount import rows_affected
@@ -135,7 +135,7 @@ async def activate(
     config_id: uuid.UUID | None,
     revision: int | None,
     expected_active: dict[str, Any] | None,
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
     reason: str = 'activate',
 ) -> ActiveRef:
     """Point ``axis`` at ``config_id@revision`` (``None``: deactivate), if ``expected_active`` holds.
@@ -153,6 +153,7 @@ async def activate(
         raise ActiveConflictError(
             current.as_expected() if current is not None and current.state == 'active' else None
         )
+    label = actor_label(by)
     held = current if current is not None and current.state == 'active' else None
     previous_id = held.config_id if held else None
     previous_revision = held.revision if held else None
@@ -166,7 +167,7 @@ async def activate(
             msg = 'an activation names a revision'
             raise ValueError(msg)
         target_id, target_revision = config_id, revision
-        await _cas_write(session, project_id, axis, held, config_id, revision, by)
+        await _cas_write(session, project_id, axis, held, config_id, revision, label)
     await session.execute(
         insert(ConfigActivationEvent).values(
             project_id=project_id,
@@ -176,7 +177,7 @@ async def activate(
             to_config_id=target_id,
             to_revision=target_revision,
             reason=reason,
-            by=by,
+            by=label,
         )
     )
     await bump_epoch(session, project_id)
@@ -244,6 +245,7 @@ async def _cas_write(
                         revision=revision,
                         activated_at=func.now(),
                         activated_by=by,
+                        activated_by_user_key=func.op_scope_user(),
                     )
                     .returning(ConfigActivation.axis)
                 )

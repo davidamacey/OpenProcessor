@@ -30,6 +30,7 @@ class StoredConfig:
     description: str = ''
     created_at: str | None = None
     updated_at: str | None = None
+    updated_by: str | None = None
     cloned_from: str | None = None
 
 

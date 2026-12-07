@@ -37,7 +37,7 @@ curl -s "$API/curation/projects/cars/settings"
 
 `defaults` maps axis id to strategy id (empty when no document exists).
 `prompt_pack`, `detection_profile` and `vlm` are read from the activations, not from the
-document. `updated_by` is always null (no user accounts).
+document. `updated_by` is the public id of the person who last saved the settings, or `system` for a write no person made.
 
 Update with a partial body; only present axes change, and `null` clears one:
 

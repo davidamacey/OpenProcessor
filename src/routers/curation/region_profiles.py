@@ -113,6 +113,7 @@ def _to_doc(record: ProfileRecord, *, validation: Any = None) -> RegionProfileDo
         ),
         created_at=record.created_at,
         updated_at=record.updated_at,
+        updated_by=record.updated_by,
         cloned_from=record.cloned_from,
         active=record.active,
         active_revision=record.active_revision,

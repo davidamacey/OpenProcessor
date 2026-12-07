@@ -117,7 +117,7 @@ class MemoryConfig:
             return None
         return ConfigDoc(
             d.id, d.project_id, d.kind, d.name, revision, rev['body'], rev['description'],
-            d.created_at, rev['created_at'], rev['created_by'], d.cloned_from_id,
+            d.created_at, rev['created_at'], rev['created_by'], None, d.cloned_from_id,
             d.cloned_from_revision, d.current, self._tag(d),
         )  # fmt: skip
 

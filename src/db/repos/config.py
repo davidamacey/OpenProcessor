@@ -65,6 +65,7 @@ from src.db.repos.config_base import (
     RevisionInfo,
     RuntimeReport,
     VlmEndpointLoad,
+    actor_label,
     body_sha256,
     bump_epoch,
     check_scope,
@@ -101,6 +102,7 @@ __all__ = [
     'RuntimeReport',
     'VlmEndpointLoad',
     'activate',
+    'actor_label',
     'body_sha256',
     'bump_epoch',
     'check_scope',
@@ -155,6 +157,7 @@ def _doc_select() -> Any:
             ConfigDocument.created_at,
             ConfigRevision.created_at,
             ConfigRevision.created_by,
+            ConfigRevision.created_by_user_key,
             ConfigDocument.cloned_from_id,
             ConfigDocument.cloned_from_revision,
             ConfigDocument.current_revision,
@@ -203,7 +206,7 @@ async def save_config(
     description: str = '',
     cloned_from_id: uuid.UUID | None = None,
     cloned_from_revision: int | None = None,
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
     config_id: uuid.UUID | None = None,
 ) -> ConfigDoc:
     """Create (``expected_revision`` ``None``) or save a new revision of a document. ``config_id`` is the id
@@ -226,7 +229,7 @@ async def save_config(
                 description=description,
                 cloned_from_id=cloned_from_id,
                 cloned_from_revision=cloned_from_revision,
-                updated_by=by,
+                updated_by=actor_label(by),
             )
             .on_conflict_do_nothing(constraint='uq_config_documents_project_id_kind_name')
             .returning(ConfigDocument.id)
@@ -248,7 +251,7 @@ async def save_config(
                 current_revision=ConfigDocument.current_revision + 1,
                 description=description,
                 updated_at=func.now(),
-                updated_by=by,
+                updated_by=actor_label(by),
             )
             .returning(ConfigDocument.id, ConfigDocument.current_revision)
         )
@@ -263,7 +266,7 @@ async def save_config(
             body=body,
             body_sha256=body_sha256(body),
             description=description,
-            created_by=by,
+            created_by=actor_label(by),
         )
     )
     await bump_epoch(session, project_id)
@@ -369,7 +372,7 @@ async def rollback(
     project_id: uuid.UUID,
     axis: str,
     expected_active: dict[str, Any] | None,
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
 ) -> ActiveRef:
     """Reactivate what the latest event moved away from.
 
@@ -521,13 +524,13 @@ async def put_deployment_setting(
     key: str,
     value: Any,
     expected_revision: int | None,
-    by: str = DEFAULT_ACTOR,
+    by: str | None = None,
 ) -> DeploymentSettingRow:
     """Write a deployment setting with OCC: ``None`` creates, a number must be the current revision."""
     if expected_revision is None:
         created = await session.execute(
             pg_insert(DeploymentSetting)
-            .values(key=key, value=value, updated_by=by)
+            .values(key=key, value=value, updated_by=actor_label(by))
             .on_conflict_do_nothing(index_elements=['key'])
             .returning(DeploymentSetting.revision)
         )
@@ -542,7 +545,7 @@ async def put_deployment_setting(
                 value=value,
                 revision=DeploymentSetting.revision + 1,
                 updated_at=func.now(),
-                updated_by=by,
+                updated_by=actor_label(by),
             )
             .returning(DeploymentSetting.revision)
         )
