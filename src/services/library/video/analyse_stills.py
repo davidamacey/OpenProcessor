@@ -25,6 +25,7 @@ from src.domain import colours, frame_engine_wire as wire
 from src.domain.derived_keys import POSTER_JPEG, RENDITIONS, rendition_file_name
 from src.domain.wire_ids import to_wire
 from src.services import engine_inference
+from src.services.core_encoder import encoder_of
 from src.services.curation.ingest_gpu_decode import GRID_RENDITION, EngineFailure, call_engine
 from src.services.curation.ingest_library import (
     LibraryAnalysers,
@@ -32,6 +33,7 @@ from src.services.curation.ingest_library import (
     library_answer,
     library_rows,
 )
+from src.services.library.encoder_choice import chosen_key
 from src.services.library.people.face_switch import faces_on
 from src.utils.upstream_errors import UpstreamError
 
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
     from src.domain.processing_plan import Branch
     from src.domain.quality_signals import QualityValues
     from src.domain.video_track_join import Box
+    from src.services.core_encoder import CoreEncoder
     from src.services.library.settings import LibraryValues
 
 logger = get_logger(__name__)
@@ -56,13 +59,13 @@ class PhotoEngineDownError(RuntimeError):
 
 
 def still_plan(values: LibraryValues) -> wire.EnginePlan:
-    """The library's plan for a still: the whole-frame vector of the deployment's encoder, the faces with their
+    """The library's plan for a still: the whole-frame vector of the library's encoder, the faces with their
     vectors unless the library or the deployment has face recognition off, the text and the quality signals. No
     object detector: the objects come from the video engine's tracker."""
     branches: list[Branch] = ['embed_frame', 'ocr', 'signals']
     if faces_on(values):
         branches += ['faces', 'face_embed']
-    return engine_inference.engine_plan(branches)
+    return engine_inference.engine_plan(branches, encoder=encoder_of(chosen_key(values)))
 
 
 #: A still whose dark or bright share is above this (run R5's "exposure bad"), whose Laplacian variance is below
@@ -143,6 +146,7 @@ class StillAnalyser:
     ) -> None:
         self._pool = pool
         self._plan = still_plan(values)
+        self._encoder = encoder_of(chosen_key(values))
         self._faces_on = faces_on(values)
         self._video = video_image_id
         self._photo_key = photo_key
@@ -158,7 +162,7 @@ class StillAnalyser:
             eng = await engine_inference.run(
                 jpeg, self._plan, pool=self._pool, deadline_s=STILL_DEADLINE_S
             )
-            vector = engine_inference.frame_vector(eng).tolist()
+            vector = engine_inference.frame_vector(eng, self._encoder).tolist()
         except EngineUnavailableError as exc:
             return StillFailure(f'engine_unavailable: {exc}')
         except (engine_inference.ImageRejectedError, UpstreamError) as exc:
@@ -205,6 +209,7 @@ async def poster(
     pool: AsyncTritonPool,
     project_key: int,
     image_id: uuid.UUID,
+    encoder: CoreEncoder,
     deadline_s: float = STILL_DEADLINE_S,
 ) -> PosterResult | None:
     """The poster still through the photo engine with the three renditions written under the video's id (the
@@ -220,7 +225,7 @@ async def poster(
         renditions=tuple(r.name for r in RENDITIONS),
         jpeg_class=POSTER_JPEG,
     )
-    plan = engine_inference.engine_plan(['embed_frame', 'signals'])
+    plan = engine_inference.engine_plan(['embed_frame', 'signals'], encoder=encoder)
     await get_photo_path_client().forget_derived(project_key, [to_wire(image_id)])
     answer = await call_engine(
         pool,
@@ -240,7 +245,7 @@ async def poster(
     grid = rendition_file_name(GRID_RENDITION)
     hashes = answer.outputs.get(wire.THUMBHASH)
     return PosterResult(
-        vector=engine_inference.frame_vector(eng).tolist(),
+        vector=engine_inference.frame_vector(eng, encoder).tolist(),
         signals=library_answer(answer, width, height, faces_on=False, text_on=False).signals,
         thumbhash=bytes(hashes[0]) if hashes is not None and len(hashes) else None,
         aspect=width / height,

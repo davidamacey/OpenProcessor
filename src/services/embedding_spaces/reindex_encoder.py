@@ -4,7 +4,7 @@
 calls the reprocess embed path (``reprocess_embed._target_vectors``: the frame engine decodes the
 photo by its stored key and embeds its boxes), so there is no second engine client and no second decode. The job binds no
 project, so the engine specs come from the space's own catalogue version. Only the models the project's kind serves can be built
-here (a workspace's PE encoders, a library's ``OP_CORE_ENCODER`` encoders: the frame encoder for a frame space, the crop encoder
+here (a workspace's PE encoders, a library's chosen encoders: the frame encoder for a frame space, the crop encoder
 for an item or box space); a space of any other model is refused (fail closed) until its encoder is registered.
 """
 
@@ -22,6 +22,7 @@ from src.services.curation.reprocess_gpu_embed import EmbedSpecs
 from src.services.embedding_spaces.encoder_guard import bound_remedy, served_build_for
 from src.services.embedding_spaces.reindex import DocRef, Encoder
 from src.services.engine_inference import crop_spec_of, embed_spec_of
+from src.services.library.encoder_choice import chosen_encoder
 from src.utils.task_group import run_all
 from src.utils.vectors import float_list
 
@@ -59,13 +60,14 @@ class ReindexEncoder(Encoder):
 
     async def _check_model(self, space: repo.SpaceRow) -> EmbedSpecs:
         """The specs to embed ``space`` with, after the model check (made once per version and
-        target): a library's is compared with the library encoder's build, a workspace's with PE's."""
+        target): a library's is compared with the build of the encoder it chose, a workspace's with PE's."""
         known = self._checked.get((space.model_version_id, space.target))
         if known is not None:
             return known
         async with async_session_factory()() as session, project_tx(session, space.project_id):
             version = await repo.get_model_version_by_id(session, space.model_version_id)
             library = await photo_state.is_library(session, space.project_id)
+            encoder = await chosen_encoder(session, space.project_id) if library else None
         require_encoder(
             project=str(space.project_id),
             space_key=space.space_key,
@@ -75,7 +77,7 @@ class ReindexEncoder(Encoder):
                 if version and version.triton_image_model
                 else None
             ),
-            served_build=served_build_for(space.target, library=library),
+            served_build=served_build_for(space.target, encoder),
             remedy=bound_remedy(str(space.project_id), library=library),
         )
         assert version is not None  # require_encoder refused a space with no version

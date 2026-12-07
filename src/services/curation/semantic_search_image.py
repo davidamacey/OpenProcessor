@@ -33,10 +33,10 @@ from src.schemas.curation.search_target import SearchTarget
 from src.services import engine_inference
 from src.services.curation.image_serving import find_photo
 from src.services.curation.ingest_gpu_decode import crop_embed_spec
-from src.services.curation.ingest_library import is_library
 from src.services.curation.semantic_search import lookup, prepare_filter, search_where
 from src.services.curation.semantic_search_run import QueryVector, resolve_search_spaces, run_search
 from src.services.embedding_spaces.encoder_guard import bound_remedy, served_build_for
+from src.services.library.encoder_choice import project_encoder
 from src.services.rejections import rejection
 from src.utils.upstream_errors import UpstreamError
 
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
     from src.domain.embedding_spaces import ResolvedSpace
     from src.domain.item_filter import ItemFilter
+    from src.services.core_encoder import CoreEncoder
 
 logger = get_logger(__name__)
 
@@ -106,29 +107,30 @@ async def _stored_photo(
     return PhotoFile(source.storage_key, found)
 
 
-def require_crop_encoder(spaces: Sequence[ResolvedSpace]) -> None:
+def require_crop_encoder(spaces: Sequence[ResolvedSpace], encoder: CoreEncoder | None) -> None:
     """Refuse (422) a picture query against a space the bound project's crop encoder did not make:
-    a workspace's is PE, a library's is the deployment's library encoder."""
+    a workspace's is PE (``encoder`` ``None``), a library's is its chosen ``encoder``. A library in
+    the middle of a switch is refused with the re-embed sentence until the switch finishes."""
     slug = current_project().record.slug
-    library = is_library()
+    library = encoder is not None
     for space in spaces:
         require_encoder(
             project=slug,
             space_key=space.space_key,
             target=space.target,
             space_build=space.encoder_build,
-            served_build=served_build_for(Target.ITEM, library=library),
+            served_build=served_build_for(Target.ITEM, encoder),
             status=422,
             remedy=bound_remedy(slug, library=library),
         )
 
 
-async def _query_vector(photo: Photo, box: Box | None) -> np.ndarray:
+async def _query_vector(photo: Photo, box: Box | None, encoder: CoreEncoder | None) -> np.ndarray:
     """The crop vector of ``photo`` (cut to ``box`` when given), made by one engine call at the
-    crop spec the indexed vectors were made with (a workspace is PE whatever ``OP_CORE_ENCODER``
-    says; a library follows it), L2-normalized."""
+    crop spec the indexed vectors were made with (a workspace's PE, a library's chosen
+    ``encoder``), L2-normalized."""
     plan = engine_inference.engine_plan(
-        ['embed_crops'], has_boxes=True, crop_embed=crop_embed_spec()
+        ['embed_crops'], has_boxes=True, crop_embed=crop_embed_spec(encoder)
     )
     whole = np.asarray([box or (0.0, 0.0, 1.0, 1.0)], np.float64)
     try:
@@ -208,8 +210,9 @@ async def semantic_image_search(
         else cast('bytes', data)
     )
     spaces = await resolve_search_spaces(target, space_key, fuse)
-    require_crop_encoder(spaces)
-    literal = vector_literal((await _query_vector(photo, box)).tolist())
+    encoder = await project_encoder()
+    require_crop_encoder(spaces, encoder)
+    literal = vector_literal((await _query_vector(photo, box, encoder)).tolist())
     vectors = {s.space_key: QueryVector(literal, s.space_key) for s in spaces}
     async with project_tx(session, project_id):
         where = await search_where(session, project_id, flt)

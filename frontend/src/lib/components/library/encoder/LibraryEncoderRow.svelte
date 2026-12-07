@@ -1,12 +1,15 @@
 <script lang="ts">
   /**
    * The "Search model" row of the library settings: the model the library's photos were embedded
-   * with, a state chip, the sentence the server gives for the state and, while a re-embed runs, its
-   * progress (read again every few seconds, only then). "Re-embed" is offered when the server says
-   * a switch is needed or the last re-embed failed.
+   * with, a state chip, the choice of model (an encoder this install has not built is disabled),
+   * the sentence the server gives for the state and, while a re-embed runs, its progress (read
+   * again every few seconds, only then). Picking the other model asks for a confirm, because the
+   * switch re-embeds the library; "Re-embed" is offered when the server says a switch is needed or
+   * the last re-embed failed.
    */
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { formatCount } from '$lib/format/count';
   import {
@@ -44,6 +47,22 @@
   });
 
   const words = $derived(enc.encoder ? STATE_WORDS[enc.encoder.state] : undefined);
+  const choices = $derived(
+    (enc.encoder?.options ?? []).map((o) => ({
+      value: o.encoder,
+      label: o.label,
+      disabled: o.built !== true || enc.reEmbedding,
+      title:
+        o.built === null
+          ? 'The model server could not be asked whether this model is installed.'
+          : o.built
+            ? undefined
+            : 'This model is not installed on this server.',
+    })),
+  );
+  const pendingLabel = $derived(
+    enc.encoder?.options.find((o) => o.encoder === enc.pending)?.label ?? null,
+  );
   const progress = $derived(enc.encoder?.progress ?? null);
   const percent = $derived(
     progress && progress.total > 0
@@ -73,6 +92,41 @@
         </Badge>
       </span>
     </p>
+    <div class="mt-2" data-testid="encoder-choice">
+      <Segmented
+        label="Model"
+        showLabel
+        size="sm"
+        options={choices}
+        value={enc.pending ?? enc.encoder.chosen_encoder}
+        onchange={(v) => enc.pick(v)}
+      />
+    </div>
+    {#if enc.pending && pendingLabel}
+      <div class="mt-2 flex flex-wrap items-center gap-2" data-testid="encoder-confirm">
+        <p class="text-body text-fg-2">
+          Switching to {pendingLabel} re-embeds this library's photos and objects. Search keeps
+          answering with {enc.encoder.label} until it finishes.
+        </p>
+        <Button
+          icon="refresh-cw"
+          class="touch:min-h-11"
+          loading={enc.choosing}
+          data-testid="encoder-confirm-switch"
+          onclick={() => void enc.confirm()}
+        >
+          Switch to {pendingLabel}
+        </Button>
+        <Button
+          variant="ghost"
+          class="touch:min-h-11"
+          data-testid="encoder-confirm-cancel"
+          onclick={() => enc.pick(enc.encoder?.chosen_encoder ?? '')}
+        >
+          Cancel
+        </Button>
+      </div>
+    {/if}
     <p class="mt-1 text-body text-fg-2" data-testid="encoder-reason">
       {enc.encoder.reason}
     </p>

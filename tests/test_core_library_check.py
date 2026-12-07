@@ -16,7 +16,7 @@ import pytest
 
 from src.domain.embedding_spaces import Target
 from src.services import core_library
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 
 
 # the suite-wide fixture replaces the module attribute; the real check is kept from import time
@@ -46,7 +46,7 @@ def _install(
     tables: set[str] | None = None,
     live: list[Any] | None = None,
 ) -> None:
-    encoder = core_encoder()
+    encoder = install_encoder()
     wanted = {
         Target.FRAME: encoder.frame.space,
         Target.ITEM: encoder.crop.space,
@@ -129,7 +129,7 @@ def test_a_person_project_with_the_slug_is_named(monkeypatch: pytest.MonkeyPatch
 def test_a_space_of_another_encoder_or_none_is_named(
     monkeypatch: pytest.MonkeyPatch, target: Target
 ) -> None:
-    encoder = core_encoder()
+    encoder = install_encoder()
     primary: dict[Target, str | None] = {
         Target.FRAME: encoder.frame.space,
         Target.ITEM: encoder.crop.space,

@@ -71,7 +71,7 @@ def test_the_vector_tables_are_made_after_the_space_swap_commits(
 
     monkeypatch.setattr(core_library, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(core_library, 'deployment_tx', tx)
-    monkeypatch.setattr(core_library, 'core_encoder', lambda: object())
+    monkeypatch.setattr(core_library, 'install_encoder', lambda: object())
     monkeypatch.setattr(core_library, '_create_or_read', create_or_read)
     monkeypatch.setattr(core_library, 'record_from_row', lambda _row: record)
     monkeypatch.setattr(core_library.core_repo, 'lock_core_ensure', lock)

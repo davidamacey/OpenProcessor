@@ -511,13 +511,16 @@ def test_the_encoder_of_a_video_frame_space_is_the_frame_encoder_for_a_library_a
     None
 ):
     from src.clients.pe_encoder import served_encoder_for
+    from src.services.core_encoder import ENCODER_KEYS, encoder_of
     from src.services.embedding_spaces.encoder_guard import served_build_for
 
     assert served_encoder_for(Target.VIDEO_FRAME) == served_encoder_for(Target.FRAME)
     assert served_encoder_for(Target.VIDEO_FRAME) != served_encoder_for(Target.ITEM)
-    assert served_build_for(Target.VIDEO_FRAME, library=True) == served_build_for(
-        Target.FRAME, library=True
-    )
+    for key in ENCODER_KEYS:
+        library = encoder_of(key)
+        assert served_build_for(Target.VIDEO_FRAME, library) == served_build_for(
+            Target.FRAME, library
+        )
 
 
 def test_a_video_frame_space_is_not_registered_by_hand() -> None:

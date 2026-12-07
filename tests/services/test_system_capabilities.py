@@ -10,7 +10,7 @@ from src.config import get_settings
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.schemas.curation.system_capabilities import CapabilityFeature, CapabilityGpu
-from src.services.core_encoder import core_encoder
+from src.services.core_encoder import install_encoder
 from src.services.system_capabilities import (
     LOCAL_VLM_MIN_MEMORY_MIB,
     Facts,
@@ -23,7 +23,7 @@ from src.services.system_capabilities import (
 
 def _all_models() -> frozenset[str]:
     models = get_settings().models
-    core = core_encoder()
+    core = install_encoder()
     return frozenset(
         {
             FRAME_ENGINE_FACE_DETECTOR,

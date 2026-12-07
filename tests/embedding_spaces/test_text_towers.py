@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -149,19 +149,31 @@ def test_a_cold_clip_tower_is_503_naming_its_model(monkeypatch: pytest.MonkeyPat
     assert 'pe_text' not in caught.value.detail
 
 
-def test_a_library_that_needs_the_switch_is_given_the_re_embed_route(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(('kind', 'named'), [('library', True), ('workspace', False)])
+def test_a_library_whose_model_is_down_is_given_the_encoder_choice_route(
+    monkeypatch: pytest.MonkeyPatch, kind: str, named: bool
 ) -> None:
-    """The install serves PE (the default); this library's space is MobileCLIP, whose tower is down."""
+    """The install serves PE (the default); this library's space is MobileCLIP, whose tower is down:
+    the 503 names the model and, for a library, the route that moves it to a built encoder."""
+    import dataclasses
+
+    from src.config.curation_accessors import base_curation_config
+    from src.config.project_context import bind_project
+    from src.config.projects import ProjectKind, new_project_record
+
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
     monkeypatch.setattr(
         text_towers, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=False)
     )
-    with pytest.raises(HTTPException) as caught:
+    record = dataclasses.replace(
+        new_project_record('shots', base_curation_config()), kind=cast('ProjectKind', kind)
+    )
+    with bind_project(record), pytest.raises(HTTPException) as caught:
         ready_text_tower(
             _request(None), 'the library search', _space(CLIP_MODEL, 512, 'mobileclip2_s2')
         )
-    assert 'POST /curation/projects/default/library/encoder/re_embed' in caught.value.detail
+    assert CLIP_MODEL in caught.value.detail
+    assert ('PUT /curation/projects/shots/library/encoder' in caught.value.detail) is named
 
 
 def test_an_absent_pe_tower_is_503_for_a_pe_space_and_a_ready_tower_is_returned(

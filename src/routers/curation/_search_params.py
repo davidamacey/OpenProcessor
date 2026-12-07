@@ -12,7 +12,6 @@ from src.config.env import env_bool
 from src.config.project_context import current_project
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import EmbeddingSpaceError
-from src.services.core_encoder import core_encoder
 from src.services.embedding_spaces.text_towers import text_tower_for
 
 
@@ -112,9 +111,9 @@ def ready_text_encoder(request: Request, what: str) -> Any:
 
 def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
     """The ready text tower of the text model behind ``space`` (PE-Core's from ``app.state``,
-    MobileCLIP's from the process), or 503 naming that model when it is absent or cold. When the
-    space is not the deployment's library encoder the 503 also names the re-embed route: a library
-    that needs the switch is given a way out, not only a missing model."""
+    MobileCLIP's from the process), or 503 naming that model when it is absent or cold. For a
+    library the 503 also names the encoder choice route: a library whose model this install lacks is
+    given a way out (choose a built encoder, which re-embeds it), not only a missing model."""
     pe = getattr(request.app.state, 'pe_encoder', None)
     model = space.triton_text_model
     if pe is None and model == TritonModelConfig.PE_TEXT_MODEL:
@@ -131,11 +130,11 @@ def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
         if model == TritonModelConfig.PE_TEXT_MODEL
         else 'install it with ./openprocessor models install'
     )
-    if space.space_key != core_encoder().frame.space:
-        slug = current_project().record.slug
+    record = current_project().record
+    if record.kind == 'library' and not record.reserved:
         detail += (
-            f'. This library does not use the encoder of this install: re-embed it with '
-            f'POST /curation/projects/{slug}/library/encoder/re_embed'
+            '. Or choose an encoder this install has built, which re-embeds the library: '
+            f'PUT /curation/projects/{record.slug}/library/encoder'
         )
     raise HTTPException(status_code=503, detail=detail)
 

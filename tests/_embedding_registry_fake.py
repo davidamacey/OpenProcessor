@@ -6,6 +6,7 @@ real one). A test that needs another space calls ``add``; ``reset`` returns to t
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -102,7 +103,7 @@ class EmbeddingRegistryFake:
             return 0
 
         async def find_row(_slug: str) -> Any:
-            return SimpleNamespace(kind=self.kind)
+            return SimpleNamespace(kind=self.kind, reserved=False, id=uuid.uuid4())
 
         resolve.clear_cache()
         monkeypatch.setattr(resolve, '_load', load)

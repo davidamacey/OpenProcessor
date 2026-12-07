@@ -40,9 +40,7 @@ from src.services.curation.ingest_gpu_decode import (
     GpuDecodeFrame,
     answered_frame,
     call_engine,
-    crop_embed_spec,
     detector_spec,
-    embed_spec,
     engine_failure_kind,
     engine_ready,
     later_detector_specs,
@@ -244,8 +242,8 @@ def _frame_plan(service: CurationIngestService, *, whole_frame: bool) -> wire.En
         branches.append('embed_crops')
     return wire.EnginePlan(
         branches=tuple(branches),
-        embed=embed_spec() if 'embed_frame' in branches else None,
-        crop_embed=crop_embed_spec() if crops else None,
+        embed=service.recipe.embed if 'embed_frame' in branches else None,
+        crop_embed=service.recipe.crop_embed if crops else None,
         crops='inline',
     )
 

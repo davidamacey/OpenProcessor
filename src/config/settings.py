@@ -39,10 +39,10 @@ class TritonModelConfig:
     FACE_DETECT_MODEL = env_str('FACE_DETECT_MODEL', 'scrfd_10g_bnkps')
     ARCFACE_MODEL = env_str('ARCFACE_MODEL', 'arcface_w600k_r50')
 
-    # The encoder family of the library side (the core routes /embed, /analyze, /search, core
-    # /ingest, core duplicates, and every library project): 'pe' (default) or 'mobileclip'. Rows:
-    # src/services/core_encoder.py. Workspaces (curation projects) are PE only. A change needs a
-    # re-ingest of the core indexes (env.template).
+    # The encoder family of the core routes (/embed, /analyze, /search, core /ingest, core
+    # duplicates) and the default of every library project, which may choose the other one
+    # (src/services/library/encoder_choice.py): 'pe' (default) or 'mobileclip'. Rows:
+    # src/services/core_encoder.py. Workspaces (curation projects) are PE only (env.template).
     CORE_ENCODER: Literal['pe', 'mobileclip'] = env_choice(
         'OP_CORE_ENCODER', ('pe', 'mobileclip'), 'pe'
     )

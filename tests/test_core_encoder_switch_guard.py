@@ -37,7 +37,7 @@ async def test_engines_with_no_loadable_version_refuse_and_name_the_install_comm
 ) -> None:
     # Triton lists a model that has a config.pbtxt but no version folder without a state.
     _index(monkeypatch, [{'name': n} for n in MOBILECLIP])
-    encoder = core_library.core_encoder()
+    encoder = core_library.install_encoder()
     with pytest.raises(EmbeddingSpaceError) as raised:
         await core_library._require_engines_ready(encoder)
     detail = raised.value.detail
@@ -52,12 +52,12 @@ async def test_an_unreachable_triton_refuses_the_switch(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(TritonControlService, 'get_repository_index', down)
     with pytest.raises(EmbeddingSpaceError, match='Triton did not answer'):
-        await core_library._require_engines_ready(core_library.core_encoder())
+        await core_library._require_engines_ready(core_library.install_encoder())
 
 
 async def test_ready_engines_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     _index(monkeypatch, [{'name': n, 'version': '1', 'state': 'READY'} for n in MOBILECLIP])
-    await core_library._require_engines_ready(core_library.core_encoder())
+    await core_library._require_engines_ready(core_library.install_encoder())
 
 
 def _unloaded() -> list[dict[str, str]]:
@@ -71,7 +71,7 @@ async def test_unloaded_engines_pass_when_on_demand_is_on(monkeypatch: pytest.Mo
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_TRITON_PRELOAD', 'yolo11_small_trt_end2end')
     _index(monkeypatch, _unloaded())
-    await core_library._require_engines_ready(core_library.core_encoder())
+    await core_library._require_engines_ready(core_library.install_encoder())
 
 
 async def test_unloaded_engines_refuse_when_on_demand_is_off(
@@ -80,7 +80,7 @@ async def test_unloaded_engines_refuse_when_on_demand_is_off(
     monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
     _index(monkeypatch, _unloaded())
     with pytest.raises(EmbeddingSpaceError):
-        await core_library._require_engines_ready(core_library.core_encoder())
+        await core_library._require_engines_ready(core_library.install_encoder())
 
 
 async def test_missing_and_failed_engines_refuse_even_on_demand(
@@ -91,6 +91,6 @@ async def test_missing_and_failed_engines_refuse_even_on_demand(
     failed = [{'name': MOBILECLIP[0], 'state': 'UNAVAILABLE', 'reason': 'failed to load'}]
     _index(monkeypatch, failed)
     with pytest.raises(EmbeddingSpaceError) as raised:
-        await core_library._require_engines_ready(core_library.core_encoder())
+        await core_library._require_engines_ready(core_library.install_encoder())
     assert 'MISSING' in raised.value.detail
     assert 'UNAVAILABLE' in raised.value.detail

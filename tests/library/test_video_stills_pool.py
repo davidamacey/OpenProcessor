@@ -14,6 +14,7 @@ import pytest
 from src.app.resources import AppResources
 from src.clients import frame_engine
 from src.services import engine_inference
+from src.services.core_encoder import install_encoder
 from src.services.library.settings import LibraryValues
 from src.services.library.video import analyse_run, analyse_stills
 from src.services.library.video.analyse_stills import StillAnalyser, StillFailure
@@ -97,6 +98,7 @@ async def test_the_poster_is_sent_through_the_pool_it_was_given(
         pool=pool,  # type: ignore[arg-type]
         project_key=1,
         image_id=uuid.UUID(int=1),
+        encoder=install_encoder(),
     )
 
     assert answer is None

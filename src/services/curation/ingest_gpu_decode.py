@@ -73,10 +73,10 @@ from src.services.curation.raw_preview import RawPreviewError, decode_input, is_
 from src.services.detection.crop_quality import variance_from_sums
 from src.services.engine_inference import (
     FACE_CONFIDENCE,
-    crop_embed_spec as library_crop_embed_spec,
+    crop_spec_of,
+    embed_spec_of,
     face_spec,
     fit_batches,
-    frame_embed_spec,
     ocr_spec,
     process_reloading,
 )
@@ -90,6 +90,7 @@ from src.utils.upstream_errors import UpstreamError
 if TYPE_CHECKING:
     from src.config import DetectionProfile
     from src.domain.content_ref import PhotoFile
+    from src.services.core_encoder import CoreEncoder
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.item_doc import DetectedItem
 
@@ -257,21 +258,38 @@ class LaterDetectorFillError(ValueError):
     value, and there is no host stage to fall back to."""
 
 
-def embed_spec() -> wire.EmbedSpec:
-    """The frame encoder of the bound project: a library's is the deployment's library encoder
-    (``OP_CORE_ENCODER``); a workspace's is PE at its own 336 input, the centre square of the
-    photo."""
+def _workspace_only(what: str) -> None:
+    """A library's encoder spec needs the library's encoder: never the workspace PE by default."""
     if is_library():
-        return frame_embed_spec()
+        msg = f'the {what} of a library needs its encoder (encoder_choice.project_encoder())'
+        raise ValueError(msg)
+
+
+def embed_spec(encoder: CoreEncoder | None) -> wire.EmbedSpec:
+    """The frame encoder of the bound project: ``encoder`` is a library's
+    (:func:`~src.services.library.encoder_choice.project_encoder`); ``None`` is a workspace's, PE at
+    its own 336 input, the centre square of the photo.
+
+    Raises:
+        ValueError: ``None`` for a library (fail closed: never the workspace encoder for one).
+    """
+    if encoder is not None:
+        return embed_spec_of(encoder.frame)
+    _workspace_only('frame encoder')
     return wire.EmbedSpec(model=PE_IMAGE_MODEL, size=PE_SIZE)
 
 
-def crop_embed_spec() -> wire.CropEmbedSpec:
-    """The crop encoder of the bound project: a library's is the deployment's library encoder; a
-    workspace's is a model of its own (:data:`~src.clients.pe_encoder.PE_CROP_MODEL`) at its own
-    input size, each box letterboxed whole. The crop vector space is its space, not the frame's."""
-    if is_library():
-        return library_crop_embed_spec()
+def crop_embed_spec(encoder: CoreEncoder | None) -> wire.CropEmbedSpec:
+    """The crop encoder of the bound project: ``encoder`` is a library's; ``None`` is a workspace's,
+    a model of its own (:data:`~src.clients.pe_encoder.PE_CROP_MODEL`) at its own input size, each box
+    letterboxed whole. The crop vector space is its space, not the frame's.
+
+    Raises:
+        ValueError: ``None`` for a library.
+    """
+    if encoder is not None:
+        return crop_spec_of(encoder.crop)
+    _workspace_only('crop encoder')
     return wire.CropEmbedSpec(model=PE_CROP_MODEL, size=PE_CROP_SIZE, batch=PE_BATCH)
 
 

@@ -32,12 +32,14 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.ingest_gpu_decode import call_frame_engine, crop_embed_spec
+from src.services.library.encoder_choice import project_encoder
 from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
     from scripts.curation.worker.state import _ItemTask
     from src.domain.region_boxes import RegionBox
+    from src.services.core_encoder import CoreEncoder
 
 logger = get_logger('curation_worker')
 
@@ -45,10 +47,10 @@ logger = get_logger('curation_worker')
 ENGINE_CALLS_IN_FLIGHT = 8
 
 
-def _plan() -> wire.EnginePlan:
-    """The engine plan of one box-embed call: the bound project's crop encoder (read per call: the
-    spec follows the project's kind)."""
-    return wire.EnginePlan(branches=('embed_crops',), crop_embed=crop_embed_spec())
+def _plan(encoder: CoreEncoder | None) -> wire.EnginePlan:
+    """The engine plan of one box-embed call: the bound project's crop encoder (``encoder``, a
+    library's own choice; ``None``, a workspace's PE)."""
+    return wire.EnginePlan(branches=('embed_crops',), crop_embed=crop_embed_spec(encoder))
 
 
 def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
@@ -60,7 +62,11 @@ def _accepted_boxes(task: _ItemTask) -> list[RegionBox]:
 
 
 async def _photo_vectors(
-    engine: Any, storage_key: str, boxes: list[RegionBox], slots: asyncio.Semaphore
+    engine: Any,
+    plan: wire.EnginePlan,
+    storage_key: str,
+    boxes: list[RegionBox],
+    slots: asyncio.Semaphore,
 ) -> np.ndarray | None:
     """The vectors of ``boxes`` of the photo ``storage_key``, one row per box; ``None`` when the
     engine cannot read the photo or answers the wrong rows (those boxes carry no vector; the
@@ -72,7 +78,7 @@ async def _photo_vectors(
             if photo is None:
                 return None
             rows = np.asarray([b.bbox_norm for b in boxes], np.float64).reshape(-1, 4)
-            answer = await call_frame_engine(engine, photo, _plan(), rows, caller='region_embed')
+            answer = await call_frame_engine(engine, photo, plan, rows, caller='region_embed')
             if isinstance(answer, str):
                 return None
             vectors = np.asarray(answer.outputs[wire.CROP_EMBEDDINGS], np.float32)
@@ -105,8 +111,9 @@ async def embed_written_regions(tasks: list[_ItemTask], engine: Any) -> None:
             by_path[t.storage_key].append((t, b))
     slots = asyncio.Semaphore(ENGINE_CALLS_IN_FLIGHT)
     paths = list(by_path)
+    plan = _plan(await project_encoder())
     found = await run_all(
-        [_photo_vectors(engine, p, [b for _, b in by_path[p]], slots) for p in paths]
+        [_photo_vectors(engine, plan, p, [b for _, b in by_path[p]], slots) for p in paths]
     )
     for path, vectors in zip(paths, found, strict=True):
         if vectors is None:

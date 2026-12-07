@@ -2922,14 +2922,16 @@ ago; both jobs share the group `library_trash`, so one runs per library.
 
 ## Library routes: the encoder
 
-A library's frame, item and box vectors follow the install's library encoder (`OP_CORE_ENCODER`,
-`pe` or `mobileclip`); a workspace is always PE. A library embedded with the other encoder is
-refused by its writers, and `{L}` below is `/curation/projects/{project}/library`.
+Each library chooses its encoder, `pe` or `mobileclip` (the `encoder` library setting; the
+install's `OP_CORE_ENCODER` until it chooses; the built-in `core` library always follows the
+install); a workspace is always PE. A library whose vectors are of the other encoder is refused by
+its writers until its re-embed finishes, and `{L}` below is `/curation/projects/{project}/library`.
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version`, `install_encoder`, `install_label`, `state`: `ready`, `switch_needed`, `re_embedding` or `failed`, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
-| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on the install's encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable`, `503 embedding_model_loading` (Triton is still loading the install's encoder; `Retry-After`: ask again) |
+| GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version` of the vectors, `chosen_encoder`, `chosen_label`, `install_encoder`, `install_label`, `options`: each encoder with `label` and `built` (null when Triton cannot be asked), `revision` of the library settings, `state`: `ready`, `switch_needed`, `re_embedding` or `failed` against the chosen encoder, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
+| PUT | `{L}/encoder` | `LibraryEncoderChoice` (`encoder`, `expected_revision`); optional `Idempotency-Key`; the library's owner only | `202 LibraryEncoder` when the switch queued builds, `200` when there was nothing to queue | `404` for anyone but the owner, `409 encoder_fixed` (`core`), `409 encoder_not_built` (the install has not built the encoder's models; the sentence names them and the install command), `409 revision_conflict`, `503 embedding_model_unavailable` (Triton cannot be asked or the models cannot load), and the refusals of `re_embed` |
+| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on its chosen encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable`, `503 embedding_model_loading` (Triton is still loading the install's encoder; `Retry-After`: ask again) |
 
 The re-embed registers (or builds again) the encoder's three spaces and queues one `embedding_reindex`
 build each. A space the library held and retired (a switch back to an earlier encoder) is built again

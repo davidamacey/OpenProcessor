@@ -10475,6 +10475,50 @@
         "title": "ElevationView",
         "type": "object"
       },
+      "EncoderOption": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "built": true,
+            "encoder": "mobileclip",
+            "label": "MobileCLIP2-S2"
+          }
+        ],
+        "properties": {
+          "built": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether this install has built its models (only a built one may be chosen); null when the model server cannot be asked.",
+            "title": "Built"
+          },
+          "encoder": {
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Encoder",
+            "type": "string"
+          },
+          "label": {
+            "description": "The encoder as a person reads it.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "encoder",
+          "label",
+          "built"
+        ],
+        "title": "EncoderOption",
+        "type": "object"
+      },
       "EncoderProgress": {
         "additionalProperties": false,
         "examples": [
@@ -18536,25 +18580,58 @@
         "additionalProperties": false,
         "examples": [
           {
+            "chosen_encoder": "mobileclip",
+            "chosen_label": "MobileCLIP2-S2",
             "encoder": "pe",
-            "install_encoder": "mobileclip",
-            "install_label": "MobileCLIP2-S2",
+            "install_encoder": "pe",
+            "install_label": "PE-Core L/14-336",
             "job_ids": [],
             "label": "PE-Core L/14-336",
             "model": "pe_core_l14_336@1",
+            "options": [
+              {
+                "built": true,
+                "encoder": "pe",
+                "label": "PE-Core L/14-336"
+              },
+              {
+                "built": true,
+                "encoder": "mobileclip",
+                "label": "MobileCLIP2-S2"
+              }
+            ],
             "progress": null,
-            "reason": "This library's photos were embedded with PE-Core L/14-336; this install serves MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "reason": "This library's photos were embedded with PE-Core L/14-336; it is set to MobileCLIP2-S2. Search, things, memories and stacks need a re-embed: 12,400 photos and 51,000 objects, no re-ingest.",
+            "revision": 7,
             "state": "switch_needed"
           }
         ],
         "properties": {
+          "chosen_encoder": {
+            "description": "The encoder the library chose (the install's until it chooses): what its vectors are re-embedded with.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Chosen Encoder",
+            "type": "string"
+          },
+          "chosen_label": {
+            "description": "The same, as a person reads it.",
+            "title": "Chosen Label",
+            "type": "string"
+          },
           "encoder": {
             "description": "The library's encoder: `pe` or `mobileclip`.",
             "title": "Encoder",
             "type": "string"
           },
           "install_encoder": {
-            "description": "The install's library encoder: `pe` or `mobileclip`.",
+            "description": "The install's encoder (`OP_CORE_ENCODER`): the default of a library.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
             "title": "Install Encoder",
             "type": "string"
           },
@@ -18581,6 +18658,14 @@
             "title": "Model",
             "type": "string"
           },
+          "options": {
+            "description": "Both encoders, each with whether this install has built it.",
+            "items": {
+              "$ref": "#/components/schemas/EncoderOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
           "progress": {
             "anyOf": [
               {
@@ -18597,6 +18682,11 @@
             "title": "Reason",
             "type": "string"
           },
+          "revision": {
+            "description": "The library settings revision the choice was read at: the `expected_revision` of a `PUT`.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "state": {
             "enum": [
               "ready",
@@ -18612,14 +18702,51 @@
           "encoder",
           "label",
           "model",
+          "chosen_encoder",
+          "chosen_label",
           "install_encoder",
           "install_label",
+          "options",
+          "revision",
           "state",
           "reason",
           "progress",
           "job_ids"
         ],
         "title": "LibraryEncoder",
+        "type": "object"
+      },
+      "LibraryEncoderChoice": {
+        "additionalProperties": false,
+        "description": "The body of ``PUT {L}/encoder``.",
+        "examples": [
+          {
+            "encoder": "mobileclip",
+            "expected_revision": 7
+          }
+        ],
+        "properties": {
+          "encoder": {
+            "description": "`pe` or `mobileclip`; it must be built on this install.",
+            "enum": [
+              "pe",
+              "mobileclip"
+            ],
+            "title": "Encoder",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the last read; a stale one is 409 `revision_conflict`.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "encoder",
+          "expected_revision"
+        ],
+        "title": "LibraryEncoderChoice",
         "type": "object"
       },
       "LibraryFilter": {

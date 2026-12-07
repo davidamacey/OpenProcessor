@@ -1173,6 +1173,12 @@ export interface ElevationView {
   sentence: string | null;
 }
 
+export interface EncoderOption {
+  encoder: string;
+  label: string;
+  built: boolean | null;
+}
+
 export interface EncoderProgress {
   done: number;
   total: number;
@@ -2080,12 +2086,21 @@ export interface LibraryEncoder {
   encoder: string;
   label: string;
   model: string;
+  chosen_encoder: string;
+  chosen_label: string;
   install_encoder: string;
   install_label: string;
+  options: EncoderOption[];
+  revision: number;
   state: string;
   reason: string;
   progress: EncoderProgress | null;
   job_ids: string[];
+}
+
+export interface LibraryEncoderChoice {
+  encoder: string;
+  expected_revision: number;
 }
 
 export interface LibraryFilter {

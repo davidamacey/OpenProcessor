@@ -2,7 +2,8 @@
 encoders.
 
 A project's recipe (:func:`curation_recipe`): the project's ingest policy picks the branches and
-the encoders are the bound project's (a workspace's PE, a library's ``OP_CORE_ENCODER``). The
+the encoders are the bound project's (a workspace's PE, a library's own choice, passed in by
+:func:`~src.services.curation.ingest_library_settings.with_library_settings`). The
 built-in ``core`` library's recipe follows the deployment's encoder
 (``OP_CORE_ENCODER``) and the request's flags (``enable_*``), resolved through the ``ingest_core``
 route of :mod:`src.domain.processing_plan`: a flag that is off removes its branch from the engine
@@ -28,6 +29,7 @@ from src.services.library.settings import LibraryValues
 if TYPE_CHECKING:
     from src.domain import frame_engine_wire as wire
     from src.domain.processing_plan import Branch, RouteKey
+    from src.services.core_encoder import CoreEncoder
 
 
 @dataclass(frozen=True)
@@ -74,11 +76,17 @@ class IngestRecipe:
         return (self.embed.model, self.crop_embed.model)
 
 
-def curation_recipe() -> IngestRecipe:
+def curation_recipe(encoder: CoreEncoder | None = None) -> IngestRecipe:
     """The recipe of every project but ``core``: branches from the project's policy; the encoders
-    are the bound project's (a workspace's PE, a library's ``OP_CORE_ENCODER``), so the project
-    must be bound."""
-    return IngestRecipe('curation_ingest', embed_spec(), crop_embed_spec(), staged=staged_ingest())
+    are ``encoder``'s for a library (its choice), PE for a workspace (``None``), so the project
+    must be bound.
+
+    Raises:
+        ValueError: a library with no ``encoder`` (never the workspace encoder for one).
+    """
+    return IngestRecipe(
+        'curation_ingest', embed_spec(encoder), crop_embed_spec(encoder), staged=staged_ingest()
+    )
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.services.core_encoder import install_encoder
 from src.services.curation.ingest_gpu_decode import EngineFailure
 from src.services.library.video import analyse_stills
 
@@ -48,6 +49,7 @@ async def test_the_old_renditions_are_forgotten_before_the_engine_writes_the_new
         b'jpeg',
         pool=Mock(),
         project_key=PROJECT_KEY,
+        encoder=install_encoder(),
         image_id=IMAGE_ID,
     )
 
@@ -69,7 +71,9 @@ async def test_the_poster_call_asks_for_the_poster_jpeg_class_on_every_rendition
     monkeypatch.setattr(analyse_stills, 'get_photo_path_client', lambda: _Front([]))
     monkeypatch.setattr(analyse_stills, 'call_engine', call_engine)
 
-    await analyse_stills.poster(b'jpeg', pool=Mock(), project_key=PROJECT_KEY, image_id=IMAGE_ID)
+    await analyse_stills.poster(
+        b'jpeg', pool=Mock(), project_key=PROJECT_KEY, image_id=IMAGE_ID, encoder=install_encoder()
+    )
 
     [derived] = sent
     assert derived['jpeg_class'] == 'poster'

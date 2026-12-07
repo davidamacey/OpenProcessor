@@ -34,6 +34,7 @@ from src.services.curation.ingest_gpu_decode import (
 )
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.curation.ops_metrics import count_decode_route
+from src.services.library.encoder_choice import project_encoder
 
 
 if TYPE_CHECKING:
@@ -103,8 +104,8 @@ async def embed_on_gpu(
     """The vectors of the photo ``data``: its whole frame when ``frame`` and one row per box of
     ``boxes`` (stored ``bbox_norm``); ``None`` when the engine cannot read the photo.
 
-    The encoders are ``specs`` when given, else the bound project's (a library's is the install's
-    library encoder, a workspace's PE).
+    The encoders are ``specs`` when given, else the bound project's (a library's own choice, a
+    workspace's PE).
 
     Raises:
         EngineUnavailableError: the engine is overloaded or the call failed.
@@ -113,8 +114,10 @@ async def embed_on_gpu(
     rows = np.asarray(boxes, np.float64).reshape(-1, 4)
     branches = (*(('embed_frame',) if frame else ()), *(('embed_crops',) if len(rows) else ()))
     if specs is None:
+        encoder = await project_encoder()
         specs = EmbedSpecs(
-            frame=embed_spec() if frame else None, crop=crop_embed_spec() if len(rows) else None
+            frame=embed_spec(encoder) if frame else None,
+            crop=crop_embed_spec(encoder) if len(rows) else None,
         )
     if (frame and specs.frame is None) or (len(rows) and specs.crop is None):
         msg = 'the encoder specs of this call do not name the encoder it needs'

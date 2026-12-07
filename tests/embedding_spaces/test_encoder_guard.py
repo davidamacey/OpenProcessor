@@ -95,8 +95,8 @@ async def test_only_the_asked_targets_are_checked(embedding_registry) -> None:
 
 
 def _core_space(target: Target) -> ResolvedSpace:
-    """The space ``db-migrate`` registers for core's ``target`` from ``core_encoder()``."""
-    enc = ce.core_encoder()
+    """The space ``db-migrate`` registers for core's ``target`` from ``install_encoder()``."""
+    enc = ce.install_encoder()
     key = enc.frame.space if target is Target.FRAME else enc.crop.space
     row = next(r for r in load_catalog() if f'{r.model_key}_v{r.version}' == key)
     return ResolvedSpace(
@@ -124,7 +124,11 @@ def _bind(
     monkeypatch.setattr(
         encoder_guard, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(slug=slug))
     )
-    monkeypatch.setattr(encoder_guard, 'is_library', lambda: library)
+
+    async def project_encoder() -> ce.CoreEncoder | None:
+        return ce.install_encoder() if library else None
+
+    monkeypatch.setattr(encoder_guard, 'project_encoder', project_encoder)
 
 
 @pytest.mark.asyncio
@@ -154,11 +158,12 @@ def test_workspaces_and_face_stay_pe_under_mobileclip(
     monkeypatch: pytest.MonkeyPatch, target: Target
 ) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
-    assert served_build_for(target, library=False) == served_encoder_for(target)
+    mobile = ce.install_encoder()
+    assert served_build_for(target, None) == served_encoder_for(target)
     if target is Target.FACE:
-        assert served_build_for(target, library=True) == served_encoder_for(target)
+        assert served_build_for(target, mobile) == served_encoder_for(target)
     else:
-        assert served_build_for(target, library=True) != served_encoder_for(target)
+        assert served_build_for(target, mobile) != served_encoder_for(target)
 
 
 @pytest.mark.asyncio

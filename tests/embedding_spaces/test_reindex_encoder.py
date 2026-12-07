@@ -22,6 +22,7 @@ from src.domain.embedding_spaces import (
     Target,
     VectorIndexSpec,
 )
+from src.services.core_encoder import install_encoder
 from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 from src.services.embedding_spaces import reindex_encoder as mod
 from src.services.embedding_spaces.reindex import DocRef
@@ -109,6 +110,11 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(mod, 'project_tx', lambda _s, _p: fake_session())
     monkeypatch.setattr(mod.repo, 'get_model_version_by_id', fake_version)
     monkeypatch.setattr(mod.photo_state, 'is_library', fake_is_library)
+
+    async def chosen_encoder(_session: Any, _project: Any) -> Any:
+        return install_encoder()  # a library that never chose
+
+    monkeypatch.setattr(mod, 'chosen_encoder', chosen_encoder)
     monkeypatch.setattr(mod, '_target_vectors', fake_vectors)
     return state
 
