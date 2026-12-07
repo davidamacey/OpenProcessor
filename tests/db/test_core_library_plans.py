@@ -290,10 +290,17 @@ CORE_CASE_IDS = [
 ]
 
 
+@pytest.mark.parametrize('plates', [True, False], ids=['plates', 'no-plates'])
 @pytest.mark.parametrize('case', CORE_CASE_IDS)
-def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, case: str) -> None:
+def test_each_core_read_uses_its_index_and_never_scans_a_large_table(
+    planner, case: str, plates: bool
+) -> None:
+    """The word search reads both ways: with plate text matchable and with the query restricted to the other
+    weights (``op_search_query``); a read that takes no ``plates`` argument ignores the second run."""
     conn, people = planner
     name, index, tables, statement, values = next(c for c in _core_cases(people) if c[0] == case)
+    if ':plates' in statement:
+        values = {**values, 'plates': plates}
     sql, bound = _prepared(statement, values)
     if 'public.op_' in sql:
         # the word search's matches come from a definer function: its body's plan is read too
