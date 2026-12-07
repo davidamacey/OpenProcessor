@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mountUi } from '$lib/test/mountUi';
-import ShowObjectsLink from '$components/library/viewer/ShowObjectsLink.svelte';
+import ShowObjectsLink, {
+  showsObjects,
+} from '$components/library/viewer/ShowObjectsLink.svelte';
 import type { PhotoDetail } from '$contracts/ts/libraryWire';
 import { SLOTS } from '$lib/library/slots';
 import { projectsStore } from '$stores/projects.svelte';
@@ -39,12 +41,13 @@ describe('ShowObjectsLink', () => {
     ).toBe('Open the objects found in this video in the workspace');
   });
 
-  it('is not shown when the item has no objects', () => {
+  it('applies only to an item with objects', () => {
     projectsStore.select(testProject({ slug: 'holiday' }));
-    expect(link(mountUi(ShowObjectsLink, { photo: detail({ objects: [] }) }))).toBeNull();
+    expect(showsObjects(detail())).toBe(true);
+    expect(showsObjects(detail({ objects: [] }))).toBe(false);
   });
 
   it('fills the info panel actions slot', () => {
-    expect(SLOTS.actions).toContain(ShowObjectsLink);
+    expect(SLOTS.actions.map((a) => a.component)).toContain(ShowObjectsLink);
   });
 });
