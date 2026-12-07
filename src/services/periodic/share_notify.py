@@ -11,7 +11,8 @@ no email.
 
 Each send is outside any database transaction (the SMTP call blocks, so it runs in a thread); each row is marked
 in its own transaction after the server accepted it. A failure keeps the row with ``attempts + 1`` and a later
-``send_after`` (1, 5, 30, 120 minutes), and after six attempts the row is final. Retries are the outbox's own: the
+``send_after`` (1, 5, 30, 120 minutes), and after six attempts the row is final; a permanent answer (a 5yz reply,
+RFC 5321 section 4.2.1) makes it final at once. Retries are the outbox's own: the
 tick is idempotent, and a crash between the server's acceptance and the mark sends that one email again
 (at-least-once).
 """
@@ -261,12 +262,12 @@ async def _finish(unit: Unit, now: dt.datetime, code: str | None) -> None:
         await notifications.finish(session, [r.outbox_key for r in unit.rows], now, code=code)
 
 
-async def _failed(unit: Unit, code: str, now: dt.datetime) -> None:
+async def _failed(unit: Unit, code: str, now: dt.datetime, *, permanent: bool = False) -> None:
+    """Keep each row for a later try, or end it when the server's answer was permanent (RFC 5321 section 4.2.1)."""
     async with _tx() as session:
         for row in unit.rows:
-            await notifications.fail(
-                session, row.outbox_key, code=code, retry_at=retry_at(now, row.attempts), now=now
-            )
+            later = None if permanent else retry_at(now, row.attempts)
+            await notifications.fail(session, row.outbox_key, code=code, retry_at=later, now=now)
 
 
 async def _prepare(unit: Unit) -> None:
@@ -392,7 +393,9 @@ async def _one(
         await asyncio.to_thread(mailer.send, message)
     except (send.SendError, compose.ComposeError) as exc:
         failure = exc.code if isinstance(exc, send.SendError) else SEND_SETTINGS
-        await _failed(unit, failure, now)
+        await _failed(
+            unit, failure, now, permanent=isinstance(exc, send.SendError) and exc.permanent
+        )
         report.failed += 1
         return
     await _finish(unit, now, None)

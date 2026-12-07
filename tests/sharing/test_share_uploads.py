@@ -9,6 +9,7 @@ added what, which photos pass the share rule, and the owner's removal of a link'
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import types
 import uuid
 from contextlib import asynccontextmanager
@@ -27,6 +28,7 @@ from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
 from src.services.accounts import AccountRefusalError
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.sharing import guard, uploads
+from src.services.sharing.email import outbox
 from src.services.sharing.guard import LinkAlbum
 
 
@@ -491,3 +493,37 @@ def _link_id(s: Shared, key: int) -> uuid.UUID:
     return s.conn.execute('SELECT link_id FROM share_links WHERE link_key = %s', (key,)).fetchone()[
         0
     ]
+
+
+# --- the owner's digest ---------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_photos_of_one_upload_are_due_together_at_the_end_of_the_digest_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One email for each album per window: a row written now waits for the window's end, not for the next minute."""
+    written: list[dict[str, Any]] = []
+
+    async def enqueue(
+        _session: Any,
+        user_key: int,
+        kind: str,
+        _payload: dict[str, Any],
+        dedupe_key: str,
+        send_after: Any = None,
+    ) -> bool:
+        written.append(
+            {'user': user_key, 'kind': kind, 'key': dedupe_key, 'send_after': send_after}
+        )
+        return True
+
+    monkeypatch.setattr(uploads, 'enqueue', enqueue)
+    before = dt.datetime.now(dt.UTC)
+    await uploads._tell_owner(object(), _who(), 4, [uuid.uuid4().hex for _ in range(3)])
+    after = dt.datetime.now(dt.UTC)
+    assert len(written) == 3
+    due = {row['send_after'] for row in written}
+    assert len(due) == 1
+    assert due <= {outbox.digest_due(before), outbox.digest_due(after)}
+    assert next(iter(due)) > before

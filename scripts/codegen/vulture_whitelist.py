@@ -143,5 +143,4 @@ _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: the Python side of a limit
 _.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard test tests/phone/test_marks_cover_view_tables.py (vulture scans without tests)
 _.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
 _.end_all  # src/services/sharing/link_sessions.py: ends every session of a link; the revoke and password-change paths of the sharing service do not call it yet, tests/sharing/test_guard.py does
-_.digest_due  # src/services/sharing/email/outbox.py: the end of a digest window; the digest tick is not built, tests/sharing/test_email_outbox.py pins the rule
 _.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists

@@ -343,3 +343,17 @@ async def test_a_person_s_choices_start_all_on_and_a_change_turns_one_kind_off(
     assert {p.kind: p.email for p in after.prefs}['album_shared'] is True
     # the one-click link of that kind in a later email is the token whose hash the row now holds
     assert await prefs.view_of(prefs.token_for(friend, 'photos_added')) is not None
+
+
+async def test_a_permanent_refusal_ends_the_row_after_one_try(
+    conn: Any, bound_async_engine: Any
+) -> None:
+    lib = library(conn, 'tick-permanent')
+    friend = person(conn)
+    key = _row(conn, friend, 'album_shared', {'share_id': _share_id(conn, lib.share)})
+    refused = smtplib.SMTPSenderRefused(550, b'no', 'photos@example.test')
+    report = await share_notify.tick(connector=Server(fail=refused).connector)
+    assert report.failed == 1
+    state = _state(conn, key)
+    assert (state['attempts'], state['last_error_code']) == (1, 'smtp_refused')
+    assert state['sent_at'] is not None  # a 5yz answer: final, not tried again

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import smtplib
 import ssl
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.domain.share_words import (
     SEND_ADDRESS,
@@ -40,12 +40,19 @@ PRIVATE_LOCALITIES = frozenset({'compose', 'host', 'private'})
 """Where an unencrypted connection is allowed: this host, this compose network, this local network."""
 
 
-class SendError(Exception):
-    """A message the server did not accept. ``code`` is what the outbox keeps (no message text)."""
+PERMANENT_FROM: Final = 500
+"""RFC 5321 section 4.2.1: a 4yz reply is transient (the sender tries again later), a 5yz reply is permanent (it
+does not)."""
 
-    def __init__(self, code: str) -> None:
+
+class SendError(Exception):
+    """A message the server did not accept. ``code`` is what the outbox keeps (no message text); ``permanent`` is
+    set when the server's answer was a 5yz one, which a later try cannot change."""
+
+    def __init__(self, code: str, *, permanent: bool = False) -> None:
         super().__init__(code)
         self.code = code
+        self.permanent = permanent
 
 
 async def require_private_host(settings: SmtpSettings) -> None:
@@ -123,11 +130,15 @@ class Mailer:
             if self._smtp is None:
                 self._smtp = self._connector(self._settings)
             self._smtp.send_message(message)
-        except smtplib.SMTPRecipientsRefused:
-            raise SendError(SEND_ADDRESS) from None
-        except smtplib.SMTPResponseException:
-            self._drop()
+        except smtplib.SMTPRecipientsRefused as exc:
+            permanent = all(code >= PERMANENT_FROM for code, _ in exc.recipients.values())
+            raise SendError(SEND_ADDRESS, permanent=permanent) from None
+        except smtplib.SMTPAuthenticationError:
+            self._drop()  # the account's password is the owner's to fix: the mail waits for it
             raise SendError(SEND_REFUSED) from None
+        except smtplib.SMTPResponseException as exc:
+            self._drop()
+            raise SendError(SEND_REFUSED, permanent=exc.smtp_code >= PERMANENT_FROM) from None
         except (smtplib.SMTPException, OSError, ssl.SSLError):
             self._drop()
             raise SendError(SEND_UNREACHABLE) from None
