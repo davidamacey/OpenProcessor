@@ -84,6 +84,7 @@ def test_the_default_list_is_the_full_set_the_api_can_call() -> None:
         'pe_crop_encoder',
         'pe_text_encoder',
         'identity_text_detector',
+        'identity_text_reader',
     ]
 
 
