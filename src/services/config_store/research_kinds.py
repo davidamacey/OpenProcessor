@@ -26,11 +26,12 @@ from src.schemas.curation.research_config import (
     ResearchAxis,
     ResearchConfigDoc,
 )
+from src.services.config_store.authors import author, public_ids
 from src.services.config_store.bound_project import bound_project_id
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -255,7 +256,17 @@ async def active_serving_profile() -> tuple[repo.ConfigDoc, int] | None:
         return None if doc is None else (doc, setting.revision)
 
 
-def wire_doc(doc: repo.ConfigDoc) -> ResearchConfigDoc:
+async def wire_docs(docs: Sequence[repo.ConfigDoc]) -> list[ResearchConfigDoc]:
+    """``docs`` on the wire, their authors resolved in one read."""
+    ids = await public_ids(d.updated_by_user_key for d in docs)
+    return [_wire_doc(d, ids) for d in docs]
+
+
+async def wire_doc(doc: repo.ConfigDoc) -> ResearchConfigDoc:
+    return (await wire_docs([doc]))[0]
+
+
+def _wire_doc(doc: repo.ConfigDoc, ids: Mapping[int, str]) -> ResearchConfigDoc:
     return ResearchConfigDoc(
         kind=doc.kind,
         name=doc.name,
@@ -265,5 +276,5 @@ def wire_doc(doc: repo.ConfigDoc) -> ResearchConfigDoc:
         body=doc.body,
         created_at=doc.created_at.isoformat(),
         updated_at=doc.updated_at.isoformat(),
-        updated_by=doc.updated_by,
+        updated_by=author(doc.updated_by, doc.updated_by_user_key, ids),
     )

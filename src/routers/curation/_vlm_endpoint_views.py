@@ -118,6 +118,7 @@ async def doc_of(
         last_probe=probe_wire(endpoint.last_probe),
         created_at=endpoint.created_at,
         updated_at=endpoint.updated_at,
+        updated_by=endpoint.updated_by,
         cloned_from=endpoint.cloned_from,
         active_in=active_in,
         validation=validation,

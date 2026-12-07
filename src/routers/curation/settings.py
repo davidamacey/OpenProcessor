@@ -191,8 +191,8 @@ async def update_curation_settings_route(
     other axis keeps the prior behavior: it must be one of
     :data:`~src.services.curation.strategy_defaults.SETTABLE_DEFAULT_AXES`
     and each id must be currently advertised for that axis on
-    ``GET /methods``. ``updated_by`` is always ``None`` — no user-account
-    system exists yet.
+    ``GET /methods``. ``updated_by`` is the public id of the person who last saved the
+    settings, or ``system``.
 
     Atomicity: every axis is resolved and gated before any is written, so a
     422 never leaves one axis activated. The writes themselves are

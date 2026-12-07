@@ -36,6 +36,7 @@ def _doc(kind: str, name: str, body: dict) -> repo.ConfigDoc:
         created_at=NOW,
         updated_at=NOW,
         updated_by='t',
+        updated_by_user_key=None,
         cloned_from_id=None,
         cloned_from_revision=None,
         current_revision=3,

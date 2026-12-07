@@ -25,6 +25,7 @@ from src.db.repos import config as repo, settings as settings_repo
 from src.db.repos.config import ActiveConflictError, RevisionConflictError
 from src.db.repos.config_base import AXIS_KIND
 from src.db.session import async_session_factory, deployment_tx
+from src.services.config_store.authors import author, public_ids
 from src.services.config_store.bound_project import bound_project_id, project_id_for
 from src.services.config_store.registered import is_registered
 from src.services.config_store.snapshot import StoredConfig
@@ -32,7 +33,7 @@ from src.services.config_store.snapshot import StoredConfig
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -122,7 +123,9 @@ def _iso(value: dt.datetime | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
-def stored_from_doc(doc: repo.ConfigDoc) -> StoredConfig:
+def stored_from_doc(doc: repo.ConfigDoc, ids: Mapping[int, str]) -> StoredConfig:
+    """``doc`` as a stored config; ``ids`` is :func:`~src.services.config_store.authors.public_ids` of the
+    batch it came with."""
     return StoredConfig(
         kind=doc.kind,
         name=doc.name,
@@ -131,8 +134,15 @@ def stored_from_doc(doc: repo.ConfigDoc) -> StoredConfig:
         description=doc.description,
         created_at=_iso(doc.created_at),
         updated_at=_iso(doc.updated_at),
+        updated_by=author(doc.updated_by, doc.updated_by_user_key, ids),
         cloned_from=doc.cloned_from,
     )
+
+
+async def stored_of(docs: Sequence[repo.ConfigDoc]) -> list[StoredConfig]:
+    """``docs`` as stored configs, their authors resolved in one read."""
+    ids = await public_ids(d.updated_by_user_key for d in docs)
+    return [stored_from_doc(d, ids) for d in docs]
 
 
 def _doc_scope(kind: str, project_id: uuid.UUID) -> uuid.UUID | None:
@@ -192,7 +202,7 @@ async def save_config(
             else None,
         )
         epoch = await _epoch_of(session, scope)
-    return stored_from_doc(doc), epoch
+    return (await stored_of([doc]))[0], epoch
 
 
 async def delete_config(*, kind: ConfigKind, name: str, expected_revision: int) -> int:
@@ -218,7 +228,7 @@ async def get_revision(
         doc = await repo.get_config(
             session, project_id=scope, kind=kind, name=name, revision=revision
         )
-    return None if doc is None else stored_from_doc(doc)
+    return None if doc is None else (await stored_of([doc]))[0]
 
 
 async def list_revisions(*, kind: ConfigKind, name: str) -> list[repo.RevisionInfo] | None:
@@ -482,6 +492,7 @@ __all__ = [
     'report_runtime',
     'save_config',
     'stored_from_doc',
+    'stored_of',
     'tx',
     'wire_revision',
 ]

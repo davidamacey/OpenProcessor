@@ -135,6 +135,7 @@ class VlmEndpoint:
     description: str = ''
     created_at: str | None = None
     updated_at: str | None = None
+    updated_by: str | None = None
     cloned_from: str | None = None
 
     @property
@@ -370,6 +371,7 @@ def stored_endpoint(item: StoredConfig, probes: Mapping[str, dict[str, Any]]) ->
         description=item.description,
         created_at=item.created_at,
         updated_at=item.updated_at,
+        updated_by=item.updated_by,
         cloned_from=item.cloned_from,
     )
 

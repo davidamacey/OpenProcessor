@@ -18,6 +18,7 @@ _STORED = types.SimpleNamespace(
     description='d',
     created_at='c',
     updated_at='u',
+    updated_by='user',
     cloned_from=None,
 )
 

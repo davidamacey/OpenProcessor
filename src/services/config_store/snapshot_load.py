@@ -9,9 +9,11 @@ the desired local model.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import config as repo, settings as settings_repo
+from src.services.config_store.authors import public_ids
 from src.services.config_store.documents import VLM_ACK_KEY, ref_of, stored_from_doc, tx
 from src.services.config_store.registered import is_registered
 from src.services.config_store.snapshot import ConfigSnapshot, StoredConfig
@@ -20,6 +22,7 @@ from src.services.labeling.vlm_endpoints import ENV_ENDPOINT_NAME, probe_key
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,11 +37,28 @@ _PROJECT_AXES = {
 }
 
 
-async def _pinned(
-    session: AsyncSession, active: repo.ActiveRef | None, current: dict[str, StoredConfig]
-) -> StoredConfig | None:
-    """The activated revision's body: the loaded current document when it is that revision,
-    otherwise the immutable revision row."""
+@dataclass(frozen=True)
+class _Read:
+    """What one transaction read, before any author is named: the people resolve in a read of their own
+    (the directory opens its own connection, so never inside this one)."""
+
+    epoch: int
+    docs: list[repo.ConfigDoc]
+    pinned: dict[str, repo.ConfigDoc | None]
+    activations: dict[str, repo.ActiveRef]
+    acked_refs: dict[str, str]
+    desired: dict[str, Any] | None = None
+    probes: list[repo.Probe] = field(default_factory=list)
+
+    def keys(self) -> list[int | None]:
+        return [d.updated_by_user_key for d in [*self.docs, *self.pinned.values()] if d is not None]
+
+
+async def _pinned_doc(
+    session: AsyncSession, active: repo.ActiveRef | None, current: dict[str, repo.ConfigDoc]
+) -> repo.ConfigDoc | None:
+    """The activated revision's document: the loaded current one when it is that revision, otherwise
+    the immutable revision row."""
     if (
         active is None
         or active.state != 'active'
@@ -49,67 +69,92 @@ async def _pinned(
     local = current.get(active.name)
     if local is not None and local.revision == active.revision:
         return local
-    doc = await repo.get_config_by_id(session, active.config_id, active.revision)
-    return None if doc is None else stored_from_doc(doc)
+    return await repo.get_config_by_id(session, active.config_id, active.revision)
 
 
 async def load_snapshot(project_id: uuid.UUID | None) -> ConfigSnapshot:
     """The snapshot of one project, or the deployment-wide one (``project_id`` ``None``)."""
     async with tx('load config snapshot') as session:
-        if project_id is None:
-            return await _load_deployment(session)
-        return await _load_project(session, project_id)
-
-
-async def _load_project(session: AsyncSession, project_id: uuid.UUID) -> ConfigSnapshot:
-    epoch = await repo.get_epoch(session, project_id)
-    stored: dict[str, dict[str, StoredConfig]] = {k: {} for k, _, _ in _PROJECT_AXES.values()}
-    axis_of_kind = {kind: axis for axis, (kind, _, _) in _PROJECT_AXES.items()}
-    for doc in await repo.list_configs(session, project_id=project_id):
-        # a system revision of a registered config is not a stored config
-        if doc.kind in stored and not is_registered(axis_of_kind[doc.kind], doc.name):
-            stored[doc.kind][doc.name] = stored_from_doc(doc)
-    activations = await repo.get_activations(session, project_id)
-    fields: dict[str, Any] = {}
-    for axis, (kind, stored_field, active_field) in _PROJECT_AXES.items():
-        active = activations.get(axis)
-        fields[stored_field] = stored[kind]
-        fields[active_field] = ref_of(active)
-        registered = active is not None and is_registered(axis, active.name)
-        fields[f'{active_field}_body'] = (
-            None if registered else await _pinned(session, active, stored[kind])
+        read = (
+            await _read_deployment(session)
+            if project_id is None
+            else await _read_project(session, project_id)
         )
+    ids = await public_ids(read.keys())
+    return _build_deployment(read, ids) if project_id is None else _build_project(read, ids)
+
+
+async def _read_project(session: AsyncSession, project_id: uuid.UUID) -> _Read:
+    epoch = await repo.get_epoch(session, project_id)
+    axis_of_kind = {kind: axis for axis, (kind, _, _) in _PROJECT_AXES.items()}
+    docs = [
+        d
+        for d in await repo.list_configs(session, project_id=project_id)
+        # a system revision of a registered config is not a stored config
+        if d.kind in axis_of_kind and not is_registered(axis_of_kind[d.kind], d.name)
+    ]
+    activations = await repo.get_activations(session, project_id)
+    pinned: dict[str, repo.ConfigDoc | None] = {}
+    for axis, (kind, _, _) in _PROJECT_AXES.items():
+        active = activations.get(axis)
+        if active is not None and not is_registered(axis, active.name):
+            pinned[axis] = await _pinned_doc(
+                session, active, {d.name: d for d in docs if d.kind == kind}
+            )
     vlm = activations.get('vlm')
+    if vlm is not None and vlm.name != ENV_ENDPOINT_NAME:
+        pinned['vlm'] = await _pinned_doc(session, vlm, {})
     acked = await settings_repo.get_state(session, project_id, VLM_ACK_KEY)
     acked_refs: dict[str, str] = dict(
         ((acked.value if acked else {}) or {}).get('acked_refs') or {}
     )
-    vlm_ref = ref_of(vlm)
-    vlm_body: StoredConfig | None = None
+    return _Read(epoch, docs, pinned, activations, acked_refs)
+
+
+def _build_project(read: _Read, ids: Mapping[int, str]) -> ConfigSnapshot:
+    stored: dict[str, dict[str, StoredConfig]] = {k: {} for k, _, _ in _PROJECT_AXES.values()}
+    for doc in read.docs:
+        stored[doc.kind][doc.name] = stored_from_doc(doc, ids)
+    fields: dict[str, Any] = {}
+    for axis, (kind, stored_field, active_field) in _PROJECT_AXES.items():
+        active = read.activations.get(axis)
+        fields[stored_field] = stored[kind]
+        fields[active_field] = ref_of(active)
+        body_doc = read.pinned.get(axis)
+        fields[f'{active_field}_body'] = (
+            None if body_doc is None else stored_from_doc(body_doc, ids)
+        )
+    vlm_ref = ref_of(read.activations.get('vlm'))
+    vlm_doc = read.pinned.get('vlm')
+    vlm_body = None if vlm_doc is None else stored_from_doc(vlm_doc, ids)
     ack_at: str | None = None
     if isinstance(vlm_ref, tuple):
-        ack_at = acked_refs.get(f'{vlm_ref[0]}@{vlm_ref[1]}')
-        if vlm_ref[0] != ENV_ENDPOINT_NAME:
-            vlm_body = await _pinned(session, vlm, {})
+        ack_at = read.acked_refs.get(f'{vlm_ref[0]}@{vlm_ref[1]}')
     return ConfigSnapshot(
-        config_revision=epoch,
+        config_revision=read.epoch,
         loaded_at=time.monotonic(),
         stale=False,
         active_vlm=vlm_ref,
         active_vlm_body=vlm_body,
         active_vlm_ack_at=ack_at,
-        acked_refs=frozenset(acked_refs),
+        acked_refs=frozenset(read.acked_refs),
         **fields,
     )
 
 
-async def _load_deployment(session: AsyncSession) -> ConfigSnapshot:
+async def _read_deployment(session: AsyncSession) -> _Read:
     epoch = await repo.get_epoch(session, None)
     docs = await repo.list_configs(session, project_id=None, kind='vlm_endpoint')
-    by_id = {d.id: d for d in docs}
-    endpoints = {d.name: stored_from_doc(d) for d in docs if d.name != ENV_ENDPOINT_NAME}
+    desired_row = await repo.get_deployment_setting(session, LOCAL_VLM_DESIRED_KEY)
+    desired = dict(desired_row.value) if desired_row is not None and desired_row.value else None
+    return _Read(epoch, docs, {}, {}, {}, desired, await repo.list_probes(session))
+
+
+def _build_deployment(read: _Read, ids: Mapping[int, str]) -> ConfigSnapshot:
+    by_id = {d.id: d for d in read.docs}
+    endpoints = {d.name: stored_from_doc(d, ids) for d in read.docs if d.name != ENV_ENDPOINT_NAME}
     probes: dict[str, dict[str, Any]] = {}
-    for probe in await repo.list_probes(session):
+    for probe in read.probes:
         doc = by_id.get(probe.config_id)
         if doc is None:
             continue
@@ -119,13 +164,11 @@ async def _load_deployment(session: AsyncSession) -> ConfigSnapshot:
                 probes[probe_key(doc.name, None)] = dict(probe.result)
         else:
             probes[probe_key(doc.name, probe.revision)] = dict(probe.result)
-    desired_row = await repo.get_deployment_setting(session, LOCAL_VLM_DESIRED_KEY)
-    desired = dict(desired_row.value) if desired_row is not None and desired_row.value else None
     return ConfigSnapshot(
-        config_revision=epoch,
+        config_revision=read.epoch,
         loaded_at=time.monotonic(),
         stale=False,
         vlm_endpoints=endpoints,
         vlm_probes=probes,
-        local_vlm_desired=desired,
+        local_vlm_desired=read.desired,
     )

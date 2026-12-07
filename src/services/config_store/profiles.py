@@ -43,6 +43,7 @@ class ProfileRecord:
     body: dict[str, Any]
     created_at: str | None = None
     updated_at: str | None = None
+    updated_by: str | None = None
     cloned_from: str | None = None
     active: bool = False
     active_revision: int | None = None
@@ -123,6 +124,7 @@ def build_record(name: str, *, revision: int | None = None) -> ProfileRecord | N
             body=stored.body,
             created_at=stored.created_at,
             updated_at=stored.updated_at,
+            updated_by=stored.updated_by,
             cloned_from=stored.cloned_from,
             active=(active_name == name and active_revision == stored.revision),
             active_revision=active_revision if active_name == name else None,
@@ -174,6 +176,7 @@ async def get_revision_record(name: str, revision: int) -> ProfileRecord | None:
         body=stored.body,
         created_at=stored.created_at,
         updated_at=stored.updated_at,
+        updated_by=stored.updated_by,
         cloned_from=stored.cloned_from,
         active=(active_name == name and active_revision == stored.revision),
         active_revision=active_revision if active_name == name else None,

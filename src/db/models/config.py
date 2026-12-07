@@ -126,6 +126,7 @@ class ConfigRevision(Base):
     description: Mapped[str] = mapped_column(server_default='')
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     created_by: Mapped[str]
+    created_by_user_key: Mapped[int | None] = user_key_column()
 
     document: Mapped['ConfigDocument'] = relationship(lazy='raise', back_populates='revisions')
 
@@ -155,6 +156,7 @@ class ConfigActivation(Base):
     revision: Mapped[int] = mapped_column(Integer)
     activated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     activated_by: Mapped[str]
+    activated_by_user_key: Mapped[int | None] = user_key_column()
 
 
 class ConfigActivationEvent(Base):
@@ -176,6 +178,7 @@ class ConfigActivationEvent(Base):
     reason: Mapped[str]
     at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     by: Mapped[str]
+    by_user_key: Mapped[int | None] = user_key_column()
 
 
 class VlmEndpointProbe(Base):
@@ -227,6 +230,7 @@ class ProjectSettings(Base):
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]
+    updated_by_user_key: Mapped[int | None] = user_key_column()
     library: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
 
 

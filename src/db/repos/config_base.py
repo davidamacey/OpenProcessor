@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.config import ACTIVATION_AXES, CONFIG_KINDS, DEPLOYMENT_CONFIG_KINDS
 from src.db.models.projects import DeploymentCounter, Project
+from src.db.session import current_actor
 
 
 if TYPE_CHECKING:
@@ -29,6 +30,16 @@ if TYPE_CHECKING:
 GLOBAL_EPOCH_COUNTER = 'global_config_epoch'
 AXIS_KIND: dict[str, str] = dict(ACTIVATION_AXES)
 DEFAULT_ACTOR = 'system'
+
+
+def actor_label(by: str | None = None) -> str:
+    """The plain label a config write stores beside its person key: ``by`` when the caller names one (a
+    migration, an upgrade), else ``user`` when a person is bound to the transaction and ``system`` when not.
+    Who the person is lives in the ``*_user_key`` column the database fills from ``op_scope_user()``."""
+    if by is not None:
+        return by
+    actor = current_actor()
+    return 'user' if actor is not None and actor.kind == 'user' else DEFAULT_ACTOR
 
 
 class RevisionConflictError(Exception):
@@ -73,6 +84,7 @@ class ConfigDoc:
     created_at: dt.datetime
     updated_at: dt.datetime
     updated_by: str
+    updated_by_user_key: int | None
     cloned_from_id: uuid.UUID | None
     cloned_from_revision: int | None
     current_revision: int
