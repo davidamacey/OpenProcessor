@@ -154,7 +154,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_photo_search_doc',
         'photo_search',
-        "SELECT * FROM public.op_photos_matching(plainto_tsquery('op_simple', 'word42'))",
+        "SELECT * FROM public.op_photos_matching(plainto_tsquery('op_simple', 'word42'), false)",
     ),
 )  # fmt: skip
 
@@ -228,14 +228,17 @@ def test_each_library_query_uses_its_index_and_never_scans_its_table(
     assert f'Parallel Seq Scan on {table}' not in plan, plan
 
 
+@pytest.mark.parametrize('plates', ['true', 'false'])
 def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_scan(
-    planner,
+    planner, plates: str
 ) -> None:
-    """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter."""
+    """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter, whether plate
+    text may match or the query is restricted to the other weights (``op_search_query``)."""
     conn, params = planner
     plan = explain(
         conn,
-        "SELECT * FROM public.op_photos_matching(websearch_to_tsquery('op_simple', 'word42'))",
+        'SELECT * FROM public.op_photos_matching('
+        f"websearch_to_tsquery('op_simple', 'word42'), {plates})",
         params,
     )
     assert 'ix_photo_search_doc' in plan, plan

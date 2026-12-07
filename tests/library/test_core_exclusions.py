@@ -67,7 +67,14 @@ def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleW
 
         def words(**view_args: Any) -> Any:
             return reads.ocr_hits(
-                session, world.project, 'stop:*', exact=False, min_score=0.0, limit=10, **view_args
+                session,
+                world.project,
+                'stop:*',
+                exact=False,
+                min_score=0.0,
+                limit=10,
+                plates=True,
+                **view_args,
             )
 
         return {
@@ -82,6 +89,7 @@ def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleW
                 exact=False,
                 min_score=0.0,
                 cap=100,
+                plates=True,
                 view=view.where,
                 view_params=view.params,
             ),

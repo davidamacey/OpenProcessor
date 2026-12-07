@@ -30,6 +30,7 @@ from _storage_seed import analyser
 
 from src.db.migrations.schema_0024 import definer_reads
 from src.db.migrations.schema_0047 import changes as colour_changes
+from src.db.migrations.schema_0067 import apply as search_weight
 
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ BOX = 'box(point(10, 40), point(11, 41))'
 # function -> (the call, the superuser statement of the keys it must answer for project %s)
 CASES: dict[str, tuple[str, str]] = {
     'op_photos_matching': (
-        "SELECT * FROM public.op_photos_matching(to_tsquery('simple', 'shared'))",
+        "SELECT * FROM public.op_photos_matching(to_tsquery('simple', 'shared'), true)",
         'SELECT photo_key FROM photo_search WHERE project_id = %s',
     ),
     'op_state_photos_in_box': (
@@ -133,8 +134,13 @@ def _keys(conn: Any, statement: str, params: Any = None) -> set[int]:
     return {r[0] for r in conn.execute(statement, params).fetchall()}
 
 
-#: what revision 0024 made and 0047 dropped again (the colour filter reads ``photo_colours`` by its own index)
-LIVE_SIGNATURES = [s for s in definer_reads.SIGNATURES if s not in colour_changes.DROPPED_FUNCTIONS]
+#: what revision 0024 made, less what 0047 dropped (the colour filter reads ``photo_colours`` by its own index) and
+#: with the word search as 0067 made it (a second argument: whether text read on objects may match)
+LIVE_SIGNATURES = [
+    s.replace('op_photos_matching(tsquery)', search_weight.NEW_SIGNATURE.removeprefix('public.'))
+    for s in definer_reads.SIGNATURES
+    if s not in colour_changes.DROPPED_FUNCTIONS
+]
 
 
 def test_every_definer_read_has_a_case() -> None:

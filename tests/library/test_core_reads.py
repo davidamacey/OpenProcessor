@@ -168,10 +168,10 @@ def test_the_word_search_ranks_photos_and_reads_each_best_line(world: PeopleWorl
     async def search(session: Any, *, exact: bool, query: str) -> Any:
         kwargs: dict[str, Any] = {'exact': exact}
         hits = await reads.ocr_hits(
-            session, world.project, query, min_score=0.0, limit=10, **kwargs
+            session, world.project, query, min_score=0.0, limit=10, plates=True, **kwargs
         )
         total = await reads.ocr_total(
-            session, world.project, query, min_score=0.0, cap=100, **kwargs
+            session, world.project, query, min_score=0.0, cap=100, plates=True, **kwargs
         )
         lines = await reads.ocr_best_lines(
             session, world.project, query, photo_keys=[k for k, _s in hits], **kwargs

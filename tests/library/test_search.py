@@ -72,8 +72,11 @@ def _patch_lists(
 ) -> dict[str, Any]:
     seen: dict[str, Any] = {}
 
-    async def ranked_words(session: Any, where: Any, params: Any, text: str, *, limit: int) -> Any:
+    async def ranked_words(
+        session: Any, where: Any, params: Any, text: str, *, limit: int, plates: bool
+    ) -> Any:
         seen['words'] = (tuple(where), dict(params), text)
+        seen['plates'] = plates
         return words
 
     async def search_space(
@@ -193,6 +196,37 @@ async def test_a_person_filter_narrows_the_words_and_the_meaning_lists_to_the_li
     assert any('face_state' in clause for clause in where)
     assert 77 in params.values()
     assert 'face_state' in seen['vector'][0].where
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('searchable', [False, True])
+async def test_the_words_read_is_told_whether_plate_text_may_match(
+    monkeypatch: pytest.MonkeyPatch, searchable: bool
+) -> None:
+    seen = _patch_lists(monkeypatch, [], [])
+    scope = LibraryScope(
+        project_id=PROJECT, location_policy='store', identity_text_searchable=searchable
+    )
+    await rank(
+        cast('Any', None),
+        scope,
+        PROJECT,
+        LibraryFilterSpec(),
+        words='abc',
+        space=cast('Any', PE),
+        vector=None,
+    )
+    assert seen['plates'] is searchable
+
+
+def test_a_scope_that_did_not_read_the_mode_hides_plate_text() -> None:
+    assert LibraryScope().identity_text_searchable is False
+
+
+def test_the_words_statement_ranks_over_the_document_the_mode_leaves_visible() -> None:
+    sql = search.reads.ranked_words_sql(['s.project_id = :p'])
+    assert 'CAST(:search_plates AS boolean)) AS m(photo_key)' in sql
+    assert 'public.op_search_doc(ps.doc, CAST(:search_plates AS boolean))' in sql
 
 
 def test_the_words_statement_is_websearch_over_the_gin_copy_and_keeps_a_quoted_phrase() -> None:

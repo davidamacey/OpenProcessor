@@ -405,11 +405,31 @@ This is the first code lane. Everything else writes through it, so it is not rew
   A count needs a new definer function, which is schema work for a migration lane.
 - A share whose "include plate text" switch is on serves no reading while the library's effective mode
   is `off` (readings stored before the change stay until a purge).
-- **Open, for the owner.** While a library is `off` with readings stored in `raw` and not yet purged
-  (a row turned `off`, or the ceiling flipped and the API restarted), the word-search document still
-  holds them, so the library's word search finds a plate. That breaks 2.7 item 5 and G-15. A fix
-  needs either a query-side check in `op_photos_matching` (a definer function, so a migration) or a
-  rebuild of every document when the mode turns `off`. The owner chooses.
+- **Decided, 7 Dec 2026 (lane c-ceilsearch, G-15; coordinator decision under the fail-closed rule): both fixes.**
+  While a library is `off` with readings stored in `raw` and not yet purged (a row turned `off`, or the ceiling
+  flipped and the API restarted), the word-search document still holds them.
+  1. *Query side, the immediate guarantee* (revision `0067_plate_search_weight`). The text read on objects is
+     stored in `photo_search.doc` under the tsvector weight `C` (`search_copy.IDENTITY_TEXT_WEIGHT`); everything else keeps
+     the default weight. `op_photos_matching(query, plates)` (the definer function of 0024 with a second,
+     required argument) matches `doc @@ op_search_query(query, plates)`, which with `plates = false` restricts every
+     lexeme of the query to the weights `A`, `B`, `D`, so the plate text matches nothing: not alone, not in a
+     phrase, not by `-word` (a negation does not reveal it). `op_search_doc(doc, plates)` is the document without
+     its `C` positions, which every rank (`ts_rank`, `ts_rank_cd`) reads, so the plate text does not order the
+     results either. The one GIN index `ix_photo_search_doc` serves both modes (a weight-restricted lexeme is
+     rechecked on the heap row, only for the rows that already match); nothing is rebuilt when a mode changes.
+     `library_scope` reads the effective mode once per request (`FilterScope.identity_text_searchable`, default `False`: a scope
+     that did not read the mode hides plate text), the word filter, the exclusion rule of kind text, the ranked
+     words and the core text search (`/search/ocr`) all pass it. The 0067 revision made the documents that hold
+     box text again with the weight.
+  2. *Background cleanup* is the one purge that already exists, not a second: `change_policy` queues
+     `identity_text_purge` when a library turns `off`, and the beat tick `op.periodic.identity_text_purge` (ten
+     minutes) queues it for a library found `off` through the ceiling that still holds a reading
+     (`readings_left`); the job rebuilds the documents without the text. Nothing was added for this half; the lane
+     checked the two entry points are covered by `tests/services/test_identity_text_policy.py` and
+     `tests/periodic/test_identity_text_purge_tick.py`.
+  Limit, stated plainly: whole-photo copy text (the lines of the OCR pass, `text_lines` with no item) is
+  ordinary text of a library (L-12 and the note above) and is not weighted, so a plate that the copy-text pass also
+  read as a line stays searchable by that line until the purge's S5 step deletes the lines lying on a box.
 
 ### 2.5 Copy text when plate reading is off (the owner's decision, with a recommended answer)
 

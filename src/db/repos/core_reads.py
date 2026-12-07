@@ -91,7 +91,10 @@ _VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
 # The bound project's matches come from the definer function that reads ``ix_photo_search_doc`` (``@@`` is
 # not leakproof, so under row-level security the index cannot serve it in this statement:
 # ``schema_0024/definer_reads.py``); the copy and the state are then joined by key.
-_MATCHES = 'CROSS JOIN LATERAL public.op_photos_matching(q.query) AS m(photo_key)'
+# ``:plates`` says whether text read on objects (a plate) may match and weigh in the rank; while it is false the
+# document is read without it (``op_search_doc``, ``op_search_query``).
+_MATCHES = 'CROSS JOIN LATERAL public.op_photos_matching(q.query, CAST(:plates AS boolean)) AS m(photo_key)'
+_DOC = 'public.op_search_doc(ps.doc, CAST(:plates AS boolean))'
 
 
 def _visible(view: Sequence[str]) -> str:
@@ -101,12 +104,12 @@ def _visible(view: Sequence[str]) -> str:
 def _ocr_hits_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
-        'SELECT ps.photo_key, ts_rank(ps.doc, q.query, 32)::float8 AS score '  # nosec B608  constants
+        f'SELECT ps.photo_key, ts_rank({_DOC}, q.query, 32)::float8 AS score '  # nosec B608  constants
         f'FROM (SELECT {query} AS query) q {_MATCHES} '
         'JOIN photo_search ps ON ps.photo_key = m.photo_key '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
         f'WHERE ps.project_id = :project AND {_visible(view)} '
-        'AND ts_rank(ps.doc, q.query, 32) >= :min_score '
+        f'AND ts_rank({_DOC}, q.query, 32) >= :min_score '
         'ORDER BY score DESC, ps.photo_key DESC LIMIT :limit'
     )
 
@@ -119,7 +122,7 @@ def _ocr_total_sql(exact: bool, view: Sequence[str]) -> str:
         'JOIN photo_search ps ON ps.photo_key = m.photo_key '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
         f'WHERE ps.project_id = :project AND {_visible(view)} '
-        'AND ts_rank(ps.doc, q.query, 32) >= :min_score LIMIT :cap) c'
+        f'AND ts_rank({_DOC}, q.query, 32) >= :min_score LIMIT :cap) c'
     )
 
 
@@ -340,11 +343,13 @@ async def ocr_hits(
     exact: bool,
     min_score: float,
     limit: int,
+    plates: bool,
     view: Sequence[str] = (),
     view_params: Mapping[str, Any] | None = None,
 ) -> list[tuple[int, float]]:
     """The visible photos whose search copy matches ``query``, best ``ts_rank`` first (ties newest
-    first), at most ``limit`` (``ix_photo_search_doc``); ``view`` are the library's exclusion
+    first), at most ``limit`` (``ix_photo_search_doc``); ``plates``: whether text read on objects may match
+    (the library's plate reading is on); ``view`` are the library's exclusion
     conjuncts over ``photo_state s``."""
     rows = await session.execute(
         text(_ocr_hits_sql(exact, view)),
@@ -353,6 +358,7 @@ async def ocr_hits(
             'project': project_id,
             'ocr_query': query,
             'min_score': min_score,
+            'plates': plates,
             'limit': limit,
         },
     )
@@ -367,6 +373,7 @@ async def ocr_total(
     exact: bool,
     min_score: float,
     cap: int,
+    plates: bool,
     view: Sequence[str] = (),
     view_params: Mapping[str, Any] | None = None,
 ) -> int:
@@ -378,6 +385,7 @@ async def ocr_total(
             'project': project_id,
             'ocr_query': query,
             'min_score': min_score,
+            'plates': plates,
             'cap': cap,
         },
     )

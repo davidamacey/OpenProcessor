@@ -48,6 +48,14 @@ behavior in
   without the text on the scoped boxes (`search_copy.HOLDING_OBJECT_TEXT`); the fragment copy
   `txt.item_box_text` is counted by the definer function `txt.box_text_count` (migration 0059; the
   application role reaches the copy through functions only), sink `txt`.
+- The word search leaves plate text out while the effective mode is `off` (policy row or ceiling), whatever an
+  earlier `raw` period left in the documents: the writer stores the text on boxes under the tsvector weight `C`
+  (`search_copy.IDENTITY_TEXT_WEIGHT`), and `public.op_photos_matching(query, plates)`, `op_search_query` and
+  `op_search_doc` (migration 0067) restrict the query and the rank to the other weights when `plates` is false.
+  The scope carries it as `FilterScope.identity_text_searchable`, set by `library_scope` from `identity_text_searchable`
+  (default false, so a scope that never read the mode hides plate text); the ranked words, the exclusion rules of
+  kind text and `/search/ocr` pass it too. No rebuild runs when the mode changes; the purge removes the text
+  from the documents afterwards. Whole-photo copy text is not weighted: it is ordinary text.
 - Logs, `jobs.params`, events and operations hold counts and codes only; exports, combine and send to
   project strip the identity fields; the settings clone copies the mode.
 - Off means purged. `PUT .../identity_text/policy` queues `identity_text_purge` for a library whose effective
