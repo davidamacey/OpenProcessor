@@ -233,6 +233,13 @@ moved box is kept and served `embedding_state: deferred` with it) and the
 detection worker writes no box vectors for it. There is no migration: the
 remedy is a new project.
 
+A library is not refused this way: it chose an encoder its spaces are not of yet, so its writers
+are held. Every ingest route answers `503` with `Retry-After` and
+`{"detail": {"error": "library_encoder_switching", "message": ...}}` (the message names the re-embed
+route) and stores nothing, until the re-embed finishes and the spaces flip; a bulk run waits and
+sends the batch again, and a photo it could not send in time stays queued as `busy`, never `failed`.
+A process whose cached spaces predate the flip reads them again before it answers this.
+
 Lifecycle responses carry `warnings[]` (for example `shard_budget_high`) and
 `keymap_clone_conflicts[]` (keymap actions whose combo collides with a class
 hotkey of the target; any conflict makes a `keymap` clone skip the whole keymap

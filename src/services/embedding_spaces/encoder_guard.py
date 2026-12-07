@@ -28,7 +28,7 @@ from src.domain.embedding_spaces import (
     require_encoder,
 )
 from src.services.core_encoder import install_encoder
-from src.services.embedding_spaces.resolve import embedding_space, primary_spaces
+from src.services.embedding_spaces.resolve import embedding_space, forget_spaces, primary_spaces
 from src.services.library.encoder_choice import library_encoder, project_encoder
 from src.services.projects.store import find_row
 
@@ -59,20 +59,49 @@ def bound_remedy(slug: str, *, library: bool) -> str | None:
     return f're-embed it: POST /curation/projects/{slug}/library/encoder/re_embed'
 
 
+SWITCHING_CODE = 'library_encoder_switching'
+SWITCHING_RETRY_AFTER_S = 5
+"""Seconds a held writer is told to wait: a re-embed of an empty or small library ends within one
+or two polls of the epoch."""
+
+
+async def _space_now(target: Target, served: EncoderBuild, slug: str) -> ResolvedSpace:
+    """The bound project's primary space for ``target``; a cached space of another build is read
+    again from the registry first, so a flip another process made is never refused as a mismatch."""
+    space = await embedding_space(target)
+    if space.encoder_build != served:
+        forget_spaces(slug)
+        space = await embedding_space(target)
+    return space
+
+
 async def require_encoder_for(*targets: Target) -> None:
     """Raise ``EmbeddingSpaceError`` unless each target's primary space of the bound project is
-    registered for the model that encodes it."""
+    registered for the model that encodes it.
+
+    A workspace's mismatch is a refusal (409): its spaces are of another model for good. A
+    library's is a hold (503 ``library_encoder_switching`` with ``Retry-After``): it chose an
+    encoder its spaces are not of yet, the re-embed is on its way, and a caller that waits
+    (a bulk run does) is served by the chosen encoder once the spaces flip.
+    """
     project = current_project().record.slug
     encoder = await project_encoder()
+    library = encoder is not None
     for target in targets:
-        space = await embedding_space(target)
+        served = served_build_for(target, encoder)
+        space = (
+            await _space_now(target, served, project) if library else await embedding_space(target)
+        )
         require_encoder(
             project=project,
             space_key=space.space_key,
             target=target,
             space_build=space.encoder_build,
-            served_build=served_build_for(target, encoder),
-            remedy=bound_remedy(project, library=encoder is not None),
+            served_build=served,
+            status=503 if library else 409,
+            code=SWITCHING_CODE if library else 'embedding_model_unavailable',
+            retry_after=SWITCHING_RETRY_AFTER_S if library else None,
+            remedy=bound_remedy(project, library=library),
         )
 
 
