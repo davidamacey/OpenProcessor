@@ -508,7 +508,7 @@ adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder a
 `backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
 not mounted never gets a repository written into its empty folder.
 
-`--offline` is for a stopped stack and is refused while the API answers (one runner only; run `./openprocessor stop` first). A `backup restore --offline` that fails leaves the stack stopped, because the library may be only partly restored: read `./openprocessor backup maintenance status`, fix the cause and run the same command again, or `./openprocessor start` to go on with the library as it is. A restore builds the
+`--offline` is for a stopped stack and is refused while the API answers (one runner only; run `./openprocessor stop` first). A `backup restore --offline` that is refused before it changed anything (an unknown restore point id, `--fresh` over a library that holds photos) says so, and `./openprocessor start` brings the library back as it was. One that fails part way leaves the stack stopped, because the library may be only partly restored: read `./openprocessor backup maintenance status`, fix the cause and run the same command again, or `./openprocessor start` to go on with the library as it is. A restore builds the
 chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
 restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
 point is the copy you pick; there is no point-in-time recovery in 0.7.0.

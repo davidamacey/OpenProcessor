@@ -86,11 +86,20 @@ _backup_down_offline() {
     _BACKUP_STARTED=()
 }
 
-# A failed offline restore leaves the stack stopped: the library may be half restored, and an API started
-# over it would serve (and write to) that. Starting it again is the person's decision, and so is the retry.
+# "Stopped" after an offline restore that did not finish means the apps (the API and the workers) are down;
+# postgres and valkey stay running. A failed restore leaves the stack stopped: the library may be half restored,
+# and an API started over it would serve (and write to) that. Starting it again is the person's decision, and
+# so is the retry.
 _backup_stay_stopped() {
     log_error "$1; the stack stays stopped because the library may be only partly restored"
-    log_error "next: ./openprocessor backup maintenance status shows where it stopped; fix the cause and run the same command again (--offline works while the stack is stopped); ./openprocessor start brings the library up as it is now"
+    log_error "next: ./openprocessor backup maintenance status shows where it stopped; fix the cause and run the same command again (--offline works while the stack is stopped); ./openprocessor start brings the library up as it is now. postgres and valkey keep running meanwhile"
+}
+
+# The restore script refused (its exit 2: no such restore point, a library that holds photos under --fresh, no
+# room, a restore already holding the install) before it changed anything: say so, and how to carry on.
+_backup_restore_refused() {
+    log_error "the restore was refused and nothing was changed: the library is as it was"
+    log_error "next: fix what the line above says and run the same command again (--offline works while the stack is stopped), or ./openprocessor start brings the library back as it was; the apps stay stopped until then, postgres and valkey keep running"
 }
 
 _backup_need_tty() {
@@ -362,10 +371,18 @@ _backup_restore() {
     }
     local -a args=(--target "${target:-local}" --run "$point")
     ((fresh)) && args+=(--fresh)
-    if ! dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}"; then
-        _backup_stay_stopped "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
-        return 1
-    fi
+    local restore_rc=0
+    dc run --rm --no-deps -T backup-worker python -m scripts.backup.restore "${args[@]}" || restore_rc=$?
+    case "$restore_rc" in
+        0) ;;
+        2)
+            _backup_restore_refused; return 1
+            ;;
+        *)
+            _backup_stay_stopped "the restore did not finish (./openprocessor backup maintenance status says where it stopped)"
+            return 1
+            ;;
+    esac
     dc up -d || return 1
     log_success "restored restore point ${point}"
 }

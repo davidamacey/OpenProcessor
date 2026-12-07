@@ -320,6 +320,36 @@ def test_a_failed_offline_restore_leaves_the_stack_stopped_and_says_what_next(
     assert not _calls(shimmed)[-1].endswith(' up -d')
 
 
+def test_a_failed_offline_restore_says_the_apps_stay_stopped_and_postgres_keeps_running(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed, api=False)
+    shimmed.flag('restore_script_fail')
+    shimmed.flag('services', 'api\nbackup-worker\npostgres\nvalkey\n')
+    done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')
+    said = done.stderr + done.stdout
+    assert 'only partly restored' in said
+    assert 'postgres and valkey keep running' in said
+
+
+def test_a_restore_refused_before_any_change_says_nothing_changed(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed, api=False)
+    shimmed.flag('restore_script_fail', '2')
+    shimmed.flag('services', 'api\nbackup-worker\npostgres\nvalkey\n')
+    done = cli(shimmed, inst, 'backup', 'restore', 'deadbeef', '--offline', '--yes')
+    assert done.returncode == 1
+    said = done.stderr + done.stdout
+    assert 'nothing was changed' in said
+    assert 'as it was' in said
+    assert './openprocessor start' in said
+    assert 'postgres and valkey keep running' in said
+    assert 'partly restored' not in said
+    assert 'stays stopped' not in said
+    assert not _calls(shimmed)[-1].endswith(' up -d')
+
+
 def test_offline_restore_is_refused_while_the_api_answers(shimmed: Shimmed, inst: Path) -> None:
     _flags(shimmed)
     done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')

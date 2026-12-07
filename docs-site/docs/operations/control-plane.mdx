@@ -70,8 +70,10 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
 - `restore --offline` stops the apps (including `backup-worker`, so its stall tick does not send the executor
   again), brings up PostgreSQL and Valkey, runs the role bootstrap, then `scripts/backup/restore.py` (prepare, then the
   swap steps in one process), then `up -d`. `--fresh` is the empty-machine path and is refused when the live database holds
-  photos. A failed `--offline` restore leaves the stack stopped (the library may be half restored) and says so; run
-  the same command again once the cause is fixed. `backup maintenance status` shows a stopped
+  photos. `restore.py` exits 2 when it refuses before changing anything (unknown point, `--fresh` over photos): the
+  CLI then says nothing was changed and `./openprocessor start` brings the library back as it was. Any other failure
+  leaves the stack stopped (the library may be half restored) and says so; run the same command again once the cause
+  is fixed. In both, PostgreSQL and Valkey keep running. `backup maintenance status` shows a stopped
   restore's step and `resume` sends the executor again. The backup holds the library data, not the original photo
   folders; restore those to the same paths.
 - `backup init` makes `secrets/backup/local/repository_password` and `secrets/backup/verify_db_password` (32 random bytes,

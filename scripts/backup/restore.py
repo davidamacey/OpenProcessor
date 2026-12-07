@@ -17,8 +17,9 @@ executor in one process, with no job row (the database may be a new install's):
 ran, ``backup init`` or ``target add`` wrote the target). It is refused when the live database holds photos, so it
 is never run over a library by mistake; the empty database is kept as ``<live>_before_<stamp>`` like any other.
 
-Exit codes: 0 restored, 2 refused (the message says why), 1 failed (the message says where; ``./openprocessor
-backup maintenance status`` shows a stopped restore's step).
+Exit codes: 0 restored, 2 refused before anything was changed (the message says why; the CLI then says the library
+is as it was), 1 failed (the message says where; ``./openprocessor backup maintenance status`` shows a stopped
+restore's step, and the library may be only partly restored).
 """
 
 from __future__ import annotations
