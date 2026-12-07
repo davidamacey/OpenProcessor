@@ -49,7 +49,7 @@ def baseline() -> set[str]:
 
 def test_every_new_pin_is_attributed():
     new = sorted(unlisted() - baseline())
-    assert not new, f'add these to ATTRIBUTION.md (licence, use), not to the baseline: {new}'
+    assert not new, f'add these to ATTRIBUTION.md (license, use), not to the baseline: {new}'
 
 
 def test_the_baseline_only_shrinks():
