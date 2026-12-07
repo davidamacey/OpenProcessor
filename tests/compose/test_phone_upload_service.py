@@ -108,7 +108,7 @@ def test_the_upload_url_is_a_capability_and_serves_nothing_back(svc: dict[str, A
 
 
 def test_the_limit_is_the_served_one_not_a_second_copy(svc: dict[str, Any]) -> None:
-    assert _flags(svc)['max-size'] == '${OP_PHONE_UPLOAD_MAX_BYTES:-0}'
+    assert _flags(svc)['max-size'] == '${OP_PHONE_UPLOAD_MAX_BYTES:-4294967296}'
 
 
 def test_the_upload_folder_is_on_the_store_volume_and_made_by_volumes_init(
