@@ -237,6 +237,7 @@ Every flag also has an environment variable (the flag wins).
 | `--serve pe\|mobileclip` | `OP_CORE_ENCODER` | with `--encoder both`, the encoder that serves (written to `.env`); with `pe` or `mobileclip` it must equal that encoder; without it the encoder already in use serves, else `pe` |
 | `--encoder pe\|mobileclip\|both` | `OP_CORE_ENCODER` | the library's image encoder (see Encoders above); `mobileclip` and `both` are your acceptance of Apple's research license for MobileCLIP2-S2; written to `.env`, and `both` is recorded in `.install/state.json` |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
+| `--backup-dir` | `OP_BACKUP_DIR` | folder of the default backup place (absolute; another disk than the database); written to `.env`, so every `backup` command uses it; a re-run keeps it |
 | `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
 | `--no-start` | | configure and pull only; start nothing |
 | `--unattended` | `OP_UNATTENDED` | never prompt (automatic when there is no terminal) |
@@ -485,7 +486,7 @@ not supported yet. The Python processes hand `OP_DB_SSLMODE` to libpq, which rea
 **Library backup.** `./openprocessor backup` copies the library to places you choose, with
 [restic](https://restic.readthedocs.io/en/stable/) (encrypted, deduplicated, one repository per place). The installer
 makes the default place `local`, a folder at `OP_BACKUP_DIR` (default `./library-backup`; point it at a disk other
-than the PostgreSQL volume's), and prints the recovery sheet. The Backup page of the web app sets the schedule,
+than the PostgreSQL volume's; give it to the installer as `--backup-dir DIR` or `OP_BACKUP_DIR`, which it writes to `.env`: a value left in your shell alone is forgotten and later `backup` commands would use the empty default folder), and prints the recovery sheet. The Backup page of the web app sets the schedule,
 retention and what is included; the server's terminal does what the page cannot (credentials never cross the API):
 
 ```bash
@@ -504,7 +505,7 @@ adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder a
 `backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
 not mounted never gets a repository written into its empty folder.
 
-`--offline` is for a stopped stack and is refused while the API answers (one runner only). A restore builds the
+`--offline` is for a stopped stack and is refused while the API answers (one runner only; run `./openprocessor stop` first). A `backup restore --offline` that fails leaves the stack stopped, because the library may be only partly restored: read `./openprocessor backup maintenance status`, fix the cause and run the same command again, or `./openprocessor start` to go on with the library as it is. A restore builds the
 chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
 restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
 point is the copy you pick; there is no point-in-time recovery in 0.7.0.
@@ -531,7 +532,7 @@ not empty is refused without `--force-existing-dir`, so do not pre-fill it), the
 password with `./openprocessor backup target password NAME --file PATH` (it copies the file over
 `secrets/backup/NAME/repository_password`, mode 600, keeps the replaced one beside it as `repository_password.replaced-<time>`,
 and prints no secret), stop the stack's API, and run
-`./openprocessor backup restore latest --offline --fresh [--target NAME]`. restic opens the repository with that file
+`./openprocessor backup restore latest --offline --fresh [--target NAME]`. The backup holds the library data (the database and the install's own files), not your original photo folders: back those up separately and put them back at the same paths before you open the library, or every thumbnail answers `source_missing`. restic opens the repository with that file
 ([RESTIC_PASSWORD_FILE](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html)); a wrong password is
 `wrong password or no key found`. A password lost is
 data lost ([restic encryption](https://restic.readthedocs.io/en/stable/070_encryption.html)). Hosts that share the
