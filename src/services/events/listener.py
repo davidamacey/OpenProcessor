@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import uuid
 from dataclasses import dataclass, field
+from functools import cache
 from typing import TYPE_CHECKING, Any, Final
 
 import redis.asyncio as aioredis
@@ -306,14 +307,10 @@ class EventListener:
             backoff = min(backoff * 2, _BACKOFF_MAX_S)
 
 
-_listener: EventListener | None = None
-
-
+@cache
 def get_listener() -> EventListener:
-    global _listener  # noqa: PLW0603  # one listener per process
-    if _listener is None:
-        _listener = EventListener()
-    return _listener
+    """The one listener of this process."""
+    return EventListener()
 
 
 async def start_listener() -> None:
@@ -321,7 +318,6 @@ async def start_listener() -> None:
 
 
 async def stop_listener() -> None:
-    global _listener  # noqa: PLW0603  # one listener per process
-    if _listener is not None:
-        await _listener.stop()
-        _listener = None
+    if get_listener.cache_info().currsize:
+        await get_listener().stop()
+        get_listener.cache_clear()

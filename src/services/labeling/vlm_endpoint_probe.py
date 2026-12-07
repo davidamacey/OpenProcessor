@@ -40,7 +40,15 @@ logger = get_logger(__name__)
 STEP_TIMEOUT_S = 10.0
 # Per API worker process, not cluster-wide: N worker processes admit N times this many.
 MAX_CONCURRENT_PROBES = 2
-_ACTIVE_PROBES = 0
+
+
+class _ProbeSlots:
+    """The probes running now in this process (read and changed on the event loop's thread only)."""
+
+    active = 0
+
+
+_SLOTS = _ProbeSlots()
 _UPSTREAM_MESSAGE_CHARS = 500
 
 
@@ -325,10 +333,9 @@ async def probe_endpoint(
     own and is used as given."""
     from src.services.labeling.vlm_factory import VlmEndpointDeniedError, vet_endpoint_body
 
-    global _ACTIVE_PROBES  # noqa: PLW0603 - per-process concurrency cap
-    if _ACTIVE_PROBES >= MAX_CONCURRENT_PROBES:
+    if _SLOTS.active >= MAX_CONCURRENT_PROBES:
         raise ProbeBusyError
-    _ACTIVE_PROBES += 1
+    _SLOTS.active += 1
     started = time.monotonic()
     owned = client is None
     http = client
@@ -349,7 +356,7 @@ async def probe_endpoint(
         except _Stop:
             pass
     finally:
-        _ACTIVE_PROBES -= 1
+        _SLOTS.active -= 1
         if owned and http is not None:
             await http.aclose()
     total_ms = round((time.monotonic() - started) * 1000, 1)

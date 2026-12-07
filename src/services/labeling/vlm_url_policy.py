@@ -33,6 +33,7 @@ import socket
 import time
 import unicodedata
 from dataclasses import dataclass
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -292,44 +293,45 @@ def _is_denied_service_name(host: str) -> bool:
     return not _is_stack_vlm_name(host)
 
 
-_DENIED_IP_CACHE: tuple[float, frozenset[str]] | None = None
 _DENIED_IP_TTL_S = 30.0
 
 
 def _denied_service_addresses() -> frozenset[str]:
     """The addresses this stack's non-VLM services currently resolve to,
-    so a URL that spells one out (or a DNS alias of it) is caught too."""
-    global _DENIED_IP_CACHE  # noqa: PLW0603 - short-lived process cache
-    now = time.monotonic()
-    if _DENIED_IP_CACHE is not None and now - _DENIED_IP_CACHE[0] < _DENIED_IP_TTL_S:
-        return _DENIED_IP_CACHE[1]
+    so a URL that spells one out (or a DNS alias of it) is caught too.
+    Resolved at most once per :data:`_DENIED_IP_TTL_S` window."""
+    return _resolve_denied_addresses(int(time.monotonic() // _DENIED_IP_TTL_S))
+
+
+@lru_cache(maxsize=1)
+def _resolve_denied_addresses(window: int) -> frozenset[str]:
+    """``window`` is the cache key: a new time window misses and resolves again."""
+    del window
     found: set[str] = set()
     for name in DENIED_INTERNAL_SERVICES:
         for addr in _resolve(name):
             ip = _ip_of(addr)
             if ip is not None:
                 found.add(str(ip))
-    _DENIED_IP_CACHE = (now, frozenset(found))
-    return _DENIED_IP_CACHE[1]
+    return frozenset(found)
 
 
 def reset_policy_caches() -> None:
     """Test-only."""
-    global _DENIED_IP_CACHE, _GATEWAY_CACHE  # noqa: PLW0603  # module-level cache set lazily
-    _DENIED_IP_CACHE = None
-    _GATEWAY_CACHE = None
+    _resolve_denied_addresses.cache_clear()
+    _read_gateway_addresses.cache_clear()
     _LOCALITY_CACHE.clear()
-
-
-_GATEWAY_CACHE: frozenset[str] | None = None
 
 
 def _docker_gateway_addresses() -> frozenset[str]:
     """The container's default-route gateway (the Docker host's bridge
-    address), read from ``/proc/net/route``; empty when unreadable."""
-    global _GATEWAY_CACHE  # noqa: PLW0603 - immutable for the container's life
-    if _GATEWAY_CACHE is not None:
-        return _GATEWAY_CACHE
+    address); empty when unreadable. Immutable for the container's life."""
+    return _read_gateway_addresses()
+
+
+@cache
+def _read_gateway_addresses() -> frozenset[str]:
+    """``/proc/net/route``, read once per process."""
     found: set[str] = set()
     try:
         with Path('/proc/net/route').open(encoding='ascii') as fh:
@@ -341,8 +343,7 @@ def _docker_gateway_addresses() -> frozenset[str]:
                     found.add(str(ipaddress.IPv4Address(raw)))
     except (OSError, ValueError):
         pass
-    _GATEWAY_CACHE = frozenset(found)
-    return _GATEWAY_CACHE
+    return frozenset(found)
 
 
 @dataclass(frozen=True)

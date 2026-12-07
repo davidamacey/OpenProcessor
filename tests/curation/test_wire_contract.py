@@ -228,7 +228,7 @@ async def test_worker_region_events_reach_subscribers_with_status(
             return api.post(url.removeprefix('http://api'), json=json)
 
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
-    monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', _ForwardingClient())
+    monkeypatch.setattr(bulk_writer, 'event_client', lambda: _ForwardingClient())
     task = _ItemTask.__new__(_ItemTask)
     task.crop_id = 'crop-1'
     task.update_doc = {'region_status': 'detected', 'region_count': 2}

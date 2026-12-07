@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import importlib
 import stat
 import uuid
 from contextlib import asynccontextmanager
@@ -211,14 +210,14 @@ def test_the_detection_worker_publishes_with_its_service_key(
     good = f'op_abcd1234_{"b" * 64}'
     (tmp_path / 'key').write_text(good)
     monkeypatch.setattr(service_keys, 'SERVICE_KEY_FILE', tmp_path / 'key')
-    monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', None)
+    bulk_writer.event_client.cache_clear()
     client = bulk_writer.event_client()
     try:
         assert client is not None
         assert client.headers['authorization'] == f'Bearer {good}'
+        assert bulk_writer.event_client() is client  # made once, reused
     finally:
-        monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', None)
-        importlib.reload(bulk_writer)
+        bulk_writer.event_client.cache_clear()
 
 
 def test_the_detection_worker_without_a_key_publishes_nothing_and_says_so(
@@ -227,8 +226,18 @@ def test_the_detection_worker_without_a_key_publishes_nothing_and_says_so(
     from scripts.curation.worker import bulk_writer
 
     monkeypatch.setattr(service_keys, 'SERVICE_KEY_FILE', tmp_path / 'missing')
-    monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', None)
-    assert bulk_writer.event_client() is None
-    assert bulk_writer._EVENT_KEY_REFUSED is True
-    assert bulk_writer.event_client() is None  # said once, not asked again
-    importlib.reload(bulk_writer)
+    bulk_writer.event_client.cache_clear()
+    asked: list[int] = []
+    real = service_keys.authorization_header
+
+    def counted() -> dict[str, str]:
+        asked.append(1)
+        return real()
+
+    monkeypatch.setattr(service_keys, 'authorization_header', counted)
+    try:
+        assert bulk_writer.event_client() is None
+        assert bulk_writer.event_client() is None  # said once, not asked again
+        assert len(asked) == 1
+    finally:
+        bulk_writer.event_client.cache_clear()

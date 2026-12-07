@@ -241,7 +241,7 @@ async def test_an_empty_classifier_source_list_warns_once(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     poll.sources = []
-    monkeypatch.setattr(vlm_pending, '_classifier_sources_empty_warned', False)
+    vlm_pending._warn_classifier_sources_empty_once.cache_clear()
     await _fetch(VlmPolicy(scope='all'))
     await _fetch(VlmPolicy(scope='all'))
     assert capsys.readouterr().out.count('classifier_class_sources() is empty') == 1
