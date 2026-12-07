@@ -51,6 +51,8 @@ from src.services.backup import schedule
 from src.services.backup.state import TargetFacts, target_state
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
+from src.services.jobs.status import get_job
+from src.services.projects.membership import acting_person
 from src.services.rejections import rejection
 
 
@@ -586,6 +588,17 @@ async def list_restore_points(
     )
 
 
+async def _is_readable_backup_run(session: AsyncSession, job_id: str) -> bool:
+    """Whether the job holding the backup group is a backup run this person may poll: the busy answer
+    names it, but another kind (a check, a restore) or a job another person started is a 404 at
+    ``GET /jobs/{id}``, so handing out its id sends the caller to a job that "does not exist"."""
+    try:
+        view = await get_job(session, uuid.UUID(job_id), project=None, requested_by=acting_person())
+    except RequestRejectedError:
+        return False
+    return view.kind == JOB_KIND
+
+
 async def start_run(session: AsyncSession, target_id: str) -> JobRefWire:
     """``POST /curation/backup/targets/{target_id}/run``: back up now; while a backup job runs, answer that job.
 
@@ -601,7 +614,7 @@ async def start_run(session: AsyncSession, target_id: str) -> JobRefWire:
     except RequestRejectedError as exc:
         active = exc.detail.get('active_job_id') if isinstance(exc.detail, dict) else None
         busy = isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'
-        if not busy or not active:
+        if not busy or not active or not await _is_readable_backup_run(session, str(active)):
             raise
         return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(active), label=JOB_LABEL)
     return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(started.job.id), label=JOB_LABEL)
