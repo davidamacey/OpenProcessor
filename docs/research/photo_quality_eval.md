@@ -238,4 +238,6 @@ fitted on one half for the highest recall at precision 0.90 and scored on the ot
 Reading: no arm clears the bar on every direction; the landmark rules (E0, E1) reach recall 0.96 to 0.97 but their
 precision dips to 0.878 to 0.880 in 3 of 10 directions, as in R5, and they beat every eye-crop classifier at the
 registered point. E2 adds nothing over E0 or E1 on CEW. Speeds were measured on a loaded host and are not
-reported as results. The burst question (which frame people prefer) stays open until HUST-LEBW is in hand.
+reported as results. The burst question (which frame people prefer) stays open until HUST-LEBW is in hand. No model reaches the bar in all 10 directions: E0, E1 and E2 pass 7 of 10 at best and the best eye-crop model (ViT-B/16) 6 of 10; the `eyes_open` deletion (lane R5B-DEL) is held.
+
+Raw outputs: archived privately, outside the repository (the R5 and R5b runs).

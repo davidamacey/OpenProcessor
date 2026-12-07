@@ -119,7 +119,7 @@ class FakeApi(ev.HttpApi):
 
     def _lists(self, path: str) -> dict[str, Any] | None:
         if path == '/regions/vocabulary':
-            return {'limits': {'max_boxes_per_write': self.batch_limit}}
+            return {'region_profile': {'limits': {'max_boxes_per_write': self.batch_limit}}}
         if path == '/region_text/runs':
             # newest first: a vote run is newer than the re-read run and must not be taken for it
             return {
@@ -634,6 +634,16 @@ def test_the_run_is_found_by_the_jobs_id_not_by_being_newest(tmp_path: Path, dat
     assert ev.run_of_job(api, 'j-read')['counts'] == {'boxes_read': 4}
     with pytest.raises(ev.ReadRefusedError, match='no re-read run'):
         ev.run_of_job(api, 'j-vote')  # a vote run is not a re-read run
+
+
+def test_no_active_profile_is_a_route_refusal_not_a_key_error() -> None:
+    class NoProfile:
+        def get(self, path: str) -> dict[str, Any]:
+            assert path == '/regions/vocabulary'
+            return {'region_profile': None}
+
+    with pytest.raises(ev.RouteRefusedError, match='no active region profile'):
+        ev.box_write_limit(NoProfile())  # type: ignore[arg-type]
 
 
 def test_a_region_stage_box_never_stands_in_for_a_truth_box(tmp_path: Path, data: Path) -> None:
