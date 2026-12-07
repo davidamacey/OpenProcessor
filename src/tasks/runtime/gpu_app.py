@@ -100,8 +100,7 @@ def make_app(include: Sequence[str], device_uuid: str | None = None) -> Celery:
     0.7.0 because no family is device-scoped. Whatever the argument, the worker records every
     card its container sees (see :func:`start_inventory`).
     """
-    global _gpu_worker_device  # noqa: PLW0603 - the pool child reads what the parent configured
-    _gpu_worker_device = _DeviceScope(device_uuid)
+    _STATE.worker_device = _DeviceScope(device_uuid)
     install_worker_signals()
     return build_app(include)
 
@@ -149,8 +148,8 @@ def _on_worker_ready(sender: Any = None, **_: Any) -> None:
 
 def _on_worker_process_init(**_: Any) -> None:
     dispose_inherited_engines()
-    if _gpu_worker_device is not None:
-        start_inventory(_gpu_worker_device.uuid)
+    if _STATE.worker_device is not None:
+        start_inventory(_STATE.worker_device.uuid)
 
 
 def install_worker_signals() -> None:
@@ -199,15 +198,24 @@ class InventoryWriter(Protocol):
     def record_capabilities(self, capabilities: dict[str, Any]) -> None: ...
 
 
-_gpu_worker_device: _DeviceScope | None = None
-_inventory_writer: InventoryWriter | None = None
-_inventory: tuple[str, ...] | None = None
+class _RuntimeState:
+    """What this process's runtime records for the pool child and the heartbeat."""
+
+    worker_device: _DeviceScope | None = None  # the pool child reads what the parent configured
+    inventory_writer: InventoryWriter | None = None  # one writer per process, set by the runtime
+    inventory: tuple[str, ...] | None = None  # the heartbeat refreshes what the start recorded
+
+
+_STATE = _RuntimeState()
+
+
+def inventory_writer_installed() -> bool:
+    return _STATE.inventory_writer is not None
 
 
 def set_inventory_writer(writer: InventoryWriter) -> None:
     """Register the writer that stores ``gpu_devices`` and ``worker_capabilities``."""
-    global _inventory_writer  # noqa: PLW0603 - one writer per process, set by the runtime
-    _inventory_writer = writer
+    _STATE.inventory_writer = writer
 
 
 def _optional(nvml: Any, name: str, handle: Any) -> Any:
@@ -281,7 +289,6 @@ def start_inventory(device_uuid: str | None, nvml: Any = None) -> None:
     The rows are keyed by card and host, so each container keeps its own numbering of a card it
     shares with others.
     """
-    global _inventory  # noqa: PLW0603 - the heartbeat refreshes what the start recorded
     devices = visible_devices(nvml)
     if not devices:
         logger.info('gpu_inventory_none_visible')
@@ -289,14 +296,15 @@ def start_inventory(device_uuid: str | None, nvml: Any = None) -> None:
     uuids = tuple(device.gpu_uuid for device in devices)
     if device_uuid is not None and device_uuid not in uuids:
         raise RuntimeError(f'device {device_uuid} is not visible in this container ({uuids})')
-    if _inventory_writer is None:
+    writer = _STATE.inventory_writer
+    if writer is None:
         raise RuntimeError('GPU cards are visible but no inventory writer is registered')
-    _inventory_writer.upsert_devices(devices)
-    _inventory_writer.record_capabilities({'gpu_uuids': list(uuids), 'device_uuid': device_uuid})
-    _inventory = uuids
+    writer.upsert_devices(devices)
+    writer.record_capabilities({'gpu_uuids': list(uuids), 'device_uuid': device_uuid})
+    _STATE.inventory = uuids
 
 
 def refresh_inventory() -> None:
     """On every job heartbeat: refresh ``seen_at`` so a long-lived worker keeps its rows."""
-    if _inventory and _inventory_writer is not None:
-        _inventory_writer.touch_devices(_inventory)
+    if _STATE.inventory and _STATE.inventory_writer is not None:
+        _STATE.inventory_writer.touch_devices(_STATE.inventory)

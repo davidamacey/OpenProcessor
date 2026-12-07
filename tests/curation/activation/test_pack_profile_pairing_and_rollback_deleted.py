@@ -257,7 +257,7 @@ def _clone_pair(profile_activation: tuple[str | None, int | None] | None, plant_
         old = {k: os.environ.get(k) for k in ('OP_STATE_DIR', 'OP_PROJECTS_DATA_ROOT')}
         os.environ['OP_STATE_DIR'] = f'{tmp}/state'
         os.environ['OP_PROJECTS_DATA_ROOT'] = f'{tmp}/pd'
-        curation_mod._default_curation_config = None
+        curation_mod.base_curation_config.cache_clear()
         reset_config_stores()
         try:
             client = Fake()
@@ -321,7 +321,7 @@ def _clone_pair(profile_activation: tuple[str | None, int | None] | None, plant_
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
-            curation_mod._default_curation_config = None
+            curation_mod.base_curation_config.cache_clear()
             reset_config_stores()
 
 

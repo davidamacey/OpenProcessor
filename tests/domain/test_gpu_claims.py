@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.config import GpuArbiterConfig, gpu_arbiter as gpu_arbiter_config_module
+from src.config import GpuArbiterConfig
 from src.domain import gpu_claims
+from tests._gpu_arbiter_config import use_gpu_arbiter_config
 
 
 if TYPE_CHECKING:
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def configure(monkeypatch: pytest.MonkeyPatch) -> Callable[[GpuArbiterConfig], None]:
     def _set(cfg: GpuArbiterConfig) -> None:
-        monkeypatch.setattr(gpu_arbiter_config_module, '_default_gpu_arbiter_config', cfg)
+        use_gpu_arbiter_config(monkeypatch, cfg)
 
     return _set
 

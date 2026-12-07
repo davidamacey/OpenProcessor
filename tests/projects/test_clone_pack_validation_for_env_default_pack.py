@@ -71,7 +71,7 @@ def test_clone_rejects_profile_paired_with_targets_own_stripped_pack(
         os.environ['OP_PROJECTS_DATA_ROOT'] = f'{tmp}/pd'
         os.environ['OP_PROMPT_PACK_PATH'] = f'{tmp}/single.json'
         os.environ['OP_PROMPT_PACK_PATHS'] = f'{tmp}/good.json'
-        curation_mod._default_curation_config = None
+        curation_mod.base_curation_config.cache_clear()
         reset_config_stores()
         try:
             from src.services.labeling.vlm_prompts import resolve_prompt_pack
@@ -168,5 +168,5 @@ def test_clone_rejects_profile_paired_with_targets_own_stripped_pack(
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
-            curation_mod._default_curation_config = None
+            curation_mod.base_curation_config.cache_clear()
             reset_config_stores()

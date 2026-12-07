@@ -68,8 +68,8 @@ class FakeWriter:
 @pytest.fixture
 def writer(monkeypatch: pytest.MonkeyPatch) -> FakeWriter:
     fake = FakeWriter()
-    monkeypatch.setattr(gpu_app, '_inventory_writer', fake)
-    monkeypatch.setattr(gpu_app, '_inventory', None)
+    monkeypatch.setattr(gpu_app._STATE, 'inventory_writer', fake)
+    monkeypatch.setattr(gpu_app._STATE, 'inventory', None)
     return fake
 
 
@@ -112,8 +112,8 @@ def test_a_container_with_no_cards_records_nothing(writer: FakeWriter) -> None:
 
 
 def test_cards_without_a_registered_writer_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gpu_app, '_inventory_writer', None)
-    monkeypatch.setattr(gpu_app, '_inventory', None)
+    monkeypatch.setattr(gpu_app._STATE, 'inventory_writer', None)
+    monkeypatch.setattr(gpu_app._STATE, 'inventory', None)
     with pytest.raises(RuntimeError, match='writer'):
         gpu_app.start_inventory(device_uuid=None, nvml=fake_nvml())
 

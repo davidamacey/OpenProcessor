@@ -15,6 +15,7 @@ import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -571,24 +572,20 @@ _EVENT_API_URL = (
     or os.environ.get('OP_API')
     or ''
 ).rstrip('/')
-_EVENT_CLIENT: httpx.AsyncClient | None = None
-_EVENT_KEY_REFUSED = False
 
 
+@cache
 def event_client() -> httpx.AsyncClient | None:
     """The one client of the publish route, carrying the worker's service key (``events.publish``), made
-    on first use. ``None`` when the key file is missing or wrong: the route would refuse every event, so
-    none is sent, and the reason is logged once (events are advisory; the worker's own work goes on)."""
-    global _EVENT_CLIENT, _EVENT_KEY_REFUSED  # noqa: PLW0603 — module-level lazy client
-    if _EVENT_CLIENT is None and not _EVENT_KEY_REFUSED:
-        try:
-            headers = service_keys.authorization_header()
-        except service_keys.ServiceKeyUnavailableError as exc:
-            _EVENT_KEY_REFUSED = True
-            logger.error('event_publish_disabled_no_service_key', error=str(exc))
-            return None
-        _EVENT_CLIENT = httpx.AsyncClient(timeout=2.0, headers=headers)
-    return _EVENT_CLIENT
+    on first use (``functools.cache``). ``None`` when the key file is missing or wrong: the route would
+    refuse every event, so none is sent, and the reason is logged once (events are advisory; the
+    worker's own work goes on)."""
+    try:
+        headers = service_keys.authorization_header()
+    except service_keys.ServiceKeyUnavailableError as exc:
+        logger.error('event_publish_disabled_no_service_key', error=str(exc))
+        return None
+    return httpx.AsyncClient(timeout=2.0, headers=headers)
 
 
 async def _publish_region_events(written: list[_ItemTask]) -> None:

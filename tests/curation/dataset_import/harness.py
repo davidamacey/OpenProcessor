@@ -207,7 +207,7 @@ class Harness:
 
         monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
         monkeypatch.setenv('OP_SOURCE_ROOT', str((root or tmp_path).resolve()))
-        monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+        curation_config_mod.base_curation_config.cache_clear()
         monkeypatch.setattr(
             image_serving,
             '_configured_roots',

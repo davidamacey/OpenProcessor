@@ -125,7 +125,7 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
 
     monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
     monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '30')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     profile_registry._reset_registry_for_tests()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
@@ -133,7 +133,7 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
         summary = resp.json()['region_profile']
         assert summary['limits'] == {'max_boxes_per_write': 30}
     finally:
-        monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+        curation_config_mod.base_curation_config.cache_clear()
         profile_registry._reset_registry_for_tests()
 
 

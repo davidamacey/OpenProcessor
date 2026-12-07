@@ -105,7 +105,7 @@ def test_batch_over_the_configured_item_cap_is_413(
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_BATCH_MAX_ITEMS_PER_REQUEST', '1')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     a = _jpeg(served_root, 'a.jpg')
     b = _jpeg(served_root, 'b.jpg')
     resp = client.post(

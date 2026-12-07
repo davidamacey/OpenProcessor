@@ -195,7 +195,7 @@ def _assert_clone_rejects_gate_failing_pair() -> None:
         os.environ['OP_PROJECTS_DATA_ROOT'] = f'{tmp}/projects_data'
         import src.config.curation_accessors as curation_mod
 
-        curation_mod._default_curation_config = None
+        curation_mod.base_curation_config.cache_clear()
         reset_config_stores()
         try:
             client = Fake()
@@ -262,5 +262,5 @@ def _assert_clone_rejects_gate_failing_pair() -> None:
                 os.environ.pop('OP_PROJECTS_DATA_ROOT', None)
             else:
                 os.environ['OP_PROJECTS_DATA_ROOT'] = old_data
-            curation_mod._default_curation_config = None
+            curation_mod.base_curation_config.cache_clear()
             reset_config_stores()

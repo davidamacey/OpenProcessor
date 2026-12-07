@@ -22,7 +22,7 @@ REAL_GET_PHOTO_PATH_CLIENT = photo_path.get_photo_path_client
 def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: object) -> None:
     from src.config import curation_accessors
 
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setattr(photo_path, 'get_photo_path_client', REAL_GET_PHOTO_PATH_CLIENT)
     monkeypatch.setenv('OP_PHOTO_PATH_URL', 'http://front.test:8001')
     monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}')

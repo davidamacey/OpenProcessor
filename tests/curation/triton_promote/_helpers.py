@@ -85,8 +85,9 @@ def _make_promoted_model_dir(scratch_models_dir: Path, name: str = 'op_smoke_unl
     (model_dir / 'config.pbtxt').write_text('# throwaway smoke config')
     import _fake_model_registry
 
-    if _fake_model_registry.CURRENT is not None:
-        _fake_model_registry.CURRENT.promote(name, run_job_id='job-abc')
+    fake = _fake_model_registry.current()
+    if fake is not None:
+        fake.promote(name, run_job_id='job-abc')
     return model_dir
 
 

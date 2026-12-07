@@ -64,7 +64,7 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
     import src.config.curation_accessors as curation_config_mod
     from curation.vlm_record_world import VlmWorld, item
 
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     world = VlmWorld({cid: item() for cid in ('c1', 'c2', 'c3', 'c4')})
     world.registry.add('widget')
     world.install(monkeypatch)

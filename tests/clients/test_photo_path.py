@@ -71,7 +71,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     source, archive, state, store = (tmp_path / n for n in ('src', 'arch', 'state', 'store'))
     for folder in (source, archive, state / 'projects', store):
         folder.mkdir(parents=True)
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setenv('OP_SOURCE_ROOT', str(source))
     monkeypatch.setenv('OP_SOURCE_PATH_ALIASES', f'archive={archive}')
     monkeypatch.setenv('OP_STATE_DIR', str(state))
@@ -687,12 +687,12 @@ async def test_a_refused_call_is_a_call_error_and_a_count_mismatch_too() -> None
 
 
 def test_the_client_needs_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.delenv('OP_PHOTO_PATH_URL', raising=False)
     with pytest.raises(EnvError, match='OP_PHOTO_PATH_URL'):
         get_photo_path_client()
     monkeypatch.setenv('OP_PHOTO_PATH_URL', 'http://api:8001')
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     assert get_photo_path_client() is get_photo_path_client()
     assert get_photo_path_client().base_url == 'http://api:8001'
 

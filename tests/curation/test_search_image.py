@@ -48,7 +48,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     from src.services.curation import semantic_search_image
 
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
 
     calls = search_fakes.install(monkeypatch)
     calls.answer('pe_core_l14_336_v1', Hit(1, 0.1, 'b1', False))
@@ -76,7 +76,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     c.photos = photos  # type: ignore[attr-defined]
     c.engine = engine  # type: ignore[attr-defined]
     yield c
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
 
 
 def _post(client, data: bytes | None = None, *, form=None, params=None):
@@ -203,7 +203,7 @@ def test_oversize_bytes_are_413_before_the_engine_is_asked(client, monkeypatch: 
     import src.config.curation_accessors as accessors
 
     monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_BYTES', '100')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
     resp = _post(client, _image(size=(200, 200)))
     assert resp.status_code == 413
     assert resp.json()['detail']['error'] == 'upload_too_large'
@@ -361,7 +361,7 @@ def test_referenced_image_over_the_byte_cap_is_413(client, monkeypatch: pytest.M
 
     _stored(client, monkeypatch, sha='b' * 64)
     monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_BYTES', '100')
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
     resp = _post(client, form={'image_id': 'img1'})
     assert resp.status_code == 413
     assert not client.engine.calls

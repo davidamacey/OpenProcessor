@@ -44,7 +44,7 @@ def bucket(
 
     client, _scratch = use_bucket_store(monkeypatch, tmp_path)
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(accessors, '_default_curation_config', None)
+    accessors.base_curation_config.cache_clear()
     front = RecordingFront()
     monkeypatch.setattr(storage, 'get_photo_path_client', lambda: front)
     return client, front

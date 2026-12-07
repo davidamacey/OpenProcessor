@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -25,6 +26,10 @@ from huggingface_hub import snapshot_download
 
 from src.clients.pe_encoder import PEEncoder
 from src.utils import cache
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,9 +61,11 @@ def tokenizer_dir() -> Path:
 
 
 @pytest.fixture
-def clip_tokenizer(monkeypatch: pytest.MonkeyPatch, tokenizer_dir: Path) -> None:
+def clip_tokenizer(monkeypatch: pytest.MonkeyPatch, tokenizer_dir: Path) -> Iterator[None]:
     monkeypatch.setattr(cache, 'CLIP_TOKENIZER_DIR', tokenizer_dir)
-    monkeypatch.setattr(cache, '_clip_tokenizer', None)
+    cache.get_clip_tokenizer.cache_clear()
+    yield
+    cache.get_clip_tokenizer.cache_clear()
 
 
 @pytest.mark.usefixtures('clip_tokenizer')

@@ -27,7 +27,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import ClientFactory, JobContext
 
 Handler = Callable[['JobContext'], Awaitable[Any]]
-_writer_installed = False
 
 
 def register_job(
@@ -61,7 +60,5 @@ def register_job(
 
 def _ensure_inventory_writer(queue: str) -> None:
     """The first kind an image registers names its queue in ``worker_capabilities``."""
-    global _writer_installed  # noqa: PLW0603 - one writer per process
-    if not _writer_installed:
+    if not gpu_app.inventory_writer_installed():
         gpu_app.set_inventory_writer(DbInventoryWriter(queue))
-        _writer_installed = True

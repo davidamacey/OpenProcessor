@@ -32,7 +32,7 @@ def test_ingest_config_is_typed_and_reflects_env(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv('OP_BATCH_MAX_ITEMS_PER_REQUEST', '9')
     monkeypatch.setenv('OP_REGION_DRAIN_POLL_INTERVAL_S', '5')
     monkeypatch.setenv('OP_REGION_DRAIN_STABLE_POLLS', '2')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
 
     fake = AsyncMock()
     fake.get.side_effect = RuntimeError('404 not_found')

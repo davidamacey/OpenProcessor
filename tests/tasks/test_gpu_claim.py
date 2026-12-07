@@ -15,11 +15,12 @@ import psycopg
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
 
-from src.config import GpuArbiterConfig, gpu_arbiter as gpu_arbiter_config_module
+from src.config import GpuArbiterConfig
 from src.db.repos import gpu_devices
 from src.db.session import async_session_factory, project_tx
 from src.domain import gpu_arbiter_state as state
 from src.tasks.runtime import gpu_claim
+from tests._gpu_arbiter_config import use_gpu_arbiter_config
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -62,10 +63,8 @@ def world(pg, monkeypatch):
     for table in ('gpu_reservations', 'gpu_devices', 'jobs'):
         sql(pg, f'DELETE FROM {table}')
     sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', state.KEY)
-    monkeypatch.setattr(
-        gpu_arbiter_config_module,
-        '_default_gpu_arbiter_config',
-        GpuArbiterConfig(containers=('vlm',), container_gpus=(('vlm', None),)),
+    use_gpu_arbiter_config(
+        monkeypatch, GpuArbiterConfig(containers=('vlm',), container_gpus=(('vlm', None),))
     )
     monkeypatch.setenv(gpu_claim.WAIT_ENV, '60')
     project = make_project(pg)
@@ -162,9 +161,7 @@ async def test_a_cancel_ends_the_wait_without_an_error(world) -> None:
 @pytest.mark.asyncio
 async def test_without_an_arbiter_nothing_is_reserved_or_waited_for(world, monkeypatch) -> None:
     pg, _project, _job, ctx, clock = world
-    monkeypatch.setattr(
-        gpu_arbiter_config_module, '_default_gpu_arbiter_config', GpuArbiterConfig()
-    )
+    use_gpu_arbiter_config(monkeypatch, GpuArbiterConfig())
     card(pg, 0)
 
     found = await gpu_claim.claim_cards(

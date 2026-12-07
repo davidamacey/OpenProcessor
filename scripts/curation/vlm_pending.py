@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_id
@@ -34,22 +35,19 @@ RESWEEP_AFTER_S = 300.0
 """How long a sweep that reached the project's last item waits before it starts again from the first."""
 
 
-_classifier_sources_empty_warned = False
 _EMBEDDED = ItemFilter(embedding_state=[EMBEDDED])
 
 
+@cache
 def _warn_classifier_sources_empty_once() -> None:
     """Log once (not every poll) that the 'classifier already confident'
     guard is inactive because classifier_class_sources() is
     empty in this environment."""
-    global _classifier_sources_empty_warned  # noqa: PLW0603 - warn-once flag
-    if not _classifier_sources_empty_warned:
-        _classifier_sources_empty_warned = True
-        print(
-            '[vlm-worker] classifier_class_sources() is empty; the '
-            "'classifier already confident' skip guard is inactive -- "
-            'every crop is a VLM candidate regardless of classifier confidence.'
-        )
+    print(
+        '[vlm-worker] classifier_class_sources() is empty; the '
+        "'classifier already confident' skip guard is inactive -- "
+        'every crop is a VLM candidate regardless of classifier confidence.'
+    )
 
 
 @dataclass

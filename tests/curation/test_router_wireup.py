@@ -224,11 +224,8 @@ def test_health_mlflow_public_url_is_null_when_unset(
     import src.config.curation as curation_config_mod
     import src.config.curation_accessors as curation_accessors_mod
 
-    monkeypatch.setattr(
-        curation_accessors_mod,
-        '_default_curation_config',
-        curation_config_mod.CurationConfig(mlflow_public_url=None),
-    )
+    config = curation_config_mod.CurationConfig(mlflow_public_url=None)
+    monkeypatch.setattr(curation_accessors_mod, 'base_curation_config', lambda: config)
     fake_triton_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
@@ -247,11 +244,8 @@ def test_health_mlflow_public_url_reflects_config(
     import src.config.curation as curation_config_mod
     import src.config.curation_accessors as curation_accessors_mod
 
-    monkeypatch.setattr(
-        curation_accessors_mod,
-        '_default_curation_config',
-        curation_config_mod.CurationConfig(mlflow_public_url='http://mlflow.example.com:4731'),
-    )
+    config = curation_config_mod.CurationConfig(mlflow_public_url='http://mlflow.example.com:4731')
+    monkeypatch.setattr(curation_accessors_mod, 'base_curation_config', lambda: config)
     fake_triton_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')

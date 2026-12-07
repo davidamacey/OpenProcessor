@@ -109,7 +109,7 @@ def serve_photos_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> PhotoFront
 
     resolved = root.resolve()
     monkeypatch.setenv('OP_SOURCE_ROOT', str(resolved))
-    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    curation_accessors.base_curation_config.cache_clear()
     monkeypatch.setattr(image_serving, '_configured_roots', lambda *_a, **_k: (resolved,))
     front = PhotoFront(resolved)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)

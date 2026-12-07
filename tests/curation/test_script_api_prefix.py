@@ -82,7 +82,7 @@ def custom_prefix(monkeypatch: pytest.MonkeyPatch) -> Any:
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_API_PREFIX', '/custom-mount')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     return '/custom-mount'
 
 
@@ -149,7 +149,7 @@ async def test_worker_event_publisher_posts_to_the_bound_project(
         update_doc = {'region_status': 'detected'}
 
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
-    monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', _Client())
+    monkeypatch.setattr(bulk_writer, 'event_client', lambda: _Client())
     await bulk_writer._publish_region_events([_Task()])  # type: ignore[list-item]
     assert posted == [f'http://api{custom_prefix}/projects/beta/events/publish']
 

@@ -254,7 +254,7 @@ class TestPerBoxEmbeddings:
                 published.append({'url': url, 'body': json})
 
         monkeypatch.setattr(bulk_writer_mod, '_EVENT_API_URL', 'http://fake-event-api')
-        monkeypatch.setattr(bulk_writer_mod, '_EVENT_CLIENT', _FakeEventClient())
+        monkeypatch.setattr(bulk_writer_mod, 'event_client', lambda: _FakeEventClient())
 
         await _drive_worker(
             tmp_path,

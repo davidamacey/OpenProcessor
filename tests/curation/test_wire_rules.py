@@ -63,7 +63,7 @@ def test_probe_actionable_reads_the_configured_threshold(monkeypatch: pytest.Mon
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_PROBE_ACTIONABLE_MIN_CONFIDENCE', '0.95')
-    monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
+    curation_config_mod.base_curation_config.cache_clear()
     assert _actionable(min_confidence=None) is False  # 0.9 clears 0.5 but not 0.95
 
 

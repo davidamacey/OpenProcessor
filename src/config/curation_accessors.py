@@ -7,6 +7,7 @@ context.
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any, cast
 
 from src.config.curation import CurationConfig
@@ -83,9 +84,7 @@ class CurationConfigView:
         return f'CurationConfigView(base={self._base!r})'
 
 
-_default_curation_config: CurationConfig | None = None
-
-
+@cache
 def base_curation_config() -> CurationConfig:
     """The process-global, env-built ``CurationConfig`` instance -- the
     global-field half of :func:`get_curation_config`'s view, and the
@@ -96,11 +95,12 @@ def base_curation_config() -> CurationConfig:
     documented on that classmethod (e.g. ``OP_API_PREFIX``) actually take
     effect — this was previously constructing a bare ``CurationConfig()``
     and silently ignoring every ``OP_*`` override.
+
+    Cached per process with :func:`functools.cache` (one read of the env, no
+    shared state); a test that changes the env calls
+    ``base_curation_config.cache_clear()``.
     """
-    global _default_curation_config  # noqa: PLW0603 - lazily-built module singleton
-    if _default_curation_config is None:
-        _default_curation_config = CurationConfig.from_env()
-    return _default_curation_config
+    return CurationConfig.from_env()
 
 
 def get_curation_config() -> CurationConfig:
