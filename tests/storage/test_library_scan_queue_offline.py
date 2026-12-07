@@ -11,6 +11,7 @@ import io
 import re
 from functools import cache
 
+from _schema_head import HEAD
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
@@ -55,7 +56,7 @@ def test_the_revision_follows_the_phone_features_and_is_the_head() -> None:
     assert module.revision == '0049_library_scan_queue'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0048_phone_features'
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
 
 
 def test_the_queue_list_gains_library_scan_and_nothing_else() -> None:

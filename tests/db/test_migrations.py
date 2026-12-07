@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from _schema_head import HEAD
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
@@ -13,8 +14,6 @@ from src.db.base import Base
 
 
 pytestmark = pytest.mark.db
-
-HEAD = '0067_plate_search_weight'
 
 
 def test_there_is_exactly_one_head() -> None:

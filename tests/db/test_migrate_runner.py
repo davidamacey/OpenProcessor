@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 import psycopg
 import pytest
+from _schema_head import HEAD
 from fixtures.postgres import PgDatabase, _settings_for
 from psycopg import errors, sql
 
@@ -48,7 +49,7 @@ def test_two_runners_at_once_both_succeed_and_the_schema_is_at_head_once(
     with ThreadPoolExecutor(2) as pool:
         for future in [pool.submit(run), pool.submit(run)]:
             future.result(timeout=120)
-    assert _versions(pg, empty_database) == ['0066_config_person_keys']
+    assert _versions(pg, empty_database) == [HEAD]
 
 
 def test_a_runner_waits_while_another_holds_the_migration_lock(
@@ -79,7 +80,7 @@ def test_a_runner_waits_while_another_holds_the_migration_lock(
 def test_a_rerun_is_a_no_op(pg: PgDatabase, empty_database) -> None:
     migrate.upgrade(empty_database, super_user=pg.server.super_user)
     migrate.upgrade(empty_database, super_user=pg.server.super_user)
-    assert migrate.current(empty_database) == '0066_config_person_keys'
+    assert migrate.current(empty_database) == HEAD
 
 
 def test_the_application_role_has_data_rights_but_no_ddl(pg: PgDatabase) -> None:

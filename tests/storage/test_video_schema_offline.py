@@ -19,6 +19,7 @@ from typing import Any
 
 import _video_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
+from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -76,9 +77,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0066_config_person_keys', (
-        'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
-    )
+    assert code_head() == HEAD, 'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -619,9 +618,7 @@ def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
     module = importlib.import_module(CUTOVER)
     assert module.down_revision == '0037_library_video'
     assert len(module.revision) <= 32
-    assert (
-        code_head() == '0066_config_person_keys'
-    )  # chapter 16 chains 0039 after it, then the 0040 catch-up
+    assert code_head() == HEAD  # chapter 16 chains 0039 after it, then the 0040 catch-up
 
 
 def test_the_cutover_drops_the_two_columns_the_index_and_the_claims_column() -> None:

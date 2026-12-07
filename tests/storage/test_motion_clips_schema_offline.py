@@ -13,6 +13,7 @@ import re
 from functools import cache
 
 import _motion_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -52,7 +53,7 @@ def test_the_revision_follows_the_catch_up_and_is_the_head() -> None:
     assert module.revision == '0041_motion_clips'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0040_installed_catchup'
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
 
 
 def test_it_creates_the_one_planned_table_with_its_policy() -> None:

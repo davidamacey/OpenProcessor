@@ -8,6 +8,7 @@ import importlib
 import io
 import re
 
+from _schema_head import HEAD
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
@@ -36,7 +37,7 @@ def test_the_revision_follows_the_identity_text_library_and_the_head_is_later() 
     assert module.down_revision == '0058_identity_text_library'
     following = importlib.import_module('src.db.migrations.versions.0060_triton_model_residency')
     assert following.down_revision == module.revision
-    assert code_head() == '0066_config_person_keys'
+    assert code_head() == HEAD
 
 
 def test_the_upgrade_makes_the_function_as_the_owner_of_the_copies_and_revokes_public() -> None:
