@@ -207,6 +207,30 @@
     "source": {
       "$ref": "#/$defs/SourceEntry"
     },
+    "spec": {
+      "additionalProperties": true,
+      "title": "Spec",
+      "type": "object"
+    },
+    "task": {
+      "anyOf": [
+        {
+          "enum": [
+            "detect",
+            "segment",
+            "pose",
+            "classify",
+            "obb"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Task"
+    },
     "tensors": {
       "additionalProperties": {
         "$ref": "#/$defs/TensorEntry"

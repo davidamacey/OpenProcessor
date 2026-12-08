@@ -182,3 +182,21 @@ def test_fold_batch_norm_matches_conv_then_norm() -> None:
     expected = (x @ w.T + b - mean) / np.sqrt(var + 1e-5) * gamma + beta
     fw, fb = common.fold_batch_norm(w, b, gamma, beta, mean, var, 1e-5)
     assert reference.relative_error(expected, x @ fw.T + fb) < 1e-5
+
+
+def test_spec_and_task_round_trip_and_fail_closed(tmp_path: Path) -> None:
+    spec = _spec(spec={'family': 'mlp', 'layers': [{'index': 0, 'from': -1}]}, task='detect')
+    common.write_model(tmp_path, _tensors(), spec, SOURCE, CONVERTER)
+    manifest = common.load_manifest(tmp_path)
+    assert manifest.task == 'detect'
+    assert manifest.spec['layers'][0]['from'] == -1
+    assert common.structure_problems(tmp_path, spec) == []
+    other = _spec(spec={'family': 'mlp', 'layers': []}, task='detect')
+    assert any(p.startswith('spec:') for p in common.structure_problems(tmp_path, other))
+    wrong_task = _spec(spec=dict(spec.spec), task='pose')
+    assert any(p.startswith('task:') for p in common.structure_problems(tmp_path, wrong_task))
+
+
+def test_a_task_outside_the_list_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(Exception, match='task'):
+        common.write_model(tmp_path, _tensors(), _spec(task='segmentation'), SOURCE, CONVERTER)

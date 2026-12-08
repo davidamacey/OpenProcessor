@@ -1,0 +1,432 @@
+"""Convert an Ultralytics detection checkpoint to verified FP32 safetensors plus ``model.json``.
+
+    cd export && python -m weights.yolo convert yolo26s.pt --out models/yolo26s/1 --name yolo26s --source-url URL
+    cd export && python -m weights.yolo verify  models/yolo26s/1 yolo26s.pt
+
+Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
+
+The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
+Ultralytics export wrote (the published plate detector asset). Batch norm is folded, the head the product
+serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's NMS),
+and the written folder is verified: structure against the architecture the source defines, then a NumPy
+forward built only from the safetensors against the source framework (PyTorch for a ``.pt``, ONNX Runtime
+for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
+``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
+
+Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``), ``nn/modules/head.py``,
+``engine/exporter.py`` (``NMSModel``); ONNX Runtime 1.30 Python API (``SessionOptions``, ``InferenceSession``).
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import sys
+from dataclasses import dataclass
+from importlib import metadata
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+from safetensors import safe_open
+
+from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU
+from weights import common, reference, yolo_onnx
+from weights.yolo_numpy import YoloNumpy, expected_shapes
+
+
+_SCALES = 'nsmlx'
+_FAMILIES = ('yolo26', 'yolo11')  # the families the converter has verified end to end
+_TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
+_ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
+_ROW_GAP = 1e-3  # a row must lead the next by this share of its score to be compared
+_PUBLIC_IMAGES = ('bus.jpg', 'zidane.jpg')
+
+
+@dataclass(frozen=True)
+class Loaded:
+    """One source, read: what to write and what to hold the written file to."""
+
+    spec: dict[str, Any]
+    tensors: dict[str, np.ndarray]
+    class_names: list[str]
+    source: common.SourceEntry
+    imgsz: int
+    scale: str
+    family: str
+    task: str
+    model: Any = None  # the live torch model (a .pt source)
+    onnx_path: Path | None = None  # the ONNX (an ONNX source)
+
+
+def tool_versions() -> dict[str, str]:
+    out = {}
+    for name in _TOOLS:
+        try:
+            out[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+    return out
+
+
+# ------------------------------------------------------------------------------------------ sources
+
+
+def load_pt(path: Path, url: str) -> Loaded:
+    """A ``.pt`` through the restricted loader; a QAT checkpoint or an unsupported module is refused."""
+    from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
+
+    from weights import yolo_spec
+
+    if not _SafeLoad.SUPPORTED:
+        raise common.ConversionError(
+            'this torch cannot do a restricted load; a plain unpickle is refused'
+        )
+    ckpt, _ = torch_safe_load(str(path), safe_only=True)
+    if ckpt.get('modelopt'):
+        raise common.ConversionError(f'{path}: a quantization-aware checkpoint is not converted')
+    model = (ckpt.get('ema') or ckpt.get('model')).float().train(False)
+    imgsz = int((ckpt.get('train_args') or {}).get('imgsz', 640))
+    spec, tensors = yolo_spec.describe_model(model, imgsz)
+    return Loaded(
+        spec=spec,
+        tensors=tensors,
+        class_names=yolo_spec.class_names(model),
+        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        imgsz=imgsz,
+        scale=spec['scale'],
+        family=spec['family'],
+        task=yolo_spec.read_task(model).task,
+        model=model,
+    )
+
+
+def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
+    """The architecture of ``family``/``scale``: built for ``tower_nc`` classes (the class tower's width
+    follows ``min(nc, 100)``), then the last class convolutions are re-made for ``nc``, as a model that was
+    fine-tuned from the 80-class weights (``cls_remap``) has them."""
+    from torch import nn
+    from ultralytics.nn.tasks import DetectionModel
+
+    model: Any = DetectionModel(f'{family}{scale}.yaml', ch=3, nc=tower_nc, verbose=False).train(
+        False
+    )
+    head = model.model[-1]
+    if nc != tower_nc:
+        for name in ('cv3', 'one2one_cv3'):
+            for tower in getattr(head, name, None) or ():
+                last = tower[-1]
+                tower[-1] = nn.Conv2d(last.in_channels, nc, 1)
+        head.nc, head.no = nc, nc + head.reg_max * 4
+    return model
+
+
+def load_onnx(path: Path, url: str) -> Loaded:
+    """An Ultralytics ONNX export: the architecture is the one whose tensors match the file exactly."""
+    from weights import yolo_spec
+
+    proto = yolo_onnx.load_onnx(path)
+    meta = yolo_onnx.metadata(proto)
+    yolo_onnx.require_task(meta, 'detect')
+    names = yolo_onnx.class_names(meta)
+    imgsz = yolo_onnx.image_size(meta)
+    weights = yolo_onnx.weight_tensors(proto)
+    shapes = {n: tuple(a.shape) for n, a in weights.items()}
+    hint = yolo_onnx.family_hint(meta)
+    candidates = [hint] if hint else []
+    candidates += [(f, s) for f in _FAMILIES for s in _SCALES if (f, s) != hint]
+    for (family, scale), tower_nc in itertools.product(candidates, dict.fromkeys((len(names), 80))):
+        model = _skeleton(family, scale, len(names), tower_nc)
+        spec, _ = yolo_spec.describe_model(model, imgsz, with_tensors=False)
+        if expected_shapes(spec) == shapes:
+            spec['scale'] = scale
+            return Loaded(
+                spec=spec,
+                tensors=weights,
+                class_names=names,
+                source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+                imgsz=imgsz,
+                scale=scale,
+                family=family,
+                task='detect',
+                onnx_path=path,
+            )
+    raise common.ConversionError(
+        f'{path}: no supported architecture ({", ".join(_FAMILIES)} at n..x) has exactly these tensors'
+    )
+
+
+def load_source(path: Path, url: str) -> Loaded:
+    if path.suffix == '.pt':
+        return load_pt(path, url)
+    if path.suffix == '.onnx':
+        return load_onnx(path, url)
+    raise common.ConversionError(f'{path}: expected a .pt or an .onnx file')
+
+
+# ----------------------------------------------------------------------------------- the manifest
+
+
+def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
+    """The structure the file is held to, from the architecture the source defines (never from the file)."""
+    shapes = expected_shapes(src.spec)
+    head = src.spec['layers'][-1]
+    cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
+    return common.ModelSpec(
+        name=name,
+        version=version,
+        architecture=src.family,
+        scale=src.scale,
+        task=src.task,
+        input_shape=(src.spec['input']['channels'], src.imgsz, src.imgsz),
+        class_names=tuple(src.class_names),
+        num_classes=shapes[cls_last][0],
+        tensor_shapes=shapes,
+        spec=src.spec,
+    )
+
+
+def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.ModelManifest:
+    """Write the folder (unverified); ``verify`` sets the verdict."""
+    converter = common.ConverterEntry(name='yolo', version='1', tools=tool_versions())
+    return common.write_model(
+        out_dir, src.tensors, model_spec(src, name, version), src.source, converter
+    )
+
+
+# ----------------------------------------------------------------------------------------- reference
+
+
+def public_images(size: int) -> dict[str, np.ndarray]:
+    """Ultralytics' two bundled public sample photos, letterboxed to ``size``: float32 ``[1, 3, S, S]`` RGB."""
+    import cv2
+    import ultralytics
+    from ultralytics.data.augment import LetterBox
+
+    assets = Path(ultralytics.__file__).parent / 'assets'
+    out = {}
+    for file in _PUBLIC_IMAGES:
+        bgr = cv2.imread(str(assets / file))
+        if bgr is None:
+            raise common.ConversionError(f'public image {assets / file} is missing')
+        boxed: Any = LetterBox((size, size), auto=False)(image=bgr)
+        rgb = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
+        out[file.split('.')[0]] = rgb[None]
+    return out
+
+
+def _torch_reference(model: Any, spec: dict[str, Any], x: np.ndarray) -> dict[str, np.ndarray]:
+    """Per-layer outputs, the raw head and the served rows of the source model on ``x``."""
+    import torch
+
+    head = model.model[-1]
+    layers = len(model.model) - 1
+    captured: dict[str, np.ndarray] = {}
+    handles = [
+        model.model[i].register_forward_hook(
+            lambda _m, _i, out, key=f'model.{i}': captured.__setitem__(key, out.detach().numpy())
+        )
+        for i in range(layers)
+    ]
+    end2end = bool(spec['layers'][-1]['attrs']['end2end'])
+    if end2end:
+        head.end2end = True
+    tensor = torch.from_numpy(x)
+    try:
+        with torch.no_grad():
+            _, preds = model(tensor)
+            raw = preds['one2one'] if 'one2one' in preds and end2end else preds
+            captured['head.boxes'], captured['head.scores'] = (
+                raw['boxes'].numpy(),
+                raw['scores'].numpy(),
+            )
+            captured['output'] = _served_rows(model, head, tensor, end2end)
+    finally:
+        for handle in handles:
+            handle.remove()
+    return captured
+
+
+def _served_rows(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
+    """What the export serves: ``Detect.postprocess`` rows, or Ultralytics' ``NMSModel`` over the decode."""
+    import torch
+    from ultralytics.engine.exporter import NMSModel
+
+    patch = {
+        'export': True,
+        'format': 'onnx',
+        'shape': None,
+        'xyxy': not end2end,
+        'max_det': MAX_DET,
+        'agnostic_nms': not end2end,
+    }
+    saved = {key: getattr(head, key) for key in patch}
+    for key, value in patch.items():
+        setattr(head, key, value)
+    try:
+        with torch.no_grad():
+            if end2end:
+                return np.asarray(model(x).numpy())
+            args = SimpleNamespace(
+                conf=NMS_CONF, iou=NMS_IOU, max_det=MAX_DET, agnostic_nms=True, dynamic=False,
+                batch=x.shape[0], format='onnx', opset=None, quantize=None,
+            )  # fmt: skip
+            return np.asarray(NMSModel(model, args)(x).numpy())
+    finally:
+        for key, value in saved.items():
+            setattr(head, key, value)
+
+
+def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str, np.ndarray]:
+    """Per-layer cut points and ``output0`` of the ONNX under the rung-3 session policy (one thread)."""
+    import onnx
+    import onnxruntime as ort
+
+    proto = onnx.load(str(path))
+    cuts = yolo_onnx.cut_points(proto, len(spec['layers']) - 1)
+    known = {o.name for o in proto.graph.output}
+    for tensor in cuts.values():
+        if tensor not in known:
+            proto.graph.output.append(onnx.helper.make_empty_tensor_value_info(tensor))
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    session = ort.InferenceSession(
+        proto.SerializeToString(), opts, providers=['CPUExecutionProvider']
+    )
+    names = [o.name for o in session.get_outputs()]
+    values = dict(zip(names, session.run(names, {session.get_inputs()[0].name: x}), strict=True))
+    got = {key: values[tensor] for key, tensor in cuts.items()}
+    got['output'] = values['output0']
+    return got
+
+
+def _file_tensors(folder: Path) -> dict[str, np.ndarray]:
+    with safe_open(str(folder / common.MODEL_FILE), framework='np') as f:
+        return {k: f.get_tensor(k) for k in list(f.keys())}
+
+
+def _solid_rows(rows: np.ndarray) -> int:
+    """How many leading rows of ``[1, K, 6]`` can be compared one by one.
+
+    Near-equal scores swap places between two correct forwards (the tail of a top-k list is noise), so a row
+    counts only while it scores at least ``_ROW_FLOOR`` of the best and leads the next row by more than
+    ``_ROW_GAP`` of itself. None at all means the images give nothing to compare and is an error.
+    """
+    scores = rows[0, :, 4]
+    n = 0
+    for i, score in enumerate(scores):
+        gap = score - scores[i + 1] if i + 1 < len(scores) else score
+        if score < _ROW_FLOOR * scores[0] or gap <= _ROW_GAP * score:
+            break
+        n += 1
+    if n == 0:
+        raise common.ConversionError(
+            'the final rows have no well-separated leading rows to compare'
+        )
+    return n
+
+
+def numeric_checks(
+    folder: Path, src: Loaded, images: dict[str, np.ndarray]
+) -> tuple[dict[str, float], dict[str, float]]:
+    """``(module errors, final-output errors)`` of the file's NumPy forward against the source framework.
+
+    Module errors are the worst over the images; final outputs are per image and per column group (boxes,
+    scores, classes), so a score error is not hidden by the pixel scale of the boxes.
+    """
+    net = YoloNumpy(src.spec, _file_tensors(folder))
+    modules: dict[str, float] = {}
+    outputs: dict[str, float] = {}
+    for image, x in images.items():
+        mine = net.run(x)
+        ref = (
+            _torch_reference(src.model, src.spec, x)
+            if src.model is not None
+            else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
+        )
+        cuts = {k: v for k, v in ref.items() if k != 'output'}
+        errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
+        for key, err in errs.items():
+            modules[key] = max(modules.get(key, 0.0), err)
+        n = _solid_rows(ref['output'])
+        for part, cols in (
+            ('boxes', slice(0, 4)),
+            ('scores', slice(4, 5)),
+            ('classes', slice(5, 6)),
+        ):
+            outputs[f'{image}.{part}'] = reference.relative_error(
+                ref['output'][:, :n, cols], mine['output'][:, :n, cols]
+            )
+    return modules, outputs
+
+
+def verify(
+    folder: Path,
+    src: Loaded,
+    name: str,
+    version: int,
+    images: dict[str, np.ndarray],
+    rtol: float = 1e-4,
+) -> common.ModelManifest:
+    """Structure, then numbers; ``common.verify_model`` records the verdict and raises on any failure."""
+    spec = model_spec(src, name, version)
+    problems = common.structure_problems(folder, spec)
+    if problems:  # no point running a forward on a file that is not the architecture
+        return common.verify_model(folder, spec, module_errors={}, output_errors={}, rtol=rtol)
+    modules, outputs = numeric_checks(folder, src, images)
+    return common.verify_model(
+        folder, spec, module_errors=modules, output_errors=outputs, rtol=rtol
+    )
+
+
+# --------------------------------------------------------------------------------------------- CLI
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+    conv = sub.add_parser('convert', help='write and verify a model folder')
+    conv.add_argument('source', type=Path, help='.pt checkpoint or Ultralytics .onnx export')
+    conv.add_argument('--out', required=True, type=Path)
+    conv.add_argument('--name', required=True)
+    conv.add_argument('--source-url', required=True, help='where the upstream file is published')
+    conv.add_argument('--version', type=int, default=1)
+    ver = sub.add_parser('verify', help='verify an existing folder against its source')
+    ver.add_argument('folder', type=Path)
+    ver.add_argument('source', type=Path)
+    ver.add_argument('--source-url', default='unknown:verify', help='recorded only on convert')
+    for p in (conv, ver):
+        p.add_argument('--rtol', type=float, default=reference.RTOL)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        src = load_source(args.source, args.source_url)
+        images = public_images(src.imgsz)
+        if args.command == 'convert':
+            manifest = convert(src, args.out, args.name, args.version)
+            folder, name, version = args.out, manifest.name, manifest.version
+        else:
+            folder = args.folder
+            old = common.load_manifest(folder)
+            name, version = old.name, old.version
+        done = verify(folder, src, name, version, images, args.rtol)
+    except (
+        common.ConversionError,
+        common.VerificationError,
+        reference.ReferenceMismatchError,
+    ) as exc:
+        print(f'FAILED: {exc}', file=sys.stderr)
+        return 1
+    worst = max([*done.verification.modules.values(), *done.verification.outputs.values()])
+    print(f'{done.name}: verified, worst relative error {worst:.3g} ({len(done.tensors)} tensors)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
