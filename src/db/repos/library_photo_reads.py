@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
+from src.db.repos.library_albums import LIVE_ALBUMS
 from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
@@ -48,8 +49,7 @@ FAVOURITES_SQL = text(
     f'AND {visibility_clause("favourites")}'
 )
 ALBUMS_SQL = text(
-    "SELECT count(*) FROM entity_state WHERE project_id = :project AND kind = 'album' "
-    "AND merged_into IS NULL AND state = 'active'"
+    f'SELECT count(*) FROM entity_state es WHERE {LIVE_ALBUMS}'  # nosec B608  constant fragment; value is bound
 )
 PLACES_SQL = text(
     'SELECT count(DISTINCT geonames_id) FROM photo_places '
@@ -229,7 +229,8 @@ async def favourites_count(session: AsyncSession, project_id: uuid.UUID) -> int:
 
 
 async def album_count(session: AsyncSession, project_id: uuid.UUID) -> int:
-    """The person's live albums that are not merged into another (``ix_entity_state_list``)."""
+    """The albums the album list shows before a view: live, not hidden (a deleted album is hidden) and not
+    merged into another (``ix_entity_state_list``)."""
     return int((await session.execute(ALBUMS_SQL, {'project': project_id})).scalar_one())
 
 

@@ -26,7 +26,10 @@
   }
   let { summary }: Props = $props();
 
-  const entries = $derived(entriesFor(isAdminSession(page.data)));
+  const current = $derived(
+    currentEntryId(libraryPathOf(page.url.pathname) ?? '/library', page.route.id),
+  );
+  const entries = $derived(entriesFor(isAdminSession(page.data), current));
   const groups = $derived<SidebarGroup[]>(
     LIBRARY_NAV_GROUPS.map((g) => ({
       id: g.id,
@@ -43,9 +46,6 @@
             : {}),
         })),
     })),
-  );
-  const current = $derived(
-    currentEntryId(libraryPathOf(page.url.pathname) ?? '/library', page.route.id),
   );
 </script>
 

@@ -158,6 +158,9 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Fixed
 
+- The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
+  the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
+- A member on the Backup screen sees it named in the library sidebar and in the narrow section select, not a blank select.
 - Photos can be added to an album from the timeline: the bulk bar's More menu has "Add to album" (pick an album or make a new one; Undo in the toast).
 - "Group new faces" on a library with no people yet now makes people: an incremental request runs the full grouping, and the answer says which job ran.
 - An uploaded video keeps the name its owner gave it, not its content hash.

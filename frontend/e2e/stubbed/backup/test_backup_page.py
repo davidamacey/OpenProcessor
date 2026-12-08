@@ -272,7 +272,7 @@ def test_a_failed_read_shows_the_served_sentence_and_retries(stub, page, app_url
 @VIEWPORTS
 def test_a_member_is_told_only_an_administrator_manages_backups(stub, page, app_url, viewport):
     """The backup routes answer an administrator only: a member who opens the address sees a sentence, not
-    the failed-read panel, and the sidebar does not list the screen."""
+    the failed-read panel, and the sidebar and the narrow select name the screen they are on, not a blank."""
     serve_backup(stub)
     hold_reads(stub, r'/backup$', fail=True, detail='Only an administrator can do this.')
     stub.on(
@@ -287,12 +287,14 @@ def test_a_member_is_told_only_an_administrator_manages_backups(stub, page, app_
     )
     expect(page.get_by_test_id('error-state')).to_have_count(0)
     if viewport is DESKTOP:
-        expect(page.get_by_test_id('sidebar-nav').get_by_role('link', name='Backup')).to_have_count(
-            0
-        )
+        expect(
+            page.get_by_test_id('sidebar-nav').get_by_role('link', name='Backup')
+        ).to_have_attribute('aria-current', 'page')
         expect(
             page.get_by_test_id('sidebar-nav').get_by_role('link', name='Health')
         ).to_be_visible()
+    else:
+        expect(page.get_by_test_id('sidebar-select')).to_have_value('backup')
     _no_sideways_scroll(page)
     stub.assert_fail_closed()
 

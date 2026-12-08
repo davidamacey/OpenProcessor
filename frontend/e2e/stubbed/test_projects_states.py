@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from fixtures.wire import project, projects_response
+from fixtures.wire import project, projects_response, session_info, user_self
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 
@@ -74,3 +74,26 @@ def test_the_selects_have_visible_labels_and_the_small_targets_are_24px(stub, pa
     archived = page.get_by_test_id('projects-include-archived').locator('xpath=..')
     assert archived.bounding_box()['height'] >= 24
     assert page.get_by_test_id('page-back').bounding_box()['height'] >= 24
+
+
+def test_a_member_without_the_default_project_reaches_the_account_and_never_asks_for_it(
+    stub, page, app_url
+):
+    """The member's list holds only their project: the served default slug is not read by name (a
+    404 and a console error on every page), and the header's account menu leads to the account."""
+    listed = projects_response(API_PREFIX, [project(API_PREFIX, 'mine')])
+    stub.on('GET', PROJECTS, listed)
+    stub.on(
+        'GET',
+        r'/auth/session$',
+        session_info(user=user_self(role='user', role_label='Member', is_owner=False)),
+    )
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto(f'{app_url}/projects')
+    expect(page.get_by_test_id('project-row-mine')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('account-menu').click()
+    page.get_by_test_id('account-menu-account').click()
+    page.wait_for_url('**/account**', timeout=ACTION_TIMEOUT_MS)
+    assert [u for u in asked if re.search(r'/projects/default(\?|$)', u)] == []

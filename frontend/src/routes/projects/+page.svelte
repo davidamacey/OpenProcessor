@@ -1,5 +1,6 @@
 <script lang="ts">
   import AboutModal from '$components/AboutModal.svelte';
+  import AccountMenu from '$components/account/AccountMenu.svelte';
   import AppLogo from '$components/AppLogo.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
@@ -194,6 +195,7 @@
       {appName}
     </button>
     <span class="grow"></span>
+    <AccountMenu onabout={() => (aboutOpen = true)} />
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 p-4">

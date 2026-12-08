@@ -66,6 +66,11 @@ backend: every list is paged by the server's cursor and every screen reads the f
 
 ### Fixed
 
+- The Projects page header has the account menu, so a member there can reach the account; it is the same component the other pages use.
+- A member no longer sends `GET /curation/projects/<default slug>` on every page, a 404 and a console error each time. The project list reads
+  the served default project by slug only when the served list is a partial page that lacks it; a complete list without it means the person has no access.
+- A member who opens the Backup screen by address no longer sees a blank "Library section" select on a phone. The sidebar and the select
+  keep the entry of an administrator screen the member is on, so both name where they are; the page says only an administrator manages backups.
 - Add to album in the bulk bar: a dialog with a searchable list of your albums, or a new album by name.
 - The Backup screen and its sidebar entry are for administrators; a member who opens the address sees "Only an administrator can manage backups".
 

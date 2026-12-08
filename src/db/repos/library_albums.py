@@ -75,7 +75,7 @@ def _rows_sql(source: str, view: Sequence[str]) -> str:
     )
 
 
-_LIVE = (
+LIVE_ALBUMS = (
     "es.project_id = :project AND es.kind = 'album' AND es.merged_into IS NULL "
     "AND es.state = 'active' AND NOT es.hidden"
 )
@@ -227,7 +227,7 @@ def album_page_sql(*, after: bool, view: Sequence[str], hidden: bool, title: boo
     """The statement of one page of the album list (see :func:`album_page`)."""
     more = _PAGE_AFTER if after else ''
     inner = (
-        f'(SELECT es0.* FROM entity_state es0 WHERE {_LIVE.replace("es.", "es0.")}{more.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
+        f'(SELECT es0.* FROM entity_state es0 WHERE {LIVE_ALBUMS.replace("es.", "es0.")}{more.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
         f'{_listed(view, hidden=hidden, title=title)} ORDER BY es0.member_count DESC, es0.entity_key LIMIT :limit)'
     )
     return _rows_sql(inner, view) + ' ORDER BY es.member_count DESC, es.entity_key'  # nosec B608  constant fragments
@@ -236,7 +236,7 @@ def album_page_sql(*, after: bool, view: Sequence[str], hidden: bool, title: boo
 def album_total_sql(*, view: Sequence[str], hidden: bool, title: bool = False) -> str:
     """The statement of the albums the list shows under a view, counted to ``:cap``."""
     return (
-        f'SELECT count(*) FROM (SELECT 1 FROM entity_state es0 WHERE {_LIVE.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
+        f'SELECT count(*) FROM (SELECT 1 FROM entity_state es0 WHERE {LIVE_ALBUMS.replace("es.", "es0.")}'  # nosec B608  constant fragments; values are bound
         f'{_listed(view, hidden=hidden, title=title)} LIMIT :cap) c'
     )
 

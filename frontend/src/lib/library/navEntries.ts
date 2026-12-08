@@ -340,7 +340,9 @@ export function currentEntryId(path: string, routeId: string | null): string {
   return unknown ? '' : found.id;
 }
 
-/** The entries the person may open: all of them for an administrator, the rest for a member. */
-export function entriesFor(admin: boolean): readonly LibraryNavEntry[] {
-  return admin ? NAV_ENTRIES : NAV_ENTRIES.filter((e) => !e.admin);
+/** The entries the person may open: all of them for an administrator, the rest for a member. A
+ *  member who is on an administrator screen (`open`, the current entry's id) still sees its entry,
+ *  so the sidebar and the narrow select name where they are; the page says what the server refuses. */
+export function entriesFor(admin: boolean, open = ''): readonly LibraryNavEntry[] {
+  return admin ? NAV_ENTRIES : NAV_ENTRIES.filter((e) => !e.admin || e.id === open);
 }
