@@ -1,4 +1,4 @@
-//! `C3k2`: the C2f structure ([`super::c2f`]) with hidden channels `c = int(c_out * e)` whose
+//! `C3k2`: the C2f structure ([`super::c2f`]) with `hidden` channels (`int(c_out * e)`) whose
 //! inner blocks are, by the module's live attributes (`C3k2.__init__` of Ultralytics 8.4.220):
 //! `attn`: a bottleneck then a `PSABlock` (heads `max(c / 64, 1)`); else `c3k`: a [`super::c3k`]
 //! with two bottlenecks; else a plain bottleneck with hidden ratio 0.5. `shortcut` is true.
@@ -14,8 +14,8 @@ pub struct Shape {
     pub n: usize,
     /// `C3k` inner blocks.
     pub c3k: bool,
-    /// Hidden-channel ratio.
-    pub e: f64,
+    /// Hidden channels.
+    pub hidden: usize,
     /// Bottleneck plus attention inner blocks.
     pub attn: bool,
 }
@@ -32,7 +32,7 @@ pub fn lower(
     out: Map,
     shape: &Shape,
 ) -> Result<(), SpecError> {
-    let c = (out.view.c as f64 * shape.e) as usize;
+    let c = shape.hidden;
     c2f::lower(lw, name, (x, out), (c, shape.n), |lw, nm, input, dst| {
         if shape.attn {
             let mid = lw.new_map(input.hw, c);

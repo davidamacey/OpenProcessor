@@ -18,4 +18,11 @@ mod common;
 mod device;
 mod elementwise;
 mod gelu;
+mod net_cuda;
+#[expect(
+    dead_code,
+    reason = "the device legs run the convolution and transformer programs only"
+)]
+#[path = "../net_programs/mod.rs"]
+mod net_programs;
 mod norm;

@@ -1,0 +1,49 @@
+//! The device runner: issues the launchers of [`crate::kernels`] for a [`super::Program`] on the arena
+//! offsets of a memory plan, one arena allocation for the whole session.
+//!
+//! It is the GPU twin of [`super::host`]: the same views, the same offsets, the same order of
+//! steps. Three layers, so everything that can be proved without a card is:
+//!
+//! - [`lower`] (safe, tested on any machine) turns a program, a plan and a batch size into a
+//!   [`LaunchPlan`]: one [`Op`] per step with the byte span of every view it reads or writes and
+//!   the strides the launcher takes, and the list of distinct spans ([`Pools`]).
+//! - `views` (the only `unsafe` of the module) makes one device slice per span at its address
+//!   in the arena. A concatenation is several channel ranges of one buffer, so a step's views
+//!   overlap in address; cudarc's safe `CudaSlice::slice` / `slice_mut` cannot lend a read view and
+//!   a write view of one allocation at once, so each span is its own slice made from a raw device
+//!   pointer (`CudaStream::upgrade_device_ptr`) and given back with `CudaSlice::leak` instead of
+//!   being freed. Its invariant, enforced before any slice exists: every span lies inside the
+//!   arena allocation and is aligned for its element type; [`super::Program::validate`] proved every view
+//!   lies inside its buffer and [`lower`] checked every buffer lies inside the arena.
+//! - [`Runner`] and [`Bound`] launch the ops: the `conv`, `yolo` and `norm` launchers and, once the runner
+//!   has `with_transformer`, the `gelu` and `attn` launchers and the cuBLASLt products, which check
+//!   every view against the shape before they launch.
+//!
+//! One stream runs everything (cudakit's `Gpu` stream), so the order of the ops is the order of the
+//! work, whatever the aliasing of the slices; cudarc's per-slice event tracking only orders work
+//! across streams, and the engine uses one. CUDA graphs and FP16 are the next card (P2.3).
+//!
+//! Docs read: cudarc 0.19.10 `driver::safe::core` (`CudaSlice`, `CudaView`, `CudaStream::
+//! upgrade_device_ptr` ("Useful in conjunction with `CudaSlice::leak()`"), `CudaSlice::leak`,
+//! `CudaSlice::transmute`, `DevicePtr` and `DevicePtrMut` ("ensure `stream` waits for any previous
+//! writes")), cudakit 0.3.0 `Runtime`, `Gpu` and `KernelArea`.
+//!
+//! Shape of the session after sam3rs `src/cuda/gpu.rs` (one stream, private pool) as the card
+//! names it, which is not on this host; the sibling engine's `ot-engine-gpu/src/cuda.rs` (stream
+//! owned by the device, every copy and launch on it, a `// SAFETY:` note per call) was read in its
+//! place.
+
+pub mod lower;
+mod run;
+mod transformer;
+#[expect(
+    unsafe_code,
+    reason = "slices at raw device addresses and an f32 reading of weight bytes; invariant in the module docs"
+)]
+mod views;
+
+pub use lower::{
+    AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
+    LowerError, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans, launches,
+};
+pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};

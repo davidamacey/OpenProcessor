@@ -40,7 +40,11 @@ pub(crate) fn lower(
             conv::conv_to(lw, name, x, out, (*k, *s), Activation::Silu, None);
         }
         Module::C3k2 {
-            n, c3k, e, attn, ..
+            n,
+            c3k,
+            hidden,
+            attn,
+            ..
         } => c3k2::lower(
             lw,
             name,
@@ -49,11 +53,11 @@ pub(crate) fn lower(
             &c3k2::Shape {
                 n: *n,
                 c3k: *c3k,
-                e: *e,
+                hidden: *hidden,
                 attn: *attn,
             },
         )?,
-        Module::Sppf { k, n, shortcut, .. } => sppf::lower(lw, name, x, out, (*k, *n, *shortcut))?,
+        Module::Sppf { k, n, add, .. } => sppf::lower(lw, name, x, out, (*k, *n, *add))?,
         Module::C2psa { n, .. } => c2psa::lower(lw, name, x, out, *n)?,
         Module::Upsample { factor } => {
             if *factor != 2 {

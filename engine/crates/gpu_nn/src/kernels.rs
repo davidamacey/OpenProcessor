@@ -79,6 +79,9 @@ pub static PROFILE: Profile = Profile {
     extra_symbols: ExtraSymbols::NONE,
 };
 
+/// How to open an [`NnRuntime`] (cudakit's options), re-exported so the family crates never name the driver crate.
+pub use cudakit::Options;
+
 /// A device opened for the engine's kernels.
 pub type NnRuntime = Runtime<NnKernels>;
 

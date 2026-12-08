@@ -1,20 +1,22 @@
 //! The architecture of a model, from its manifest: family, scale, task, classes, `reg_max`,
-//! `end2end` and the list of layers with every module's attributes.
+//! `end2end`, the strides and the list of layers with every module's attributes.
 //!
-//! Ultralytics' models are defined by their `yaml` (a list of `[from, repeats, module, args]`
-//! rows plus a depth, width and channel cap per scale) and `parse_model` of `nn/tasks.py` turns
-//! that into modules; the pickled checkpoint's live attributes (`c3k`, `attn`, `shortcut`, `e`)
-//! are the same facts after the build. This crate keeps the yaml as a built-in template per
-//! family (`templates/yolo26.json`), resolves it for the manifest's scale and class count the way
-//! `parse_model` does (`make_divisible(min(c, max) * width, 8)`, repeats scaled by depth and
-//! rounded half to even, `c3k` forced on for `m`, `l` and `x`), and then holds the manifest's
-//! tensor table to the result: a missing or extra tensor or a shape that differs is a typed
-//! refusal. A module name that is not in [`Module`] is refused at parse time
-//! ([`SpecError::UnknownModule`]). Montgomery's bring-up rule ("the live attributes define the
-//! graph") and the converter rule of diana ("fail closed on a shape") are the two sources.
+//! The source is the manifest's `spec`, the graph the P2.1 converter read from the live
+//! Ultralytics modules ([`super::live`]): the pickled attributes define the graph, not the yaml
+//! (montgomery's bring-up rule). The family's built-in template is only a check. Ultralytics'
+//! models are defined by a `yaml` (rows of `[from, repeats, module, args]` plus a depth, width
+//! and channel cap per scale) that `parse_model` of `nn/tasks.py` turns into modules; this crate
+//! keeps that yaml per family (`templates/yolo26.json`), resolves it for the manifest's scale and
+//! class count the way `parse_model` does (`make_divisible(min(c, max) * width, 8)`, repeats
+//! scaled by depth and rounded half to even, `c3k` forced on for `m`, `l` and `x`) and requires
+//! the live graph to be the same: any difference is a typed refusal
+//! ([`SpecError::Disagrees`]), as is a module the template or the manifest names that is not in
+//! [`Module`] ([`SpecError::UnknownModule`]). The manifest's tensor table is held to the result
+//! by [`crate::weights::check_manifest`] (the converter rule of diana, "fail closed on a shape").
 
 use serde::Deserialize;
 
+use super::live;
 use crate::SpecError;
 use crate::manifest::Manifest;
 
@@ -84,10 +86,10 @@ pub enum Module {
         c_out: usize,
         /// Inner blocks.
         n: usize,
-        /// Inner `C3k` blocks.
+        /// Inner `C3k` blocks (never together with `attn`).
         c3k: bool,
-        /// Hidden-channel ratio.
-        e: f64,
+        /// Hidden channels, `int(c_out * e)` of the module.
+        hidden: usize,
         /// Bottleneck plus `PSABlock` inner blocks.
         attn: bool,
     },
@@ -99,8 +101,8 @@ pub enum Module {
         k: usize,
         /// Pool count.
         n: usize,
-        /// Residual when the channel counts match.
-        shortcut: bool,
+        /// The input is added to the output (the module's `add`: shortcut and equal channels).
+        add: bool,
     },
     /// `C2PSA`: position-sensitive attention blocks on half the channels.
     C2psa {
@@ -188,6 +190,9 @@ pub struct Spec {
     pub reg_max: usize,
     /// The one-to-one head (NMS-free output).
     pub end2end: bool,
+    /// The head's stride per level; empty for a spec built from a template alone, which knows no
+    /// input size.
+    pub strides: Vec<usize>,
     /// The layers, backbone then head.
     pub layers: Vec<Layer>,
 }
@@ -203,14 +208,70 @@ fn make_divisible(x: f64) -> usize {
 }
 
 impl Spec {
-    /// The architecture of `manifest`: its built-in template at its scale.
+    /// The architecture of `manifest`, checked against the family's built-in template.
     ///
     /// # Errors
     ///
-    /// Any [`SpecError`] of the template, scale, task or module checks.
+    /// As [`Self::from_manifest_with`]; [`SpecError::UnknownArchitecture`] for a family with no
+    /// template.
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, SpecError> {
-        let template = Template::builtin(&manifest.architecture)?;
-        Self::from_template(&template, manifest)
+        Self::from_manifest_with(manifest, &Template::builtin(&manifest.architecture)?)
+    }
+
+    /// The architecture the manifest's `spec` describes, which `template` (at the manifest's scale
+    /// and class count) must reproduce.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the live spec ([`SpecError::Live`], [`SpecError::UnknownModule`],
+    /// [`SpecError::BadArguments`], [`SpecError::UnknownTask`]); [`SpecError::UnknownScale`] when
+    /// the template has no such scale; [`SpecError::Disagrees`] when the two differ.
+    pub fn from_manifest_with(manifest: &Manifest, template: &Template) -> Result<Self, SpecError> {
+        let live = live::build(manifest)?;
+        let expected = Self::from_template(template, manifest)?;
+        live.agrees_with(&expected)?;
+        Ok(live)
+    }
+
+    /// Fails unless `self` and `template` (a spec built from the template alone) are the same graph.
+    fn agrees_with(&self, template: &Self) -> Result<(), SpecError> {
+        let differ = |layer, what: String| Err(SpecError::Disagrees { layer, what });
+        for (name, a, b) in [
+            ("family", &self.family, &template.family),
+            ("scale", &self.scale, &template.scale),
+        ] {
+            if a != b {
+                return differ(None, format!("{name} `{a}` against `{b}`"));
+            }
+        }
+        if self.task != template.task || self.class_names != template.class_names {
+            return differ(None, "task or class names".to_owned());
+        }
+        if (self.reg_max, self.end2end) != (template.reg_max, template.end2end) {
+            return differ(
+                None,
+                format!(
+                    "head reg_max {} end2end {} against reg_max {} end2end {}",
+                    self.reg_max, self.end2end, template.reg_max, template.end2end
+                ),
+            );
+        }
+        if self.layers.len() != template.layers.len() {
+            return differ(
+                None,
+                format!(
+                    "{} layers against {}",
+                    self.layers.len(),
+                    template.layers.len()
+                ),
+            );
+        }
+        for (i, (a, b)) in self.layers.iter().zip(&template.layers).enumerate() {
+            if a != b {
+                return differ(Some(i), format!("manifest {a:?}, template {b:?}"));
+            }
+        }
+        Ok(())
     }
 
     /// The architecture of `manifest` from `template`.
@@ -252,13 +313,14 @@ impl Spec {
             class_names: manifest.class_names.clone(),
             reg_max: template.reg_max,
             end2end: template.end2end,
+            strides: Vec::new(),
             layers,
         })
     }
 }
 
 /// Absolute input indices: `-1` is the previous layer (the network input for layer 0).
-fn resolve_from(index: usize, from: &[i64]) -> Result<Vec<usize>, SpecError> {
+pub(super) fn resolve_from(index: usize, from: &[i64]) -> Result<Vec<usize>, SpecError> {
     from.iter()
         .map(|f| {
             let at = if *f < 0 { index as i64 + f } else { *f };
@@ -355,12 +417,14 @@ impl Row<'_> {
             "C3k2" => {
                 let c = self.scaled(self.int(0)?);
                 let forced = matches!(self.scale, "m" | "l" | "x");
+                // `attn` wins over `c3k` in `C3k2.__init__`, so a `c3k` flag beside it builds nothing.
+                let attn = self.flag(3, false)?;
                 let module = Module::C3k2 {
                     c_out: c,
                     n: self.repeats(repeats),
-                    c3k: forced || self.flag(1, false)?,
-                    e: self.ratio(2, 0.5)?,
-                    attn: self.flag(3, false)?,
+                    c3k: (forced || self.flag(1, false)?) && !attn,
+                    hidden: (c as f64 * self.ratio(2, 0.5)?) as usize,
+                    attn,
                 };
                 (module, c)
             }
@@ -370,7 +434,7 @@ impl Row<'_> {
                     c_out: c,
                     k: self.int(1)?,
                     n: self.int(2)?,
-                    shortcut: self.flag(3, false)?,
+                    add: self.flag(3, false)? && first == c,
                 };
                 (module, c)
             }

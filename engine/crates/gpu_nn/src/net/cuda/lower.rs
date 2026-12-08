@@ -1,0 +1,813 @@
+//! The lowering of a [`Program`] to launches on the arena of a memory plan: no CUDA, so every line
+//! of it runs in the CPU tests.
+//!
+//! A [`Span`] is a run of arena memory: its first byte and its length in elements of the type a
+//! launcher reads it as (`f32`, or the `u32` and `u64` words of the decode's selections). A view of
+//! a buffer starts at its first channel of its first row, so its span starts `row_off * pix + c_off`
+//! elements into the buffer and runs to the buffer's end for the batch; the launcher is also given
+//! the buffer's strides ([`Layout`]) and checks the elements the step touches against that length.
+//! Two views of one concatenation are two spans that overlap in address, which is the point of
+//! spans being plain numbers here.
+//!
+//! The decode is five launches in the order the host runner computes them (argmax of the class
+//! probabilities of every anchor, the first top-k, the gather of the candidates' scores, the second
+//! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
+//! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
+
+use crate::kernels::NnKernels;
+use crate::kernels::norm::TopkSizes;
+use crate::kernels::yolo::Decode as DecodeDims;
+use crate::net::host::Arena;
+use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
+use crate::net::{
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
+    WeightId,
+};
+use crate::shape::{
+    Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
+    SdpaShape,
+};
+
+/// A run of arena memory, in elements of the type a launcher reads it as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    /// Bytes from the start of the arena.
+    pub byte: u64,
+    /// Elements.
+    pub len: usize,
+}
+
+/// The distinct spans of one role and element type; an [`Op`] names one by its index.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Spans(Vec<Span>);
+
+impl Spans {
+    /// The index of `span`, added when it is new.
+    fn slot(&mut self, span: Span) -> usize {
+        self.0.iter().position(|s| *s == span).unwrap_or_else(|| {
+            self.0.push(span);
+            self.0.len() - 1
+        })
+    }
+
+    /// The spans, by index.
+    #[must_use]
+    pub fn as_slice(&self) -> &[Span] {
+        &self.0
+    }
+}
+
+/// Every span of a launch plan by role (read or written) and element type.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Pools {
+    /// `f32` spans a launch reads.
+    pub f32_read: Spans,
+    /// `f32` spans a launch writes.
+    pub f32_write: Spans,
+    /// `u32` spans a launch reads (the selections' `(index, bits)` pairs).
+    pub u32_read: Spans,
+    /// `u32` spans a launch writes.
+    pub u32_write: Spans,
+    /// `u64` spans a launch writes (the top-k scratch keys).
+    pub u64_write: Spans,
+}
+
+/// A view as a launcher takes it: the span's index in a pool and the buffer's strides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operand {
+    /// Index into the `f32` pool of the operand's role.
+    pub slot: usize,
+    /// Strides of the buffer the view belongs to.
+    pub layout: Layout,
+}
+
+/// The first layer from the `uint8` input planes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FirstOp {
+    /// The geometry.
+    pub shape: ConvShape,
+    /// Weights `[oc][ky][kx][wc]`.
+    pub weight: WeightId,
+    /// The bias.
+    pub bias: WeightId,
+    /// The weights' channel stride.
+    pub wc: usize,
+    /// The activation.
+    pub act: Activation,
+    /// The output view.
+    pub dst: Operand,
+}
+
+/// A dense or depthwise convolution with the epilogue `act(sum + bias) + residual`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConvOp {
+    /// Depthwise (`conv_dw_f32`) instead of dense (`conv_nhwc_f32`).
+    pub depthwise: bool,
+    /// The geometry.
+    pub shape: ConvShape,
+    /// The input view.
+    pub src: Operand,
+    /// The residual view, of the output's size.
+    pub residual: Option<Operand>,
+    /// The weights.
+    pub weight: WeightId,
+    /// The bias.
+    pub bias: WeightId,
+    /// The weights' channel stride.
+    pub wc: usize,
+    /// The activation.
+    pub act: Activation,
+    /// The output view.
+    pub dst: Operand,
+}
+
+/// The 5x5 max pool or the upsample by 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoolOp {
+    /// Upsample by 2 (`yolo_upsample2_f32`) instead of the pool (`yolo_maxpool5_f32`).
+    pub upsample: bool,
+    /// The input map.
+    pub shape: MapShape,
+    /// The input view.
+    pub src: Operand,
+    /// The output view.
+    pub dst: Operand,
+}
+
+/// Attention over the tokens of a map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttnOp {
+    /// The geometry.
+    pub shape: AttnShape,
+    /// The fused `qkv` view.
+    pub qkv: Operand,
+    /// The context output.
+    pub ctx: Operand,
+    /// The value output, head-major.
+    pub v: Operand,
+}
+
+/// A linear layer over the tokens of a view: one cuBLASLt product per image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearOp {
+    /// Images, tokens, inputs and outputs.
+    pub shape: LinearShape,
+    /// The input view.
+    pub src: Operand,
+    /// The output view; with `accumulate` it also holds the residual.
+    pub dst: Operand,
+    /// Add the product to what the output holds (the residual is the output itself).
+    pub accumulate: bool,
+    /// The weight `[n][k]`.
+    pub weight: WeightId,
+    /// The bias, `n` values.
+    pub bias: WeightId,
+}
+
+/// Layer norm of every token of two whole buffers (or one, in place).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerNormOp {
+    /// The input, index into the `f32` read pool.
+    pub src: usize,
+    /// The output, index into the `f32` write pool.
+    pub dst: usize,
+    /// The gain; its length is the channels of a token.
+    pub weight: WeightId,
+    /// The bias.
+    pub bias: WeightId,
+    /// Added to the variance.
+    pub eps: f32,
+}
+
+/// L2 normalisation of every token of two whole buffers (or one, in place).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct L2NormOp {
+    /// Channels of a token.
+    pub d: usize,
+    /// The input, index into the `f32` read pool.
+    pub src: usize,
+    /// The output, index into the `f32` write pool.
+    pub dst: usize,
+    /// The floor of the norm.
+    pub eps: f32,
+}
+
+/// The exact-erf GELU in place over a whole buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GeluOp {
+    /// The buffer, index into the `f32` write pool.
+    pub x: usize,
+}
+
+/// The half-split rotary embedding in place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RopeOp {
+    /// The geometry.
+    pub shape: RopeShape,
+    /// The rotated channels.
+    pub x: Operand,
+    /// The cosine table.
+    pub cos: WeightId,
+    /// The sine table.
+    pub sin: WeightId,
+}
+
+/// Attention of the queries over the keys, per head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SdpaOp {
+    /// The geometry.
+    pub shape: SdpaShape,
+    /// The queries.
+    pub q: Operand,
+    /// The keys.
+    pub k: Operand,
+    /// The values (the keys' layout).
+    pub v: Operand,
+    /// The context.
+    pub out: Operand,
+}
+
+/// A table added to, or written into, the first tokens of every image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsOp {
+    /// Add instead of write.
+    pub add: bool,
+    /// The geometry.
+    pub shape: RowsShape,
+    /// The tokens, in place.
+    pub x: Operand,
+    /// The table `[rows][c]`.
+    pub table: WeightId,
+}
+
+/// A span a launch writes and a later launch reads: its index in the write and the read pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rw {
+    /// Index in the role's write pool.
+    pub write: usize,
+    /// Index in the role's read pool.
+    pub read: usize,
+}
+
+/// The end-to-end decode: argmax, top-k, gather, top-k, rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DecodeOp {
+    /// Images, anchors, classes and rows kept.
+    pub dims: DecodeDims,
+    /// The three levels.
+    pub levels: Levels,
+    /// The class probabilities `[batch][anchors][nc]` (`f32` read pool).
+    pub cls: usize,
+    /// The box distances `[batch][anchors][4]` (`f32` read pool).
+    pub boxes: usize,
+    /// The best probability per anchor (`f32` pools).
+    pub best: Rw,
+    /// The argmax index per anchor, written only (`u32` write pool).
+    pub best_index: usize,
+    /// The first top-k's keys (`u64` write pool).
+    pub partial_first: usize,
+    /// The first selection (`u32` pools).
+    pub sel1: Rw,
+    /// The candidates' scores (`f32` pools).
+    pub cand: Rw,
+    /// The second top-k's keys (`u64` write pool).
+    pub partial_second: usize,
+    /// The second selection (`u32` pools).
+    pub sel2: Rw,
+    /// The rows, written (`f32` write pool).
+    pub rows: usize,
+}
+
+/// One step of a program as the launches it makes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum Op {
+    /// `conv_first_u8_f32`.
+    First(FirstOp),
+    /// `conv_nhwc_f32` or `conv_dw_f32`.
+    Conv(ConvOp),
+    /// `yolo_maxpool5_f32` or `yolo_upsample2_f32`.
+    Pool(PoolOp),
+    /// `yolo_attn_f32`.
+    Attn(AttnOp),
+    /// Argmax, two top-k, gather and rows.
+    Decode(DecodeOp),
+    /// One cuBLASLt product per image.
+    Linear(LinearOp),
+    /// `norm_layernorm_f32`.
+    LayerNorm(LayerNormOp),
+    /// `gelu_erf_f32`.
+    Gelu(GeluOp),
+    /// `attn_rope_f32`.
+    Rope(RopeOp),
+    /// `attn_sdpa_f32`.
+    Sdpa(SdpaOp),
+    /// `attn_addrows_f32` or `attn_setrows_f32`.
+    Rows(RowsOp),
+    /// `norm_l2_f32`.
+    L2Norm(L2NormOp),
+}
+
+impl Op {
+    /// Whether the op needs the launchers [`super::Runner::with_transformer`] loads (the layer
+    /// norms are the `norm` area's, which every runner has).
+    #[must_use]
+    pub fn needs_transformer(&self) -> bool {
+        matches!(
+            self,
+            Self::Linear(_) | Self::Gelu(_) | Self::Rope(_) | Self::Sdpa(_) | Self::Rows(_)
+        )
+    }
+
+    /// The kernels this op launches, in launch order, as `(area, entry point)`; every entry is
+    /// listed in its area's `ENTRIES` and `ABI` tables, which `tests/kernel_abi.rs` holds to the
+    /// device source.
+    #[must_use]
+    pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
+        use NnKernels::{Attn, Conv, Gelu, Norm, Yolo};
+        match self {
+            Self::First(_) => &[(Conv, "conv_first_u8_f32")],
+            Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
+            Self::Conv(_) => &[(Conv, "conv_nhwc_f32")],
+            Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
+            Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
+            Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
+            Self::Decode(_) => &[
+                (Norm, "norm_argmax_f32"),
+                (Norm, "norm_topk_chunks"),
+                (Norm, "norm_topk_merge"),
+                (Yolo, "yolo_gather_scores_f32"),
+                (Norm, "norm_topk_chunks"),
+                (Norm, "norm_topk_merge"),
+                (Yolo, "yolo_decode_rows_f32"),
+            ],
+            // cuBLASLt, not a kernel of an area.
+            Self::Linear(_) => &[],
+            Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
+            Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
+            Self::Rope(_) => &[(Attn, "attn_rope_f32")],
+            Self::Sdpa(_) => &[(Attn, "attn_sdpa_f32")],
+            Self::Rows(r) if r.add => &[(Attn, "attn_addrows_f32")],
+            Self::Rows(_) => &[(Attn, "attn_setrows_f32")],
+            Self::L2Norm(_) => &[(Norm, "norm_l2_f32")],
+        }
+    }
+}
+
+/// Why a program cannot be lowered onto an arena.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum LowerError {
+    /// The program is not valid.
+    #[error(transparent)]
+    Program(#[from] ProgramError),
+    /// A batch has at least one image.
+    #[error("a batch has at least one image")]
+    EmptyBatch,
+    /// The plan does not place the program's buffers in the arena.
+    #[error("{0}")]
+    Plan(String),
+    /// A step the device launchers cannot take as the program names it; the host runner does.
+    #[error("step {step}: {reason}")]
+    Unsupported {
+        /// The step index.
+        step: usize,
+        /// What the launcher needs.
+        reason: &'static str,
+    },
+}
+
+/// A program lowered for one batch size on one memory plan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaunchPlan {
+    /// The images per run.
+    pub batch: usize,
+    /// One op per step, in launch order.
+    pub ops: Vec<Op>,
+    /// The distinct spans the ops name.
+    pub pools: Pools,
+    /// The bytes each weight must have (`WeightId` order).
+    pub weight_bytes: Vec<usize>,
+    /// The bytes of the `uint8` input, `batch * 3 * h * w`.
+    pub input_bytes: usize,
+    /// The buffer holding the answer, as bytes in the arena.
+    pub output: Span,
+    /// The arena bytes the plan needs: the end of its highest buffer.
+    pub arena_bytes: u64,
+}
+
+/// Lowers `program` for `batch` images on `plan`.
+///
+/// # Errors
+///
+/// [`LowerError::Program`] for an invalid program, [`LowerError::EmptyBatch`] for batch 0 and
+/// [`LowerError::Plan`] when a buffer is unaligned or outside the plan's arena or the decode's
+/// scratch buffer cannot hold its top-k keys.
+pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchPlan, LowerError> {
+    program.validate()?;
+    if batch == 0 {
+        return Err(LowerError::EmptyBatch);
+    }
+    let at = Places::new(program, plan, batch)?;
+    let mut pools = Pools::default();
+    let ops = program
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| lower_step(&at, &mut pools, (index, step)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (h, w) = program.input_hw;
+    Ok(LaunchPlan {
+        batch,
+        ops,
+        pools,
+        weight_bytes: program.weights.iter().map(|w| w.len * 4).collect(),
+        input_bytes: batch * 3 * h * w,
+        output: at.whole(program.output),
+        arena_bytes: at.arena_bytes,
+    })
+}
+
+/// Where each buffer is in the arena for one batch size.
+struct Places<'a> {
+    program: &'a Program,
+    plan: &'a Arena,
+    batch: usize,
+    arena_bytes: u64,
+}
+
+impl<'a> Places<'a> {
+    fn new(program: &'a Program, plan: &'a Arena, batch: usize) -> Result<Self, LowerError> {
+        let bad = |message: String| Err(LowerError::Plan(message));
+        if plan.offsets.len() != program.buffers.len() {
+            return bad(format!(
+                "{} offsets for {} buffers",
+                plan.offsets.len(),
+                program.buffers.len()
+            ));
+        }
+        let mut end = 0u64;
+        for (i, offset) in plan.offsets.iter().enumerate() {
+            let bytes = program.buffer_bytes(BufferId(u32::try_from(i).unwrap_or(u32::MAX)), batch);
+            let stop = offset.checked_add(bytes);
+            if offset % 8 != 0 || stop.is_none_or(|s| s > plan.total_bytes) {
+                return bad(format!(
+                    "buffer {i} at byte {offset} of {bytes} is unaligned or does not fit the {} byte arena",
+                    plan.total_bytes
+                ));
+            }
+            end = end.max(stop.unwrap_or(u64::MAX));
+        }
+        Ok(Self {
+            program,
+            plan,
+            batch,
+            arena_bytes: end,
+        })
+    }
+
+    fn desc(&self, id: BufferId) -> crate::net::BufferDesc {
+        self.program.buffers[id.0 as usize]
+    }
+
+    /// The strides of buffer `id`.
+    fn layout(&self, id: BufferId) -> Layout {
+        let b = self.desc(id);
+        Layout {
+            pix: b.c,
+            img: b.rows * b.c,
+        }
+    }
+
+    /// The whole buffer for the batch.
+    fn whole(&self, id: BufferId) -> Span {
+        let b = self.desc(id);
+        Span {
+            byte: self.plan.offsets[id.0 as usize],
+            len: self.batch * b.rows * b.c,
+        }
+    }
+
+    /// `view`: from its first element to the end of its buffer.
+    fn view(&self, view: View) -> Span {
+        let whole = self.whole(view.buf);
+        let skip = view.row_off * self.desc(view.buf).c + view.c_off;
+        Span {
+            byte: whole.byte + 4 * skip as u64,
+            len: whole.len - skip,
+        }
+    }
+}
+
+fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand {
+    Operand {
+        slot: pool.slot(at.view(view)),
+        layout: at.layout(view.buf),
+    }
+}
+
+fn lower_step(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (index, step): (usize, &Step),
+) -> Result<Op, LowerError> {
+    Ok(match step {
+        Step::First(f) => Op::First(first(at, pools, f)),
+        Step::Conv(c) => Op::Conv(conv_op(at, pools, c)),
+        Step::MaxPool5(p) => Op::Pool(pool_op(at, pools, p, false)),
+        Step::Upsample2(p) => Op::Pool(pool_op(at, pools, p, true)),
+        Step::Attn(a) => Op::Attn(attn(at, pools, a)),
+        Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
+        Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),
+        Step::LayerNorm(n) => Op::LayerNorm(layer_norm(at, pools, index, n)?),
+        Step::Gelu(g) => Op::Gelu(gelu(at, pools, index, g)?),
+        Step::Rope(r) => Op::Rope(rope(at, pools, r)),
+        Step::Sdpa(a) => Op::Sdpa(sdpa(at, pools, a)),
+        Step::AddRows(r) => Op::Rows(rows(at, pools, r, true)),
+        Step::SetRows(r) => Op::Rows(rows(at, pools, r, false)),
+        Step::L2Norm(n) => Op::L2Norm(l2_norm(at, pools, index, n)?),
+    })
+}
+
+/// The bytes a product's operand addresses must be a multiple of: cudakit's `MATMUL_ALIGNMENT`.
+const MATMUL_ALIGNMENT: u64 = 16;
+
+fn refuse(step: usize, reason: &'static str) -> LowerError {
+    LowerError::Unsupported { step, reason }
+}
+
+/// Fails unless `view` is its whole buffer over `rows` tokens: the norm and GELU launchers take
+/// contiguous rows and know nothing of strides.
+fn whole_buffer(at: &Places<'_>, step: usize, view: View, rows: usize) -> Result<(), LowerError> {
+    let b = at.desc(view.buf);
+    if view.c_off == 0 && view.c == b.c && view.row_off == 0 && rows == b.rows {
+        Ok(())
+    } else {
+        Err(refuse(
+            step,
+            "a norm or GELU launcher takes a whole buffer, not a channel or row range",
+        ))
+    }
+}
+
+fn linear(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    l: &Linear,
+) -> Result<LinearOp, LowerError> {
+    if l.residual.is_some_and(|r| r != l.dst) {
+        return Err(refuse(
+            step,
+            "a product's residual must be its own output (cuBLASLt reads and writes one c)",
+        ));
+    }
+    let aligned = |v: View| {
+        let layout = at.layout(v.buf);
+        [
+            at.view(v).byte,
+            4 * layout.pix as u64,
+            4 * layout.img as u64,
+        ]
+        .iter()
+        .all(|n| n % MATMUL_ALIGNMENT == 0)
+    };
+    if !aligned(l.src) || !aligned(l.dst) {
+        return Err(refuse(
+            step,
+            "a product's operand, row stride or image stride is not 16-byte aligned",
+        ));
+    }
+    Ok(LinearOp {
+        shape: LinearShape {
+            batch: at.batch,
+            rows: l.rows,
+            k: l.src.c,
+            n: l.dst.c,
+        },
+        src: operand(at, &mut pools.f32_read, l.src),
+        dst: operand(at, &mut pools.f32_write, l.dst),
+        accumulate: l.residual.is_some(),
+        weight: l.weight,
+        bias: l.bias,
+    })
+}
+
+fn layer_norm(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    n: &LayerNorm,
+) -> Result<LayerNormOp, LowerError> {
+    whole_buffer(at, step, n.src, n.rows)?;
+    whole_buffer(at, step, n.dst, n.rows)?;
+    Ok(LayerNormOp {
+        src: pools.f32_read.slot(at.view(n.src)),
+        dst: pools.f32_write.slot(at.view(n.dst)),
+        weight: n.weight,
+        bias: n.bias,
+        eps: n.eps,
+    })
+}
+
+fn l2_norm(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    n: &L2Norm,
+) -> Result<L2NormOp, LowerError> {
+    whole_buffer(at, step, n.src, n.rows)?;
+    whole_buffer(at, step, n.dst, n.rows)?;
+    Ok(L2NormOp {
+        d: n.src.c,
+        src: pools.f32_read.slot(at.view(n.src)),
+        dst: pools.f32_write.slot(at.view(n.dst)),
+        eps: n.eps,
+    })
+}
+
+fn gelu(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    g: &InPlace,
+) -> Result<GeluOp, LowerError> {
+    whole_buffer(at, step, g.x, g.rows)?;
+    Ok(GeluOp {
+        x: pools.f32_write.slot(at.view(g.x)),
+    })
+}
+
+fn rope(at: &Places<'_>, pools: &mut Pools, r: &Rope) -> RopeOp {
+    RopeOp {
+        shape: RopeShape {
+            batch: at.batch,
+            tokens: r.rows,
+            heads: r.heads,
+            head_dim: r.head_dim,
+        },
+        x: operand(at, &mut pools.f32_write, r.x),
+        cos: r.cos,
+        sin: r.sin,
+    }
+}
+
+fn sdpa(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> SdpaOp {
+    SdpaOp {
+        shape: SdpaShape {
+            batch: at.batch,
+            lq: a.lq,
+            lk: a.lk,
+            heads: a.heads,
+            head_dim: a.head_dim,
+            scale: a.scale,
+        },
+        q: operand(at, &mut pools.f32_read, a.q),
+        k: operand(at, &mut pools.f32_read, a.k),
+        v: operand(at, &mut pools.f32_read, a.v),
+        out: operand(at, &mut pools.f32_write, a.out),
+    }
+}
+
+fn rows(at: &Places<'_>, pools: &mut Pools, r: &Rows, add: bool) -> RowsOp {
+    RowsOp {
+        add,
+        shape: RowsShape {
+            batch: at.batch,
+            rows: r.rows,
+            c: r.x.c,
+        },
+        x: operand(at, &mut pools.f32_write, r.x),
+        table: r.table,
+    }
+}
+
+fn first(at: &Places<'_>, pools: &mut Pools, f: &FirstConv) -> FirstOp {
+    FirstOp {
+        shape: ConvShape {
+            batch: at.batch,
+            h: f.in_hw.0,
+            w: f.in_hw.1,
+            c_in: 3,
+            c_out: f.dst.c,
+            k: f.k,
+            stride: f.stride,
+            pad: f.pad,
+        },
+        weight: f.weight,
+        bias: f.bias,
+        wc: f.wc,
+        act: f.act,
+        dst: operand(at, &mut pools.f32_write, f.dst),
+    }
+}
+
+fn conv_op(at: &Places<'_>, pools: &mut Pools, c: &Conv) -> ConvOp {
+    ConvOp {
+        depthwise: c.kind == ConvKind::Depthwise,
+        shape: ConvShape {
+            batch: at.batch,
+            h: c.in_hw.0,
+            w: c.in_hw.1,
+            c_in: c.src.c,
+            c_out: c.dst.c,
+            k: c.k,
+            stride: c.stride,
+            pad: c.pad,
+        },
+        src: operand(at, &mut pools.f32_read, c.src),
+        residual: c.residual.map(|r| operand(at, &mut pools.f32_read, r)),
+        weight: c.weight,
+        bias: c.bias,
+        wc: c.wc,
+        act: c.act,
+        dst: operand(at, &mut pools.f32_write, c.dst),
+    }
+}
+
+fn pool_op(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> PoolOp {
+    PoolOp {
+        upsample,
+        shape: MapShape {
+            batch: at.batch,
+            h: p.in_hw.0,
+            w: p.in_hw.1,
+            c: p.src.c,
+        },
+        src: operand(at, &mut pools.f32_read, p.src),
+        dst: operand(at, &mut pools.f32_write, p.dst),
+    }
+}
+
+fn attn(at: &Places<'_>, pools: &mut Pools, a: &Attn) -> AttnOp {
+    AttnOp {
+        shape: AttnShape {
+            batch: at.batch,
+            tokens: a.hw.0 * a.hw.1,
+            heads: a.heads,
+            key_dim: a.key_dim,
+            head_dim: a.head_dim,
+            scale: a.scale,
+        },
+        qkv: operand(at, &mut pools.f32_read, a.qkv),
+        ctx: operand(at, &mut pools.f32_write, a.ctx),
+        v: operand(at, &mut pools.f32_write, a.v_out),
+    }
+}
+
+fn decode(at: &Places<'_>, pools: &mut Pools, d: &Decode) -> Result<DecodeOp, LowerError> {
+    let b = &d.buffers;
+    let dims = DecodeDims {
+        batch: at.batch,
+        anchors: d.anchors,
+        nc: d.nc,
+        k: d.k,
+    };
+    let sizes = |n| TopkSizes::new(at.batch, n, d.k);
+    let (first_keys, second_keys) = (
+        sizes(d.anchors).map_err(|e| LowerError::Plan(e.to_string()))?,
+        sizes(d.k * d.nc).map_err(|e| LowerError::Plan(e.to_string()))?,
+    );
+    let scratch = at.whole(b.scratch);
+    let keys = [first_keys.partial, second_keys.partial];
+    if (keys[0] + keys[1]) as u64 * 8 > scratch.len as u64 * 4 {
+        return Err(LowerError::Plan(format!(
+            "the decode's scratch buffer holds {} bytes, its top-k keys need {}",
+            scratch.len * 4,
+            (keys[0] + keys[1]) * 8
+        )));
+    }
+    let partial = [
+        Span {
+            byte: scratch.byte,
+            len: keys[0],
+        },
+        Span {
+            byte: scratch.byte + 8 * keys[0] as u64,
+            len: keys[1],
+        },
+    ];
+    let whole_f32 = |pool: &mut Spans, id| pool.slot(at.whole(id));
+    let rw_f32 = |pools: &mut Pools, id| Rw {
+        write: whole_f32(&mut pools.f32_write, id),
+        read: whole_f32(&mut pools.f32_read, id),
+    };
+    let rw_u32 = |pools: &mut Pools, id| Rw {
+        write: pools.u32_write.slot(at.whole(id)),
+        read: pools.u32_read.slot(at.whole(id)),
+    };
+    Ok(DecodeOp {
+        dims,
+        levels: d.levels,
+        cls: whole_f32(&mut pools.f32_read, d.cls),
+        boxes: whole_f32(&mut pools.f32_read, d.boxes),
+        best: rw_f32(pools, b.best),
+        best_index: pools.u32_write.slot(at.whole(b.best_index)),
+        partial_first: pools.u64_write.slot(partial[0]),
+        sel1: rw_u32(pools, b.sel1),
+        cand: rw_f32(pools, b.cand),
+        partial_second: pools.u64_write.slot(partial[1]),
+        sel2: rw_u32(pools, b.sel2),
+        rows: whole_f32(&mut pools.f32_write, b.rows),
+    })
+}

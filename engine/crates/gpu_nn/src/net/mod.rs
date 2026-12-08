@@ -1,7 +1,7 @@
 //! Static networks of the engine's NHWC kernels: a [`Program`] is the flat list of launches of
 //! one forward pass, over buffers that a memory plan packs into one arena, run by the [`host`]
-//! runner (the reference path, CPU-only). The device runner, which issues the launchers of
-//! [`crate::kernels`] on the same arena offsets, is a later card (P2.4 and the wave's device legs).
+//! runner (the reference path, CPU-only) and by the [`cuda`] runner, which issues the launchers of
+//! [`crate::kernels`] on the same arena offsets.
 //!
 //! A model family (`yolors`, later `faces_rs`) lowers its architecture to a [`Program`] and plans
 //! its buffers; it never launches a kernel itself. This keeps every `cudakit` call in this crate
@@ -14,6 +14,7 @@
 //! step names its input and output views and its spatial size; the sizes are checked by
 //! [`Program::validate`] before anything runs.
 
+pub mod cuda;
 pub mod host;
 mod program;
 pub mod vit;

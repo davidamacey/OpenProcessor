@@ -2,7 +2,12 @@
 //!
 //! [`HostSession`] runs the program on the CPU through `gpu_nn`'s host runner, with the arena
 //! laid out by the memory plan: the same steps, views and offsets the device runs. It is the
-//! reference path for tests, the CLI and machines without a card.
+//! reference path for tests, the CLI and machines without a card. [`DeviceSession`] runs the same
+//! program on a card through `gpu_nn`'s device runner.
+
+mod device;
+
+pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};

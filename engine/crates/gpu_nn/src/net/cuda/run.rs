@@ -1,0 +1,529 @@
+//! The runner: kernels loaded once, the arena and input buffers, and [`Bound`], a program lowered
+//! for one batch size with its slices made, which launches one forward pass per call.
+
+use std::sync::Arc;
+
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
+use cudakit::{Error, KernelArea};
+
+use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, Op, PoolOp, launches};
+use super::transformer::{self, Transformer};
+use super::views::{Table, f32_weights};
+use crate::kernels::NnRuntime;
+use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
+use crate::kernels::norm::Norm;
+use crate::kernels::yolo::{DecodeInputs, Target, Yolo};
+use crate::kernels::{NnKernels, yolo};
+use crate::net::Program;
+use crate::net::host::Arena;
+
+/// Why the device runner refused or failed.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CudaRunError {
+    /// The program cannot be lowered onto the plan.
+    #[error(transparent)]
+    Lower(#[from] LowerError),
+    /// A kernel area is not built into this binary: there is no silent fallback to another path.
+    #[error(
+        "the `{area}` kernel area is not built into this binary (build it with `cargo xtask kernels build` and enable the `{feature}` feature)"
+    )]
+    AreaNotBuilt {
+        /// The area.
+        area: &'static str,
+        /// The feature of `gpu_nn` that embeds the built areas.
+        feature: &'static str,
+    },
+    /// A launcher refused a shape or a view, or the driver failed.
+    #[error(transparent)]
+    Kernel(#[from] Error),
+    /// The driver failed outside a launcher.
+    #[error(transparent)]
+    Driver(#[from] DriverError),
+    /// A span of the plan is outside the arena or unaligned for its type.
+    #[error(
+        "a span of {len} elements of {element_bytes} bytes at byte {byte} is outside the {arena_bytes} byte arena or unaligned"
+    )]
+    OutsideArena {
+        /// First byte.
+        byte: u64,
+        /// Elements.
+        len: usize,
+        /// Bytes per element.
+        element_bytes: usize,
+        /// The arena's size.
+        arena_bytes: u64,
+    },
+    /// The weights, input or arena do not fit the program.
+    #[error("{0}")]
+    Operands(String),
+    /// The program has transformer steps and the runner was not given their launchers.
+    #[error("the program has transformer steps; load the runner with `Runner::with_transformer`")]
+    TransformerNotLoaded,
+}
+
+/// The areas the runner launches from, in the order it loads them.
+const AREAS: [NnKernels; 3] = [NnKernels::Conv, NnKernels::Yolo, NnKernels::Norm];
+
+/// Fails naming the first of `areas` this binary embeds no PTX for.
+pub(super) fn check_areas(areas: &[NnKernels]) -> Result<(), CudaRunError> {
+    match areas
+        .iter()
+        .find(|area| area.variants().iter().next().is_none())
+    {
+        Some(area) => Err(CudaRunError::AreaNotBuilt {
+            area: area.name(),
+            feature: "kernels",
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The kernels of a device, loaded once, and the stream every launch runs on.
+#[derive(Debug)]
+pub struct Runner {
+    runtime: Arc<NnRuntime>,
+    stream: Arc<CudaStream>,
+    conv: Conv,
+    yolo: Yolo,
+    norm: Norm,
+    transformer: Option<Transformer>,
+}
+
+impl Runner {
+    /// Refuses with [`CudaRunError::AreaNotBuilt`] when this binary embeds no PTX for one of the
+    /// areas the runner launches from, without a device: the same answer on every machine, and
+    /// before anything is allocated.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] naming the first area with no embedded variant.
+    pub fn check_built() -> Result<(), CudaRunError> {
+        check_areas(&AREAS)
+    }
+
+    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu` and `attn`).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] naming the first area with no embedded variant.
+    pub fn check_transformer_built() -> Result<(), CudaRunError> {
+        check_areas(&transformer::AREAS)
+    }
+
+    /// Loads the `conv`, `yolo` and `norm` areas on `runtime`; the runner launches on its stream.
+    /// The runner keeps the runtime: the cuBLASLt products of [`Self::with_transformer`] are
+    /// launched through its device handle.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] (see [`Self::check_built`]); cudakit's error when an area is
+    /// not built for this device.
+    pub fn load(runtime: &Arc<NnRuntime>) -> Result<Self, CudaRunError> {
+        Self::check_built()?;
+        Ok(Self {
+            runtime: Arc::clone(runtime),
+            stream: Arc::clone(runtime.stream()),
+            conv: Conv::load(runtime)?,
+            yolo: Yolo::load(runtime)?,
+            norm: Norm::load(runtime)?,
+            transformer: None,
+        })
+    }
+
+    /// Adds the launchers of the vision-transformer steps (the `gelu` and `attn` areas and the
+    /// cuBLASLt linear layers), so a program with those steps can be bound. cuBLASLt is prepared
+    /// here, not during a launch.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] naming the first of the two areas the binary does not embed;
+    /// cudakit's error when cuBLASLt cannot be prepared or an area is not built for this device.
+    pub fn with_transformer(mut self) -> Result<Self, CudaRunError> {
+        self.transformer = Some(Transformer::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    /// The linear layers' plan cache: the engine inserts persisted algorithms into it
+    /// (cudakit's `MatmulCache::insert`) before the first run.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::TransformerNotLoaded`] before [`Self::with_transformer`].
+    pub fn linear_plans(&self) -> Result<&cudakit::MatmulCache, CudaRunError> {
+        Ok(self.transformer()?.plans())
+    }
+
+    pub(super) fn transformer(&self) -> Result<&Transformer, CudaRunError> {
+        self.transformer
+            .as_ref()
+            .ok_or(CudaRunError::TransformerNotLoaded)
+    }
+
+    pub(super) fn runtime(&self) -> &NnRuntime {
+        &self.runtime
+    }
+
+    pub(super) fn norm(&self) -> &Norm {
+        &self.norm
+    }
+
+    /// The stream every launch and copy of this runner is queued on.
+    #[must_use]
+    pub fn stream(&self) -> &Arc<CudaStream> {
+        &self.stream
+    }
+
+    /// The arena of a session: `bytes` of zeroed device memory, allocated once.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] when the allocation fails.
+    pub fn alloc_arena(&self, bytes: u64) -> Result<DeviceArena, CudaRunError> {
+        let len = usize::try_from(bytes)
+            .map_err(|_| CudaRunError::Operands(format!("an arena of {bytes} bytes")))?;
+        Ok(DeviceArena {
+            buffer: Arc::new(self.stream.alloc_zeros::<u8>(len)?),
+        })
+    }
+
+    /// A device buffer for up to `bytes` of `uint8` input.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] when the allocation fails.
+    pub fn alloc_input(&self, bytes: usize) -> Result<DeviceInput, CudaRunError> {
+        Ok(DeviceInput {
+            buffer: self.stream.alloc_zeros::<u8>(bytes)?,
+            len: 0,
+        })
+    }
+
+    /// Copies `bytes` (planar `uint8`, `[batch][3][h][w]`) to the front of `input`.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when they do not fit; [`CudaRunError::Driver`] on a failed copy.
+    pub fn upload_input(&self, bytes: &[u8], input: &mut DeviceInput) -> Result<(), CudaRunError> {
+        let capacity = input.buffer.len();
+        let mut front = input.buffer.try_slice_mut(0..bytes.len()).ok_or_else(|| {
+            CudaRunError::Operands(format!(
+                "{} input bytes for a buffer of {capacity}",
+                bytes.len()
+            ))
+        })?;
+        self.stream.memcpy_htod(bytes, &mut front)?;
+        input.len = bytes.len();
+        Ok(())
+    }
+}
+
+/// The one allocation a session's activations live in. Clones share it.
+#[derive(Debug, Clone)]
+pub struct DeviceArena {
+    buffer: Arc<CudaSlice<u8>>,
+}
+
+impl DeviceArena {
+    /// Bytes allocated.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.buffer.len()
+    }
+}
+
+/// A device buffer holding one batch of `uint8` input.
+#[derive(Debug)]
+pub struct DeviceInput {
+    buffer: CudaSlice<u8>,
+    len: usize,
+}
+
+/// A program lowered for one batch size on one arena, with a device slice per span, ready to run.
+///
+/// Built once per batch size when a session loads; [`Self::run`] then only launches.
+pub struct Bound {
+    plan: LaunchPlan,
+    // Declared before `arena`: the aliases give their pointers back before the memory can go.
+    table: Table,
+    arena: DeviceArena,
+}
+
+impl std::fmt::Debug for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bound")
+            .field("batch", &self.plan.batch)
+            .field("ops", &self.plan.ops.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Bound {
+    /// Lowers `program` for `batch` images on `plan` and makes its slices in `arena`.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Lower`] for an invalid program or a plan that does not place its buffers;
+    /// [`CudaRunError::Operands`] when the arena is smaller than the plan;
+    /// [`CudaRunError::OutsideArena`] if a span is outside the allocation.
+    pub fn new(
+        runner: &Runner,
+        program: &Program,
+        plan: &Arena,
+        batch: usize,
+        arena: &DeviceArena,
+    ) -> Result<Self, CudaRunError> {
+        let plan = launches(program, plan, batch)?;
+        if plan.ops.iter().any(Op::needs_transformer) {
+            runner.transformer()?;
+        }
+        if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
+            return Err(CudaRunError::Operands(format!(
+                "the plan needs {} arena bytes, the arena has {}",
+                plan.arena_bytes,
+                arena.buffer.num_bytes()
+            )));
+        }
+        let table = Table::new(&runner.stream, &arena.buffer, &plan.pools)?;
+        Ok(Self {
+            plan,
+            table,
+            arena: arena.clone(),
+        })
+    }
+
+    /// The lowered launches.
+    #[must_use]
+    pub fn plan(&self) -> &LaunchPlan {
+        &self.plan
+    }
+
+    /// Queues one forward pass: `input` (already uploaded, `batch * 3 * h * w` bytes) and the
+    /// weights, raw `f32` tensors in [`crate::net::WeightId`] order, as the weight store holds them.
+    /// Returns when everything is queued; [`Self::read_output`] waits for it.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for an input or weights of the wrong size or count; a launcher's
+    /// error otherwise.
+    pub fn run(
+        &mut self,
+        runner: &Runner,
+        input: &DeviceInput,
+        weights: &[&CudaSlice<u8>],
+    ) -> Result<(), CudaRunError> {
+        let plan = &self.plan;
+        if input.len != plan.input_bytes {
+            return Err(CudaRunError::Operands(format!(
+                "{} input bytes uploaded, {} expected",
+                input.len, plan.input_bytes
+            )));
+        }
+        if weights.len() != plan.weight_bytes.len() {
+            return Err(CudaRunError::Operands(format!(
+                "{} weights for a program of {}",
+                weights.len(),
+                plan.weight_bytes.len()
+            )));
+        }
+        let mut views = Vec::with_capacity(weights.len());
+        for (i, (w, bytes)) in weights.iter().zip(&plan.weight_bytes).enumerate() {
+            if w.num_bytes() != *bytes {
+                return Err(CudaRunError::Operands(format!(
+                    "weight {i} has {} bytes, the program declares {bytes}",
+                    w.num_bytes()
+                )));
+            }
+            let view = f32_weights(w, bytes / 4)
+                .ok_or_else(|| CudaRunError::Operands(format!("weight {i} is not f32 data")))?;
+            views.push(view);
+        }
+        let input = input.buffer.slice(0..input.len);
+        let table = &mut self.table;
+        for op in &plan.ops {
+            match op {
+                Op::First(f) => {
+                    let mut dst = table.f32_write[f.dst.slot].view_mut();
+                    runner.conv.conv_first_u8(
+                        &runner.stream,
+                        &f.shape,
+                        &input,
+                        (&views[f.weight.0 as usize], f.wc, &views[f.bias.0 as usize]),
+                        f.act,
+                        (&mut dst, f.dst.layout),
+                    )?;
+                }
+                Op::Conv(c) => convolve(runner, table, c, &views)?,
+                Op::Pool(p) => pool(runner, table, p)?,
+                Op::Attn(a) => {
+                    let qkv = table.f32_read[a.qkv.slot].view();
+                    let [ctx, v] = table
+                        .f32_write
+                        .get_disjoint_mut([a.ctx.slot, a.v.slot])
+                        .map_err(|_| {
+                            CudaRunError::Operands("attention writes one span twice".to_owned())
+                        })?;
+                    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
+                    runner.yolo.attn(
+                        &runner.stream,
+                        &a.shape,
+                        ConvOperand {
+                            data: &qkv,
+                            layout: a.qkv.layout,
+                        },
+                        (
+                            Target {
+                                data: &mut ctx_view,
+                                layout: a.ctx.layout,
+                            },
+                            Target {
+                                data: &mut v_view,
+                                layout: a.v.layout,
+                            },
+                        ),
+                    )?;
+                }
+                Op::Decode(d) => decode(runner, table, d)?,
+                Op::Linear(l) => transformer::linear(runner, table, l, &views)?,
+                Op::LayerNorm(n) => transformer::layer_norm(runner, table, n, &views)?,
+                Op::Gelu(g) => transformer::gelu(runner, table, *g)?,
+                Op::Rope(r) => transformer::rope(runner, table, r, &views)?,
+                Op::Sdpa(a) => transformer::sdpa(runner, table, a)?,
+                Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
+                Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] when the copy or the pass failed.
+    pub fn read_output(&self, runner: &Runner) -> Result<Vec<f32>, CudaRunError> {
+        let out = self.plan.output;
+        let first = usize::try_from(out.byte).map_err(|_| {
+            CudaRunError::Operands("the output is outside the address space".into())
+        })?;
+        let region = self.arena.buffer.slice(first..first + out.len * 4);
+        let bytes = runner.stream.clone_dtoh(&region)?;
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect())
+    }
+}
+
+fn convolve(
+    runner: &Runner,
+    table: &mut Table,
+    c: &ConvOp,
+    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
+) -> Result<(), CudaRunError> {
+    let src = table.f32_read[c.src.slot].view();
+    let residual = c
+        .residual
+        .map(|r| (table.f32_read[r.slot].view(), r.layout));
+    let args = ConvArgs {
+        shape: c.shape,
+        src: ConvOperand {
+            data: &src,
+            layout: c.src.layout,
+        },
+        weight: &weights[c.weight.0 as usize],
+        wc: c.wc,
+        bias: &weights[c.bias.0 as usize],
+        act: c.act,
+        residual: residual.as_ref().map(|(data, layout)| ConvOperand {
+            data,
+            layout: *layout,
+        }),
+    };
+    let mut dst = table.f32_write[c.dst.slot].view_mut();
+    if c.depthwise {
+        runner
+            .conv
+            .conv_dw(&runner.stream, &args, &mut dst, c.dst.layout)?;
+    } else {
+        runner
+            .conv
+            .conv(&runner.stream, &args, &mut dst, c.dst.layout)?;
+    }
+    Ok(())
+}
+
+fn pool(runner: &Runner, table: &mut Table, p: &PoolOp) -> Result<(), CudaRunError> {
+    let src = table.f32_read[p.src.slot].view();
+    let mut dst = table.f32_write[p.dst.slot].view_mut();
+    let from = ConvOperand {
+        data: &src,
+        layout: p.src.layout,
+    };
+    let to = Target {
+        data: &mut dst,
+        layout: p.dst.layout,
+    };
+    if p.upsample {
+        runner.yolo.upsample2(&runner.stream, &p.shape, from, to)?;
+    } else {
+        runner.yolo.maxpool5(&runner.stream, &p.shape, from, to)?;
+    }
+    Ok(())
+}
+
+/// The decode, in the order the host runner computes it.
+fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRunError> {
+    let stream = &runner.stream;
+    let yolo::Decode { anchors, nc, k, .. } = d.dims;
+    {
+        let cls = table.f32_read[d.cls].view();
+        let mut index = table.u32_write[d.best_index].view_mut();
+        let mut best = table.f32_write[d.best.write].view_mut();
+        runner
+            .norm
+            .argmax::<f32>(stream, &cls, nc, &mut index, &mut best)?;
+    }
+    {
+        let scores = table.f32_read[d.best.read].view();
+        let mut partial = table.u64_write[d.partial_first].view_mut();
+        let mut out = table.u32_write[d.sel1.write].view_mut();
+        runner
+            .norm
+            .topk(stream, &scores, anchors, k, &mut partial, &mut out)?;
+    }
+    {
+        let cls = table.f32_read[d.cls].view();
+        let sel1 = table.u32_read[d.sel1.read].view();
+        let mut cand = table.f32_write[d.cand.write].view_mut();
+        runner
+            .yolo
+            .gather_scores(stream, (&cls, &sel1), &mut cand, d.dims)?;
+    }
+    {
+        let scores = table.f32_read[d.cand.read].view();
+        let mut partial = table.u64_write[d.partial_second].view_mut();
+        let mut out = table.u32_write[d.sel2.write].view_mut();
+        runner
+            .norm
+            .topk(stream, &scores, k * nc, k, &mut partial, &mut out)?;
+    }
+    let boxes = table.f32_read[d.boxes].view();
+    let sel1 = table.u32_read[d.sel1.read].view();
+    let sel2 = table.u32_read[d.sel2.read].view();
+    let mut rows = table.f32_write[d.rows].view_mut();
+    runner.yolo.decode_rows(
+        stream,
+        DecodeInputs {
+            boxes: &boxes,
+            sel1: &sel1,
+            sel2: &sel2,
+            levels: d.levels,
+        },
+        d.dims,
+        &mut rows,
+    )?;
+    Ok(())
+}

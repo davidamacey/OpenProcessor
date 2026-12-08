@@ -1,7 +1,7 @@
 //! The part of `model.json` this crate reads (`contracts/json/model_manifest_v1.json`, plan
-//! section 6.4): the architecture, the scale, the task, the input shape, the class names, every
-//! tensor's shape and digest, and whether verification passed. Fields the engine does not need
-//! (the source, the converter) are ignored.
+//! section 6.4): the architecture, the scale, the task, the input shape, the class names, the
+//! live graph (`spec`), every tensor's shape and digest, and whether verification passed. Fields
+//! the engine does not need (the source, the converter) are ignored.
 //!
 //! The manifest's `task` names the head (`detect`, `segment`, `pose`, `classify`, `obb`) and has
 //! no default: a manifest without one is refused, never read as a detector.
@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::SpecError;
+use crate::arch::LiveSpec;
 
 pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
@@ -33,6 +34,9 @@ pub struct Manifest {
     pub class_names: Vec<String>,
     /// The class count read from the head tensor.
     pub num_classes: usize,
+    /// The graph the converter read from the live model (`export/weights/yolo_spec.py`): the
+    /// source of the architecture, which the family's built-in template only checks.
+    pub spec: LiveSpec,
     /// The weight file.
     pub file: FileEntry,
     /// Every tensor of the weight file.

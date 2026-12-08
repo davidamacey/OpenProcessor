@@ -41,6 +41,24 @@ pub struct Arena {
     pub total_bytes: u64,
 }
 
+/// The arena word holding channel `c` of pixel `p` of image `n` of `view`: where the host runner
+/// reads and writes it, and what the device runner's byte spans are held to.
+#[must_use]
+pub fn word_index(
+    program: &Program,
+    arena: &Arena,
+    view: View,
+    (n, p, c): (usize, usize, usize),
+) -> usize {
+    let b = program.buffers[view.buf.0 as usize];
+    let layout = Layout {
+        pix: b.c,
+        img: b.rows * b.c,
+    };
+    usize::try_from(arena.offsets[view.buf.0 as usize] / 4).unwrap_or(usize::MAX)
+        + layout.at(n, view.row_off + p, view.c_off + c)
+}
+
 /// The arena of a run: words, so a `u32` index and an `f32` value share one buffer bit for bit.
 struct Memory<'a> {
     words: Vec<u32>,
@@ -80,12 +98,10 @@ impl Memory<'_> {
 
     /// Writes the dense `[batch][pixels][view.c]` values into the view.
     fn write(&mut self, view: View, pixels: usize, values: &[f32]) {
-        let layout = self.layout(view.buf);
-        let start = self.start(view.buf);
         for n in 0..self.batch {
             for p in 0..pixels {
                 for c in 0..view.c {
-                    let at = start + layout.at(n, view.row_off + p, view.c_off + c);
+                    let at = word_index(self.program, self.arena, view, (n, p, c));
                     self.words[at] = values[(n * pixels + p) * view.c + c].to_bits();
                 }
             }
