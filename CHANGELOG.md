@@ -35,7 +35,7 @@ Read these before moving from 0.6.x.
 - **An NVIDIA GPU and the NVIDIA container runtime are required.** `--control-plane-only` and `OP_CONTROL_PLANE_ONLY` are removed:
   every service needs its dependencies, and the API refuses to start without Triton.
 - **OpenSearch is gone.** Projects, items, classes, vectors, recognised text, configs, jobs and events are PostgreSQL rows
-  (schema migrations `0001` through `0068`, applied at start). The `op_*` indexes, the OpenSearch dashboards,
+  (schema migrations `0001` through `0069`, applied at start). The `op_*` indexes, the OpenSearch dashboards,
   `./openprocessor curation migrate-registry` and the file job protocols are removed.
 - **The image set changed.** Published as `davidamacey/<name>:0.7.0`: `openprocessor`, `openprocessor-server` (the Rust front),
   `openprocessor-frame-engine`, `openprocessor-triton`, `openprocessor-ml`, `openprocessor-export`, `openprocessor-segmenter`,
@@ -161,6 +161,7 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Fixed
 
+- The two-edit plate search reads its key index at any planner cost setting. The key probe of `txt.near_folds` could be planned as a sequential scan of the text copy with the key test as a join filter (2.7 s in a CI run; the index is about three times cheaper at the product's `random_page_cost` of 1.1, within a few percent at the PostgreSQL default of 4, dearer at 8). Each key probe is now planned alone (`OFFSET 0`), and revision `0069_near_folds_fence` installs the body on a database already at `0065_near_folds_key_probe` or later (safe to replay; nothing to undo).
 - `/ready` no longer answers 503 "required models not READY" after a Triton restart on an install with both encoders. Triton lists a
   model it has not loaded since it started by name alone, with no state, and the check accepted the idle embedding family only when
   the index said `UNAVAILABLE` / `unloaded`; the family now passes while Triton holds it unloaded either way and loads on its first use.
