@@ -109,7 +109,7 @@ __op_define() {
     OP_IMAGE_NAMESPACE="${OP_IMAGE_NAMESPACE:-davidamacey}"
     OP_DOCS_URL="${OP_DOCS_URL:-https://davidamacey.github.io/OpenProcessor/}"
 
-    SCRIPT_VERSION="0.6.0"
+    SCRIPT_VERSION="0.7.0"
 
     EXIT_USAGE=2
     EXIT_COLLISION=3

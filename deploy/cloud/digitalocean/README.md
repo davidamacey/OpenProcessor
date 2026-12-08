@@ -12,4 +12,4 @@ Pick `base_image` (a GPU image that already carries the NVIDIA driver) and `drop
 
 Open question: whether the vendor portal lets a 1-Click target GPU Droplet sizes. DigitalOcean's partner repository ships a GPU image check (`991-gpu-img-check.sh`), which suggests it does, but only the vendor portal confirms it (owner step). Until it does, the docs describe a GPU Droplet with `user-data.yaml` instead.
 
-Check: `packer fmt -check deploy/cloud/digitalocean && packer validate -var openprocessor_version=0.6.0 -var base_image=x -var droplet_size=y -var do_token=x deploy/cloud/digitalocean` (after `packer init`).
+Check: `packer fmt -check deploy/cloud/digitalocean && packer validate -var openprocessor_version=0.7.0 -var base_image=x -var droplet_size=y -var do_token=x deploy/cloud/digitalocean` (after `packer init`).

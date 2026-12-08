@@ -7,7 +7,7 @@ write_files:
   permissions: '0644'
   content: |
     # Read by the first-boot script. See the header of /usr/local/sbin/openprocessor-first-boot.
-    OP_VERSION=v0.6.0
+    OP_VERSION=v0.7.0
     OP_FOOTPRINT=auto
     #OP_ENCODER=
     #OP_STORAGE_URL=
