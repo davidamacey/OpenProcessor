@@ -12,6 +12,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, new_project_record
 from src.db.repos import library_video_reads
+from src.services.library import first_reports
 
 
 if TYPE_CHECKING:
@@ -37,6 +38,17 @@ def _no_storyboards(monkeypatch: pytest.MonkeyPatch) -> None:
         return {}
 
     monkeypatch.setattr(library_video_reads, 'storyboards_by_photo_keys', none)
+
+
+@pytest.fixture(autouse=True)
+def _library_holds_no_photo_for_first_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first statistics and health jobs read the database to see what a library lacks; the offline tests
+    of a run end or an assignment tick ask for none unless one replaces this read."""
+
+    async def none(*_a: Any, **_k: Any) -> list[str]:
+        return []
+
+    monkeypatch.setattr(first_reports, 'read_wanted', none)
 
 
 @pytest.fixture
