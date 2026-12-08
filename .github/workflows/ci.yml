@@ -105,8 +105,10 @@ jobs:
           cache-dependency-path: |
             requirements-test.txt
 
+      # The pinned release the images ship (docker/buildlib/exiftool.pin), never the runner's distro
+      # package: tests/test_exiftool_pin.py keeps every installer on the one pin.
       - name: Install exiftool (the capture-metadata tests run the real binary)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+        run: sudo docker/buildlib/install_exiftool.sh
 
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
@@ -341,14 +343,18 @@ jobs:
       # packages, and without libde265 every HEIC decodes to the "decoder" fault ("No decoding plugin
       # installed for this compression format"). The same two plugins the frame-engine image installs
       # (docker/frame-engine/Dockerfile), so the golden HEIC and AVIF tests exercise what ships.
-      # libimage-exiftool-perl: the op_api front and op_media tests start the real exiftool (the
-      # package the api image installs from Debian, see the Dockerfile base stage; the pytest job
-      # installs it the same way). setpriv, which each ExifTool child is started through, is in
-      # util-linux, already on the runner.
-      - name: Install nasm, libheif-dev with its decoder plugins, and exiftool
+      # ExifTool: the op_api front and op_media tests start the real exiftool, the pinned release the
+      # images ship (docker/buildlib/exiftool.pin; the pytest job installs it the same way). A distro
+      # package differs by runner (Ubuntu 26.04 has 13.50, the images 13.25) and 13.33 changed the
+      # GoPro track output the reader tests compare against. setpriv, which each ExifTool child is
+      # started through, is in util-linux, already on the runner.
+      - name: Install nasm and libheif-dev with its decoder plugins
         run: >-
           sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d libimage-exiftool-perl
+          nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d
+
+      - name: Install exiftool (the pinned release)
+        run: sudo docker/buildlib/install_exiftool.sh
 
       - uses: actions/setup-python@v7
         with:

@@ -1,0 +1,9 @@
+# The one ExifTool the product and its tests run (read by install_exiftool.sh, and by the
+# Dockerfiles and the CI jobs through it). A bump changes both lines here and nothing else.
+# The sha256 is that of the upstream release tarball Image-ExifTool-<version>.tar.gz, identical on
+# CPAN and BackPAN (Phil Harvey's author directory) and, file for file, to the GitHub tag.
+# 13.25 is the version the 0.7.0 images shipped. 13.33 and later print each fix of a multi-fix
+# GoPro sample as its own sub-document (`Doc1-1:...`), which native/op_media's track reader does
+# not read yet: tests/test_exiftool_pin.py says what a bump must change first.
+EXIFTOOL_VERSION=13.25
+EXIFTOOL_SHA256=1cd555144846a28298783bebf3ab452235273c78358410813e3d4e93c653b1fa

@@ -872,7 +872,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
-| ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
+| ExifTool (the pinned upstream release in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
 | jellyfin-ffmpeg 8.1.3-2 (`ffmpeg` binary of the `openprocessor` and `openprocessor-library-render` images; source <https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2>, build recipe in its `builder/` folder) | GPL-3.0-or-later (portable GPL build); a separate program run as a child process by the media workers, never linked: no ffmpeg binding (PyAV or similar) is in `src/` or the requirements; the licence text is in the image at `/usr/share/doc/media/` | ✓ Yes |
 | PyExifTool 0.5.6 | GPL-3.0-or-later or BSD (dual; the BSD terms are used) | ✓ Yes |
 | nvidia-ml-py (NVML GPU inventory in the export worker, `requirements-export.txt`) | BSD 3-Clause (NVIDIA) | ✓ Yes |
