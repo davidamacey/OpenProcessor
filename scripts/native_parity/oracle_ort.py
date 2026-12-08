@@ -96,6 +96,24 @@ def run_model(
     return {n: np.concatenate(parts) for n, parts in chunks.items()}
 
 
+def family_cut_points(family: str, model_path: Path) -> dict[str, str]:
+    """``{cut name: graph tensor}`` of a model family's modules (``yolo``: ``model.<i>`` per layer)."""
+    if family != 'yolo':
+        raise GateInputError(f'unknown --family {family!r} (yolo)')
+    export_dir = str(_REPO_ROOT / 'export')
+    if export_dir not in sys.path:
+        sys.path.insert(0, export_dir)
+    import onnx
+    from weights import yolo_onnx
+    from weights.common import ConversionError
+
+    model = onnx.load(str(model_path), load_external_data=False)
+    try:
+        return yolo_onnx.cut_points(model, yolo_onnx.layers_before_head(model))
+    except ConversionError as exc:
+        raise GateInputError(str(exc)) from exc
+
+
 def parse_input_map(items: list[str]) -> dict[str, str]:
     mapping = {}
     for item in items:
@@ -114,25 +132,36 @@ def main(argv: list[str] | None = None) -> int:
         '--input-map',
         action='append',
         default=[],
-        required=True,
         metavar='GRAPH_INPUT=ARRAY',
-        help='repeatable',
+        help='repeatable; required unless --family names the input',
     )
     parser.add_argument('--extra-output', action='append', default=[], metavar='TENSOR')
+    parser.add_argument(
+        '--family',
+        choices=('yolo',),
+        help="add the family's module cut points as outputs named model.<i> (yolo reads images=images)",
+    )
     parser.add_argument('--batch', type=int, help='rows per call (the BI-1 batch run); default all')
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args(argv)
     try:
         arrays = load_npz(args.inputs)
         feeds = {}
-        for graph_name, array_name in parse_input_map(args.input_map).items():
+        cuts = family_cut_points(args.family, args.model) if args.family else {}
+        input_map = args.input_map or (['images=images'] if args.family else [])
+        if not input_map:
+            raise GateInputError('--input-map is required without --family')
+        extra = [*args.extra_output, *cuts.values()]
+        for graph_name, array_name in parse_input_map(input_map).items():
             if array_name not in arrays:
                 raise GateInputError(f'{args.inputs} has no array {array_name!r}')
             feeds[graph_name] = arrays[array_name]
-        outputs = run_model(args.model, feeds, args.extra_output, args.batch)
+        outputs = run_model(args.model, feeds, extra, args.batch)
     except GateInputError as exc:
         print(f'INPUT ERROR: {exc}', file=sys.stderr)
         return 2
+    names = {tensor: cut for cut, tensor in cuts.items()}
+    outputs = {names.get(k, k): v for k, v in outputs.items()}
     save_npz(args.out, outputs)
     write_json(
         args.out.with_name(args.out.name + '.run.json'),
@@ -144,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
             'graph_optimization_level': 'ORT_DISABLE_ALL',
             'model_sha256': sha256_file(args.model),
             'inputs_sha256': sha256_file(args.inputs),
-            'extra_outputs': args.extra_output,
+            'family': args.family,
+            'extra_outputs': extra,
             'batch': args.batch,
             'output_names': sorted(outputs),
         },
