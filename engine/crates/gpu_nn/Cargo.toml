@@ -1,0 +1,48 @@
+[package]
+name = "gpu_nn"
+description = "Launchers and blocks of the engine's neural-network kernels, on cudakit; the PTX tier crates are embedded through the kernels-* features."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The CUDA driver through cudakit (guide: https://github.com/avencera/cudakit/blob/master/docs/guide.md):
+# the area enum and its build policy. Loaded at run time, so the crate builds and its CPU tests run
+# without a toolkit or a GPU. Docs: https://docs.rs/cudakit/0.3.0.
+cudakit.workspace = true
+gpu_kernels_ptx_sm75 = { path = "../gpu_kernels_ptx_sm75", optional = true }
+gpu_kernels_ptx_sm80 = { path = "../gpu_kernels_ptx_sm80", optional = true }
+gpu_kernels_ptx_sm120 = { path = "../gpu_kernels_ptx_sm120", optional = true }
+
+# The kernels per tier, as cudakit's guide lays out: each feature embeds the best variant its tier
+# may run. Off by default: `cargo xtask kernels check` fails if a default build turns them on while an
+# area is still source-only (engine/kernels/manifest.toml).
+[features]
+kernels = ["kernels-sm75", "kernels-sm80", "kernels-sm120"]
+kernels-sm75 = ["dep:gpu_kernels_ptx_sm75"]
+kernels-sm80 = ["kernels-sm75", "dep:gpu_kernels_ptx_sm80"]
+kernels-sm120 = ["kernels-sm80", "dep:gpu_kernels_ptx_sm120"]
+
+# cargo-shear reads source text. The generated `kernels/embedded.rs` names a tier crate only once an area
+# ships that tier and is built (engine/kernels/manifest.toml), so until then the crate looks unused: sm75
+# until the first `cargo xtask kernels build`, sm80 and sm120 until an area ships them. The build that
+# first names a crate removes it from this list.
+[package.metadata.cargo-shear]
+ignored = ["gpu_kernels_ptx_sm75", "gpu_kernels_ptx_sm80", "gpu_kernels_ptx_sm120"]
+
+# Needs a built area and a device: `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels`.
+[[test]]
+name = "kernels_gpu"
+required-features = ["kernels"]
+
+[dev-dependencies]
+# `AreaPtx::fixture`: PTX text without cubins, for the loader-path test on a fake device.
+cudakit = { workspace = true, features = ["test-support"] }
+# The manifest and tolerance tests read engine/kernels/*.toml.
+toml_edit.workspace = true

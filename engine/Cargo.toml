@@ -3,6 +3,10 @@
 [workspace]
 members = [
     "crates/gpu_frame",
+    "crates/gpu_kernels_ptx_sm75",
+    "crates/gpu_kernels_ptx_sm80",
+    "crates/gpu_kernels_ptx_sm120",
+    "crates/gpu_nn",
     "crates/gpu_parity",
     "crates/gpu_sched",
     "crates/frame_engine",

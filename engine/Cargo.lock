@@ -1714,6 +1714,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu_kernels_ptx_sm120"
+version = "0.7.0"
+
+[[package]]
+name = "gpu_kernels_ptx_sm75"
+version = "0.7.0"
+
+[[package]]
+name = "gpu_kernels_ptx_sm80"
+version = "0.7.0"
+
+[[package]]
+name = "gpu_nn"
+version = "0.7.0"
+dependencies = [
+ "cudakit",
+ "gpu_kernels_ptx_sm120",
+ "gpu_kernels_ptx_sm75",
+ "gpu_kernels_ptx_sm80",
+ "toml_edit",
+]
+
+[[package]]
 name = "gpu_parity"
 version = "0.7.0"
 dependencies = [
