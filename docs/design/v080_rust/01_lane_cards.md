@@ -52,7 +52,8 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 - **Done when:** workspace builds and tests with no upstream `cudarc` in `cargo metadata`.
 
 ### P0.2 Layering rows and `--crate-externals`
-- **Goal:** plan §4.2 enforced by the existing layering test.
+- **Goal:** plan §4.2 enforced by the existing layering test. (`xtask` may name `cudakit` for the offline
+  NVRTC step of P1.4; upstream `cudarc` stays banned for it too.)
 - **Files:** `scripts/codegen/check_layering.py` (rows for every new crate as they land; new mode
   `--crate-externals` reading full `cargo metadata`), `.pre-commit-config.yaml` (hook entry),
   `tests/codegen/test_check_layering.py`.
@@ -168,7 +169,9 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 
 ### P1.4 Frame-engine kernels offline, NVRTC removed (C3)
 - **Goal:** the seven `engine/crates/frame_engine/kernels/*.cu` compiled offline by the same NVRTC with the same
-  options into committed cubins per architecture; no NVRTC at run time.
+  options into committed exact cubins per architecture (sm_75, 80, 86, 89, 90, 100, 120, 121; no PTX); no NVRTC
+  at run time. The step is in `engine/xtask` and names `cudakit` (plan §4.2); the embed crate is
+  `frame_engine_cubins`.
 - **Files:** `engine/crates/gpu_frame/src/kernels.rs` (load embedded cubins/PTX instead of compiling),
   `engine/xtask` (an NVRTC step in the builder image), `docker/frame-engine/Dockerfile` and
   `cuda-pins.txt` (drop `nvidia-cuda-nvrtc`), the embed crate for frame kernels.
