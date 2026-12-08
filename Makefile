@@ -337,6 +337,10 @@ gate: ## Run the local gate: installs, then the py and fe tracks in parallel (sc
 # Release (local, not CI -- see installer plan §11.1 item 2)
 # ==================================================================================
 
+.PHONY: release-preflight
+release-preflight: ## Release checklist step 1: clean tree, version, changelogs, pre-commit, contracts, docs, Trivy fs (slow)
+	scripts/release/preflight.sh
+
 .PHONY: release-dry-run
 release-dry-run: ## Build + Trivy-scan every published image; push nothing
 	scripts/release/build_and_publish.sh --dry-run
