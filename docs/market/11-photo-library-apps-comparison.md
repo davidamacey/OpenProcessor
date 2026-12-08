@@ -6,6 +6,8 @@ photo apps people use today: Apple Photos, Google Photos, Immich, Ente, PhotoPri
 and several others. Read 2026-11-26. It lists every feature we looked for, who has it, and what
 OpenProcessor has, plans or lacks.
 
+**Update 2026-12-07.** [File 12](12-immich-vs-openprocessor.md) ran Immich and OpenProcessor on the same 188 public photos. The cells it checked were corrected and carry "(checked in file 12)" or "file 12": rows B2, B12, C8, E4, F1, G1, H7, I2, I3, I6, L1, L2, L3, L5, L6, L7, L10, L11, M1, M2, O8, P6, R1 and R4. The counts and the rest of the OpenProcessor column below were written on 2026-11-26 and were not rechecked; many "Missing" and "Planned" cells there are now built.
+
 ## How to use this list
 
 This is the one feature list for the OpenProcessor photo library. Every feature we know of is one row with a stable id: the ones we built, the ones in the current chapters, the ones other apps have that we lack, and the ones the research proposed. The last column, "When", says which chapter delivers the feature, or "Done", "Parked" or "Not planned". To add a feature, add a row at the end of its area with the next free id and a When value; never renumber or reuse an id. The design notes for each row (the how, the size, the test idea) are kept in the project's internal plan notes, keyed by the row id.
@@ -169,7 +171,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
 | B1 | Timeline with a fast scrubber over a very large library | ? | ? | Y | ? | N | Y | NC Y, Sy Y, QN Y | Have ch4\* (month counts, justified grid; budgets at 500,000 and 5 million photos pending) | Done (chapter 4 gate pending) |
-| B2 | Year, month, day zoom or a Collections-style home | Y | P | ? | ? | P | ? | dK Y, My Y | Part: months and a scrubber; no year/day zoom levels | 9 Library completeness |
+| B2 | Year, month, day zoom or a Collections-style home | Y | P | ? | ? | P | ? | dK Y, My Y | Have: Years, Months and Days zoom and a scrubber (checked in file 12) | Done |
 | B3 | Favourites | Y | P | Y | Y | Y | Y | Am Y | Have ch4\* | Done (chapter 4 gate pending) |
 | B4 | Archive: out of the timeline, still searchable | Y | Y | Y | Y | Y | Y | Am Y, NC Y | Have ch4\* | Done (chapter 4 gate pending) |
 | B5 | Locked folder behind a PIN, password or device lock | Y | Y | Y | Y | N | N | QN P | Missing (a Hidden view exists but has no lock; a lock needs accounts) | 13 Accounts (later) |
@@ -179,7 +181,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | B9 | Edit capture date and time, batch time-zone shift | Y | Y | P | Y | P | Y | dK Y, NC Y, QN Y | Have ch4\* | Done (chapter 4 gate pending) |
 | B10 | Edit location, geotag from a GPX track | P | P | P | P | P | P | dK Y, Lr Classic Y | Have ch4\* | Done (chapter 4 gate pending) |
 | B11 | Edit title, caption, description | Y | Y | Y | Y | Y | Y | NC Y, Sy Y | Have ch4\* | Done (chapter 4 gate pending) |
-| B12 | Folder view of the originals | N | P | Y | P | Y | Y | NC Y, dK Y, Sy Y, My Y | Missing (a search by path is the only route; a folder tree was deferred) | 9 Library completeness |
+| B12 | Folder view of the originals | N | P | Y | P | Y | Y | NC Y, dK Y, Sy Y, My Y | Have: a Folders page with the folder tree and counts (checked in file 12) | Done |
 | B13 | Filters by media type (screenshots, panoramas, videos, Live Photos) | Y | P | P | P | Y | Y | QN Y, Sy Y | Part: kind and class filters built; screenshots as a meaning is Planned ch5 | 5 Advanced gallery (media-type chips: 9) |
 | B14 | Camera, lens and EXIF facets and filters | ? | P | Y | P | Y | Y | dK Y, Sy Y, Lr Y | Have ch4\* | Done (chapter 4 gate pending) |
 | B15 | Storage template: a readable folder tree for uploaded originals | N | N | Y (off by default; template such as year/date/file name) | ? | ? | ? | not checked | Planned later: an optional readable copy or link tree written by a job; content-addressed uploads are never renamed | 9 Library completeness |
@@ -199,7 +201,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | C5 | Place, date, camera and meaning combined in one query | Y | Y | Y | P | Y | Y | QN Y, Am Y | Part: filters and meaning combine; one typed sentence is not split into them | 10 Understanding add-ons |
 | C6 | Search by an example photo | N | N | Y | ? | P | Y | dK Y | Have ch4\* | Done (chapter 4 gate pending) |
 | C7 | Search the text inside photos (OCR) | Y | Y | Y | P | N | Y | My Y, Pw Y, dK P | Have ch4\* (plate-style fragments and fuzzy match Planned ch5) | Done (chapter 4 gate pending) (plate-style fragments: 5) |
-| C8 | Search by colour | ? | P | N | Y | Y | N | dK N | Missing | 9 Library completeness |
+| C8 | Search by colour | ? | P | N | Y | Y | N | dK N | Have: a color filter beside search; "red" found 9 of 188 photos (checked in file 12) | Done |
 | C9 | Saved searches | N | N | N | ? | P | ? | Lr cloud Y, dK Y | Part: a smart album saves a rule, including a text term | 9 Library completeness |
 | C10 | Multilingual search | P | P | Y (multilingual and SigLIP2 encoders selectable; changing the encoder re-embeds the library) | ? | ? | ? | Lr cloud Y, QN P | Missing (phrases and encoders are English; per-language title files are Planned ch5) | 10 Understanding add-ons |
 | C11 | Search filters grouped with AND and OR, include and exclude sets, numeric ranges, file size | ? | ? | Y (search v2, v3.2) | ? | ? | ? | not checked | Part: smart-album rules nest all and any; the search box has flat filters. Saving a search as a smart album (row C9) closes it | 9 Library completeness |
@@ -232,7 +234,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | E1 | Map of photos | Y | P | Y | Y | P | Y | all | Have ch4\* | Done (chapter 4 gate pending) |
 | E2 | Browse by country, region, city | ? | P | P | P | P | Y | Sy Y, QN Y, NC Y | Have ch4\* | Done (chapter 4 gate pending) |
 | E3 | Reverse-geocoded place names, offline | Y | Y | Y | ? | P | Y | NC Y, dK Y | Have ch4\* (GeoNames data) | Done (chapter 4 gate pending) |
-| E4 | Trips detected automatically | Y | Y | N | P | P | Y (events) | Am Y | Planned ch5 | 5 Advanced gallery |
+| E4 | Trips detected automatically | Y | Y | N | P | P | Y (events) | Am Y | Part: an Events and trips page found 3 events in the file 12 set; trips by place were not checked | 5 Advanced gallery |
 | E5 | GPS tracks (video, GPX) drawn on the map | N | P | N | ? | N | N | dK P, Lr Classic P | Have ch4\* | Done (chapter 4 gate pending) |
 | E6 | A video played beside a moving map marker | N | N | ? | ? | ? | ? | none found | Have ch4\* | Done (chapter 4 gate pending) |
 | E7 | Home place detected | ? | ? | ? | ? | ? | ? | none found | Planned ch5 | 5 Advanced gallery |
@@ -243,7 +245,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
-| F1 | Automatic events from time and place | P | Y | P | P | Y | Y | QN Y, My Y | Planned ch5 | 5 Advanced gallery |
+| F1 | Automatic events from time and place | P | Y | P | P | Y | Y | QN Y, My Y | Have: events from time and place; 3 found in the file 12 set (checked in file 12) | Done |
 | F2 | Holiday events from the region | Y | ? | ? | ? | ? | ? | none found | Planned ch5 | 5 Advanced gallery |
 | F3 | Birthday events and memories | ? | ? | Y | Y | ? | ? | dK P | Planned ch5 | 5 Advanced gallery |
 | F4 | Uses the person's own calendar entries to name or build albums and memories | N | ? | N | N | N | N | none found | Planned ch5 (Google, ICS, CalDAV; read locally) | 5 Advanced gallery |
@@ -258,7 +260,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
-| G1 | On this day | ? | ? | Y | Y | N | Y | Am Y, OD P | Planned ch5 | 5 Advanced gallery |
+| G1 | On this day | ? | ? | Y | Y | N | Y | Am Y, OD P | Have: a Today panel and an on-this-day filter; 6 of 8 re-dated photos listed (checked in file 12) | Done |
 | G2 | Themed memories (person, place, holiday, trip, month, year) | Y | Y | N | Y | P | P | Am Y, OD Y | Planned ch5 | 5 Advanced gallery |
 | G3 | A memory movie with music | Y | Y | N | Y | N | N | dK P | Planned ch5 (slideshow video, music chosen by mood) | 5 Advanced gallery |
 | G4 | A memory made from a typed prompt | Y | P | N | N | N | N | OD P | Planned ch5 | 5 Advanced gallery |
@@ -289,18 +291,18 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | H4 | Albums made automatically (trips, events) | P | Y | P | P | Y | Y | Sy Y, QN Y, Am P | Planned ch5 | 5 Advanced gallery |
 | H5 | Albums nested in folders | Y | ? | ? | ? | ? | ? | dK Y, Pw Y, Sy Y | Missing | 15 Sharing (later) |
 | H6 | Collaborative albums, several contributors | Y | Y | Y | Y | N | Y | Sy Y, Pw Y | Missing | 15 Sharing (later) |
-| H7 | Browse by themes with counts (pets, food, nature, documents) | Y | P | ? | ? | P | Y | QN Y, Sy Y, Am Y | Planned ch5 (the Things screen) | 5 Advanced gallery |
+| H7 | Browse by themes with counts (pets, food, nature, documents) | Y | P | N (Explore lists people, places and memories; checked in file 12) | ? | P | Y | QN Y, Sy Y, Am Y | Have: the Things page (Food 14, Pets 14, City 7, Snow 1 in the file 12 set; checked in file 12) | Done |
 
 ### I. Duplicates, stacks and clean-up
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
 | I1 | Exact-duplicate detection and resolution | Y | N | Y | Y | P | Y | dK Y, My Y, QN Y | Part: groups of the same picture and a same/different decision built (ch4\*); a "keep one, trash the rest" resolution is Planned ch5 only for stacks; the merge of albums, favourite and tags into the kept photo is row I7 | 5 Advanced gallery (the clean-up hub: 9) |
-| I2 | Near-duplicate detection | ? | P | Y | ? | N | Y | dK Y, My Y, QN Y | Planned ch5 (near-copy stacks) | 5 Advanced gallery |
-| I3 | Stacks with a suggested best photo | ? | Y | P | ? | N | ? | Lr Classic Y, My Y, QN Y | Planned ch5 (best pick and the reason; no burst tier) | 5 Advanced gallery |
+| I2 | Near-duplicate detection | ? | P | Y (default cut 0.01 found 0 of 5 re-saved copies; 0.08 found all 5 and 1 wrong pair; file 12) | ? | N | Y | dK Y, My Y, QN Y | Have: near-copy groups; the default cut 0.98 found 0 of 5 re-saved copies, 0.88 found 5 and 5 wrong pairs (checked in file 12) | Done |
+| I3 | Stacks with a suggested best photo | ? | Y | P | ? | N | ? | Lr Classic Y, My Y, QN Y | Have: stacks with a chosen top photo (checked in file 12) | Done |
 | I4 | Culling aids: blur, exposure, closed eyes | N | P | N | ? | P | N | Lr Classic Y, dK Y | Part: sharpness and exposure signals Planned ch5; closed eyes and smiles not built | 5 Advanced gallery |
 | I5 | Screenshots, receipts and documents kept apart | Y | P | N | ? | P | Y | QN Y | Planned ch5 | 5 Advanced gallery |
-| I6 | Clean-up suggestions to free storage | P | Y | P | Y | ? | P | QN Y, Am P | Missing (no review hub for duplicates, stacks, utility photos and large videos) | 9 Library completeness |
+| I6 | Clean-up suggestions to free storage | P | Y | P | Y | ? | P | QN Y, Am P | Part: a Cleanup page lists duplicate files and near copies; large videos and utility photos were not checked in file 12 | 9 Library completeness |
 | I7 | Duplicate resolution that merges albums, favourite, description, location and tags into the kept photo, with a suggested keeper | ? | ? | Y (v2.7; keeper suggested by file size and amount of EXIF) | ? | ? | ? | not checked | Planned later: one undoable transaction; never trashes a photo a trained model used or a lock holds | 9 Library completeness |
 | I8 | An edited copy of a photo stacked with its original | ? | ? | Y (phone edits at upload, v3.3; automatic stacking is on its roadmap) | ? | ? | ? | not checked | Planned later: a stack reason from capture time, camera, software tag and a near-copy vector | 9 Library completeness |
 | I9 | Opt-in: move trashed originals to a quarantine folder (reversible), so clean-up can free disk space | ? | ? | ? | ? | ? | ? | not checked | Missing: the trash never deletes an original today; the policy needs the owner's decision | 9 Library completeness |
@@ -330,17 +332,17 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L1 | Shared albums | Y | Y | Y | Y | P | Y | Sy Y, QN Y, NC Y, Lr Y, My Y, Am Y | Missing | 15 Sharing (later) |
-| L2 | Public share links (password, expiry) | Y | Y | Y | Y | P (no password) | Y | Sy Y, QN Y, Lr Y | Missing | 15 Sharing (later) |
-| L3 | Partner sharing | P | Y | Y | P | N | Y | Sy N | Missing | 15 Sharing (later) |
+| L1 | Shared albums | Y | Y | Y | Y | P | Y | Sy Y, QN Y, NC Y, Lr Y, My Y, Am Y | Part: album roles viewer, contributor and editor exist; not run with a second account (file 12) | 15 Sharing (later) |
+| L2 | Public share links (password, expiry) | Y | Y | Y | Y | P (no password) | Y | Sy Y, QN Y, Lr Y | Have: links with expiry, optional password and place-blurring choices; opened without signing in (checked in file 12) | Done |
+| L3 | Partner sharing | P | Y | Y | P | N | Y | Sy N | Part: a Partners screen and route exist; not run with a second account (file 12) | 15 Sharing (later) |
 | L4 | A shared family library | Y | P | P | Y | N | Y | Am Y, My Y | Missing | 15 Sharing (later) |
-| L5 | Several user accounts | N | P | Y | Y | P | Y | Sy Y, QN Y, NC Y, Pw Y | Missing (no authentication, an owner decision for now) | 13 Accounts (later) |
-| L6 | Roles and permissions | N | P | P | P | P | Y | Pw Y, Sy Y | Missing | 13 Accounts (later) |
-| L7 | Single sign-on (OIDC) | N | ? | Y | ? | Y | Y | Pw Y | Missing | 13 Accounts (later) |
+| L5 | Several user accounts | N | P | Y | Y | P | Y | Sy Y, QN Y, NC Y, Pw Y | Have: accounts made by an administrator with a setup link; a member sees only its own library (checked in file 12) | Done |
+| L6 | Roles and permissions | N | P | P | P | P | Y | Pw Y, Sy Y | Have: administrator and member roles, and viewer, contributor and editor roles on albums (checked in file 12) | Done |
+| L7 | Single sign-on (OIDC) | N | ? | Y | ? | Y | Y | Pw Y | Part: a single sign-on button exists; single sign-on was not set up on the install used in file 12 | 13 Accounts (later) |
 | L8 | Comments and likes on shared items | ? | Y | ? | Y | ? | ? | Lr Y, Pw Y | Missing | 15 Sharing (later) |
 | L9 | Guest uploads to an album | ? | Y | Y | Y | N | N | Sy Y | Missing | 15 Sharing (later) |
-| L10 | API keys with scoped permissions | N | ? | Y (fine-grained permissions, v1.135) | ? | ? | ? | not checked | Planned later (accounts) | 13 Accounts (later) |
-| L11 | Per-user storage quota | ? | Y | Y (quota also synced from the sign-in provider, v3.3) | ? | ? | ? | not checked | Planned later (accounts) | 13 Accounts (later) |
+| L10 | API keys with scoped permissions | N | ? | Y (fine-grained permissions, v1.135) | ? | ? | ? | not checked | Have: scoped API keys (checked in file 12) | Done |
+| L11 | Per-user storage quota | ? | Y | Y (quota also synced from the sign-in provider, v3.3) | ? | ? | ? | not checked | Part: a quota field exists on a new account; enforcement was not checked in file 12 | 13 Accounts (later) |
 | L12 | Passkeys and a list of signed-in sessions | Y | Y | Y (passkeys, v3.4) | ? | ? | ? | not checked | Planned later (accounts) | 13 Accounts (later) |
 | L13 | Email notifications for album invites and new items | ? | Y | Y | ? | ? | ? | not checked | Planned later (sharing) | 15 Sharing (later) |
 | L14 | User groups for sharing | ? | ? | P (planned on its roadmap) | ? | ? | ? | not checked | Planned later (sharing) | 15 Sharing (later) |
@@ -354,8 +356,8 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
-| M1 | Native iOS app | Y | Y | Y | Y | N | P | Sy Y, QN Y, Lr Y, My Y, Am Y | Missing | 16 Phone app: backup (later) |
-| M2 | Native Android app | N | Y | Y | Y | N | P | Sy Y, QN Y, Lr Y, My Y, Am Y | Missing | Parked (only on the owner's word) |
+| M1 | Native iOS app | Y | Y | Y | Y | N | P | Sy Y, QN Y, Lr Y, My Y, Am Y | Part: an iPhone app exists as a test build (`docs/PHONE.md`); not in the App Store yet | 16 Phone app: backup (later) |
+| M2 | Native Android app | N | Y | Y | Y | N | P | Sy Y, QN Y, Lr Y, My Y, Am Y | Part: an Android app exists as a debug build (`docs/PHONE.md`); not in Google Play yet | Parked (only on the owner's word) |
 | M3 | Background backup from the phone | Y | Y | Y | Y | P (third-party) | P | Sy Y, QN Y, My Y, Am Y | Missing | 16 Phone app: backup (later) |
 | M4 | Offline or on-device cache on the phone | Y | ? | Y | ? | ? | P | Sy Y, My Y | Missing | 16 Phone app: backup (later) |
 | M5 | Desktop app | Y | N | N | Y | N | N | dK Y, Lr Y, My Y, Am Y | Missing (an end goal, not now) | Parked (only on the owner's word) |
@@ -399,7 +401,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | O5 | A documented public API | N | ? | Y | P | Y | Y | Pw Y | Have (OpenAPI generated from the code) | Done |
 | O6 | Workflows, rules or webhooks for automation | N | ? | Y (triggers: asset created, metadata read, text read, tagged; filters; actions; webhook; WASM plugins) | ? | N | N | dK P | Part: smart-album rules and S3 event sources; no user-defined workflows. Planned later: declarative rules with a closed action list, every action undoable and subject to exclusions, a webhook behind an allow-list | 9 Library completeness |
 | O7 | Print orders or photo books | ? | P | ? | ? | ? | ? | Am Y, dK P, My P | Missing | 12 Prints |
-| O8 | Import from other services | Y | P | P (iCloud import is on its roadmap) | Y | Y | Y | Sy Y, NC Y | Part: reads sidecars and XMP; no Takeout or Immich import | 9 Library completeness |
+| O8 | Import from other services | Y | P | P (iCloud import is on its roadmap) | Y | Y | Y | Sy Y, NC Y | Have: Google Takeout and Immich importers and an Imports page; the Immich import passed gate row 9.3 on Immich v3.4.2 (file 12) | Done |
 | O9 | Print-ready outputs with no provider: image packs sized for common print sizes at 300 dpi, contact sheets | ? | ? | ? | ? | ? | ? | dK P, My P | Planned later | 12 Prints |
 | O10 | Photo book layout from a memory or an album (pages, picture boxes, captions) as a print-ready PDF per provider profile | Y | P | ? | ? | ? | ? | Am Y | Planned later: no face box cut, excluded people never in a book | 12 Prints |
 | O11 | Order prints and books through a print provider (Prodigi first, then Lulu), with consent per order | Y | P | ? | ? | ? | ? | Am Y | Planned later: the images leave the host, so each order asks first | 12 Prints |
@@ -413,7 +415,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | P3 | New photos processed incrementally | Y | ? | Y | ? | Y | Y | NC Y | Have | Done |
 | P4 | Model hardware beyond NVIDIA: AMD, Intel, Arm, Rockchip, Apple | ? | ? | Y (CUDA, TensorRT-RTX, ROCm, OpenVINO, Arm NN, RKNN, CoreML) | ? | P | Y | not checked | Missing (not planned; NVIDIA first, a CPU fallback is a packaging question) | Not planned |
 | P5 | Thumbnails resampled in linear light, proved by a golden-image test | ? | ? | Y (v3.3) | ? | ? | ? | not checked | Planned later | 9 Library completeness |
-| P6 | A measured side-by-side speed and output comparison with another photo app on the same public photo sets and the same hardware | N/A | N/A | Y (the app compared) | ? | ? | ? | not checked | Planned later: a written plan exists and has not been run | 6 Deployable package |
+| P6 | A measured side-by-side speed and output comparison with another photo app on the same public photo sets and the same hardware | N/A | N/A | Y (the app compared) | ? | ? | ? | not checked | Part: file 12 compares features and results on 188 public photos; no speed comparison yet | 6 Deployable package |
 
 ### Q. AI model training and curation (what the photo apps do not do)
 
@@ -428,10 +430,10 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
-| R1 | Library health report: files unknown to the app, records whose file is gone, checksum mismatches, nightly | N | N | Y (v3.0; checksum pass has a time limit so it finishes over days) | ? | ? | ? | not checked | Planned later: originals are read-only and hash-addressed, so this is a sampled compare | 9 Library completeness |
+| R1 | Library health report: files unknown to the app, records whose file is gone, checksum mismatches, nightly | N | N | Y (v3.0; checksum pass has a time limit so it finishes over days) | ? | ? | ? | not checked | Part: a Health page and route exist; a new library showed no report run (file 12) | 9 Library completeness |
 | R2 | Jobs page: per-queue pause, resume, clear failed, run for all or only missing | N | N | Y (per-queue concurrency settings too) | ? | ? | ? | not checked | Planned later: status first, then pause and retry through the queue's own controls | 9 Library completeness |
 | R3 | Maintenance mode that refuses writes while a restore runs, with a restore screen | N | N | Y (restore from the web, v2.5) | ? | ? | ? | not checked | Planned later: fail closed during restore | 11 Backup |
-| R4 | Server statistics: photo counts, storage, upload heatmap | N | N | Y (v3.0) | ? | ? | ? | not checked | Planned later: a facts card and a health page | 9 Library completeness |
+| R4 | Server statistics: photo counts, storage, upload heatmap | N | N | Y (v3.0) | ? | ? | ? | not checked | Part: a Statistics page exists; it is empty until "Compute now" is pressed (file 12) | 9 Library completeness |
 | R5 | One-click installs: NAS platforms, Helm, a compose builder | N | N | Y | ? | ? | ? | not checked | Part: a one-line installer and compose files; no NAS app templates | 6 Deployable package |
 | R6 | Content security policy and referrer policy shipped in the front proxy | N | N | Y (configurable since v2.7) | ? | ? | ? | not checked | Planned later | 6 Deployable package |
 | R7 | Hardening checks for accounts and sharing: minimal link metadata, a webhook allow-list, symlinks not followed, escaped template variables, a plain note on faces and the law | ? | ? | Y (v3.4 list) | ? | ? | ? | not checked | Planned later: review checklists of the accounts and sharing chapters | 13 Accounts (later) |
