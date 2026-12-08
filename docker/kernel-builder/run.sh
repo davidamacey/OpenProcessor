@@ -6,6 +6,7 @@
 #
 # Usage: docker/kernel-builder/run.sh fetch
 #        docker/kernel-builder/run.sh <kernels args>     e.g. build ncopy
+#                                                             frame-cubins   (NVRTC, no GPU)
 #                                                             check --rebuild
 #        docker/kernel-builder/run.sh -h | --help
 #
