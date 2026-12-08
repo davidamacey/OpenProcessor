@@ -45,6 +45,11 @@ ignored = ["gpu_kernels_ptx_sm75", "gpu_kernels_ptx_sm80", "gpu_kernels_ptx_sm12
 name = "kernels_gpu"
 required-features = ["kernels"]
 
+# The device legs of the elementwise, gelu and norm areas (tests/gpu/main.rs): the same switches.
+[[test]]
+name = "gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The tolerance file and the agreement metrics the numerics tests judge the emulations with.
 gpu_parity = { path = "../gpu_parity" }

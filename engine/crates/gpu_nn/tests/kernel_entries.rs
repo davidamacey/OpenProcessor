@@ -1,15 +1,18 @@
-//! The host's entry points against the manifest and the tolerance file: a kernel the host looks up
-//! is one the manifest lists and the tolerance file has a row for.
+//! The host's entry points against the manifest and the tolerance file: for every area the entries
+//! the host looks up are exactly the manifest's, and each has a tolerance row.
 
 #![expect(
     clippy::unwrap_used,
     reason = "helper functions outside #[test] fns: a malformed manifest must fail the test"
 )]
 
+use std::collections::BTreeSet;
+
+use cudakit::KernelArea;
 use gpu_nn::kernels::NnKernels;
 use toml_edit::{DocumentMut, Item};
 
-fn entry_points_of(area: &str) -> Vec<String> {
+fn entry_points_of(area: &str) -> BTreeSet<String> {
     let manifest: DocumentMut = include_str!("../../../kernels/manifest.toml")
         .parse()
         .unwrap();
@@ -28,17 +31,41 @@ fn entry_points_of(area: &str) -> Vec<String> {
 }
 
 #[test]
-fn every_host_entry_point_is_listed_in_the_manifest_and_has_a_tolerance_row() {
+fn every_area_the_manifest_lists_has_a_host_enum_variant_and_the_reverse() {
+    let manifest: DocumentMut = include_str!("../../../kernels/manifest.toml")
+        .parse()
+        .unwrap();
+    let listed: BTreeSet<String> = manifest["area"]
+        .as_array_of_tables()
+        .unwrap()
+        .iter()
+        .map(|table| table["name"].as_str().unwrap().to_owned())
+        .collect();
+    let known: BTreeSet<String> = NnKernels::ALL
+        .iter()
+        .map(|area| area.name().to_owned())
+        .collect();
+    assert_eq!(listed, known);
+}
+
+#[test]
+fn the_host_looks_up_exactly_the_entry_points_of_the_manifest_and_each_has_a_tolerance_row() {
     let tolerances: DocumentMut = include_str!("../../../kernels/tolerances.toml")
         .parse()
         .unwrap();
-    for (area, name) in [(NnKernels::Copy, "ncopy")] {
-        let listed = entry_points_of(name);
-        for entry in area.host_entry_points() {
-            assert!(
-                listed.iter().any(|l| l == entry),
-                "{entry} is not in the manifest"
-            );
+    for area in NnKernels::ALL {
+        let host: BTreeSet<String> = area
+            .host_entry_points()
+            .iter()
+            .map(|entry| (*entry).to_owned())
+            .collect();
+        assert_eq!(
+            host,
+            entry_points_of(area.name()),
+            "{}: the launcher and the manifest list different kernels",
+            area.name()
+        );
+        for entry in &host {
             assert!(
                 tolerances["kernels"].get(entry).is_some(),
                 "{entry} has no tolerance row"
