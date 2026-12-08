@@ -4588,7 +4588,7 @@ EOF
         [[ "$ENCODER_SETS_INSTALLED" == both ]] && MODEL_SETUP_BOTH_ENCODERS=1
         export OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS
         if [[ -n "$prev_encoder" && "$prev_encoder" != "$OP_CORE_ENCODER" ]]; then
-            log_warn "the library encoder changes from ${prev_encoder} to ${OP_CORE_ENCODER}: each library needs a re-embed (POST /curation/projects/{project}/library/encoder/re_embed), not a re-ingest. The ${prev_encoder} models stay exported and loaded, so the old vectors can still be read until the re-embed is done"
+            log_warn "the library encoder changes from ${prev_encoder} to ${OP_CORE_ENCODER}: each library needs a re-embed (POST /curation/projects/{project}/library/encoder/re_embed), not a re-ingest. The ${prev_encoder} models stay exported and load on demand, so the old vectors can still be read until the re-embed is done"
         fi
         env_set OP_GPU_LABELS "$(printf '%s\n' "$raw_gpus" | gpu_labels)"
         env_set OP_REQUIRED_MODELS "$(model_setup_required_models "$SELECTED_TIERS")"

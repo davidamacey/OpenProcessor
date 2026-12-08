@@ -25,7 +25,7 @@ Weights you download land in `pytorch_models/`, which both the export and the AP
 `triton-server` runs in explicit model-control mode with
 `--exit-on-error=false`, so a missing engine leaves that one model
 unloaded instead of stopping the server. The default `OP_TRITON_PRELOAD` list
-in `docker-compose.yml` (the models loaded at start; see [Ingest load profile](../operations/ingest-load-profile.mdx)):
+in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face models with faces off and the embedding family `OP_CORE_ENCODER` does not name, which loads on demand; see [Ingest load profile](../operations/ingest-load-profile.mdx)):
 
 | Model | Purpose |
 |---|---|

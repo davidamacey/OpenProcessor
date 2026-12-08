@@ -10,7 +10,7 @@ from src.domain.video_analysis import COPY_FAILED, COPY_FAILED_PARAM
 from src.services.jobs.bound import bound_job_project
 from src.services.library.video.analyse_job import ENGINE_CLIENT, analyse
 from src.services.library.video.analyse_ports import open_ports
-from src.services.models.job_pool import triton_pool_if_on_demand
+from src.services.models.job_pool import triton_pool_for_job
 from src.tasks.runtime.context import JobResult
 
 
@@ -32,7 +32,7 @@ async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
     if VideoEngineSettings.from_env().analyse == 'off':
         return JobResult({'skipped': 'video analysis is off on this server'})
     async with bound_job_project(ctx) as project:
-        with job_triton_pool(await triton_pool_if_on_demand(ctx)):
+        with job_triton_pool(await triton_pool_for_job(ctx)):
             ports = await open_ports(
                 ctx, project, await ctx.client(ENGINE_CLIENT), await ctx.client(PHOTO_ENGINE_CLIENT)
             )

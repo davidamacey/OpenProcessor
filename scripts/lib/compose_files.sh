@@ -22,26 +22,49 @@ compose_env_value() {
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$1"
 }
 
+# compose_inactive_encoder_models DIR: the Triton models of the embedding family OP_CORE_ENCODER does not name, as a
+# space separated list, for an install that has no OP_TRITON_PRELOAD of its own. With encoder pe (the default) they
+# are the MobileCLIP models; with mobileclip they are the PE models, which stay when workspaces need them (the
+# curation tier is installed, or the install has no recorded tiers, as in src/services/models/model_readiness.py).
+# An OP_CORE_ENCODER that is neither prints nothing (the API refuses to start with it).
+compose_inactive_encoder_models() {
+    local dir="$1" tiers
+    case "$(compose_setting "$dir" OP_CORE_ENCODER | tr '[:upper:]' '[:lower:]')" in
+        '' | pe) model_setup_group_models mobileclip ;;
+        mobileclip)
+            tiers="$(compose_setting "$dir" OP_TIERS)"
+            [[ -z "$tiers" || ",${tiers// /}," == *,curation,* ]] || model_setup_group_models pe
+            ;;
+        *) ;;
+    esac
+}
+
 # compose_triton_preload DIR: the OP_TRITON_PRELOAD value an install needs when neither its .env nor the
-# shell sets one. With faces off (OP_FACES_ENABLED=false) it is docker-compose.yml's default list
-# without the face models, so Triton never loads them; otherwise it prints nothing and the compose
-# default applies as written. The default list is read from docker-compose.yml itself, so the file
-# stays the one place that names it (a compose file that has no such default prints nothing).
+# shell sets one: docker-compose.yml's default list without the models the install never calls. Those are the
+# face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
+# does not name (compose_inactive_encoder_models): the active family stays resident and the other loads through
+# Triton's model control API when a call needs it (src/clients/model_residency.py, inactive_encoder_models;
+# Triton user guide, "Model Management", explicit mode), so its engines no longer hold card memory all day.
+# It prints nothing when no model is left out and the compose default applies as written. The default list is
+# read from docker-compose.yml itself, so the file stays the one place that names it (a compose file that has
+# no such default prints nothing).
 compose_triton_preload() {
-    local dir="$1" env_file="$1/.env" list face_models name
+    local dir="$1" env_file="$1/.env" list left_out="" name
     local -a names=() kept=()
     [[ -z "${OP_TRITON_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_TRITON_PRELOAD)" ]] || return 0
     case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
-        0 | false | no | off) ;;
-        *) return 0 ;;
+        0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
+        *) ;;
     esac
+    left_out+=" $(compose_inactive_encoder_models "$dir")"
     list="$(sed -n -E 's/^ *- OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
     [[ -n "$list" ]] || return 0
-    face_models=" $(model_setup_group_models faces) "
+    left_out+=" "
     IFS=',' read -ra names <<< "$list"
     for name in "${names[@]}"; do
-        [[ "$face_models" == *" ${name} "* ]] || kept+=("$name")
+        [[ "$left_out" == *" ${name} "* ]] || kept+=("$name")
     done
+    ((${#kept[@]} < ${#names[@]})) || return 0
     (
         IFS=','
         echo "${kept[*]}"

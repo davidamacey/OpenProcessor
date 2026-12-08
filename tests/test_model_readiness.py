@@ -473,3 +473,102 @@ async def test_readiness_refuses_an_ocr_model_with_a_float_input(
     assert ok is False
     assert 'paddleocr_rec_trt_uint8' in detail
     assert bad[0]['state'] == 'MISCONFIGURED'
+
+
+MOBILECLIP = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
+
+
+@pytest.fixture
+def _both_built_pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``--encoder both`` with PE serving: the installer requires both families, Triton preloads PE only."""
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe', raising=False)
+    monkeypatch.setenv(
+        'OP_REQUIRED_MODELS', f'pe_image_encoder,pe_crop_encoder,{",".join(MOBILECLIP)}'
+    )
+    monkeypatch.delenv('OP_TRITON_ON_DEMAND', raising=False)
+    monkeypatch.delenv('OP_TRITON_PRELOAD', raising=False)
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
+def test_the_inactive_family_passes_when_unloaded_whatever_the_switch_says() -> None:
+    required = mr.required_model_names()
+    index = [
+        _entry('pe_image_encoder', 'READY'),
+        _entry('pe_crop_encoder', 'READY'),
+        *(_entry(n, 'UNAVAILABLE', 'unloaded') for n in MOBILECLIP),
+    ]
+    assert mr.unloaded_ok_model_names(required) == list(MOBILECLIP)
+    assert mr.models_not_ready(index, required, [], mr.unloaded_ok_model_names(required)) == []
+    assert mr.unserved_models(index, required) == ([], list(MOBILECLIP))
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
+def test_the_active_family_is_never_excused_for_being_unloaded() -> None:
+    required = mr.required_model_names()
+    index = [
+        _entry('pe_image_encoder', 'UNAVAILABLE', 'unloaded'),
+        _entry('pe_crop_encoder', 'READY'),
+        *(_entry(n, 'READY') for n in MOBILECLIP),
+    ]
+    bad, unloaded = mr.unserved_models(index, required)
+    assert [b['name'] for b in bad] == ['pe_image_encoder']
+    assert unloaded == []
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
+@pytest.mark.parametrize(
+    ('state', 'reason'),
+    [('LOADING', ''), ('UNLOADING', ''), ('UNAVAILABLE', 'failed to load: no plan')],
+)
+def test_the_inactive_family_keeps_loading_and_failing_models_not_ready(
+    state: str, reason: str
+) -> None:
+    """A model on its way up is waited for ("models still loading"), a broken one is refused."""
+    required = mr.required_model_names()
+    index = [
+        _entry('pe_image_encoder', 'READY'),
+        _entry('pe_crop_encoder', 'READY'),
+        _entry(MOBILECLIP[0], 'READY'),
+        _entry(MOBILECLIP[1], state, reason),
+    ]
+    bad, _unloaded = mr.unserved_models(index, required)
+    assert [b['name'] for b in bad] == [MOBILECLIP[1]]
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
+def test_an_inactive_model_that_is_not_in_the_repository_is_refused_cleanly() -> None:
+    """Never built: Triton does not list it, so it is MISSING, not something to wait for or to load."""
+    required = mr.required_model_names()
+    index = [_entry('pe_image_encoder', 'READY'), _entry('pe_crop_encoder', 'READY')]
+    bad, unloaded = mr.unserved_models(index, required)
+    assert {b['name']: b['state'] for b in bad} == dict.fromkeys(MOBILECLIP, 'MISSING')
+    assert unloaded == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('_both_built_pe_core')
+async def test_ready_stays_green_while_the_inactive_family_is_unloaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.routers import health
+    from src.services.models import triton_control
+
+    required = mr.required_model_names()
+    asked: list[str] = []
+
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [
+            _entry(n, 'UNAVAILABLE', 'unloaded') if n in MOBILECLIP else _entry(n, 'READY')
+            for n in required
+        ]
+
+    async def config(_self: object, name: str) -> dict[str, object]:
+        asked.append(name)
+        return _config(['3', '224', '224'])
+
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    ok, detail, bad = await health._probe_required_models()
+    assert (ok, bad) == (True, [])
+    assert MOBILECLIP[0] in detail
+    assert not set(MOBILECLIP) & set(asked), 'an unloaded model has no configuration to read'

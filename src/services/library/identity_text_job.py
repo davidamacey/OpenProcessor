@@ -35,7 +35,7 @@ from src.services.detection.cascade_detect.ocr_recognizer import (
 from src.services.detection.region_text_read import model_installed
 from src.services.jobs.bound import bound_job_project
 from src.services.library import identity_text_pass as passes
-from src.services.models.job_pool import triton_pool_if_on_demand
+from src.services.models.job_pool import triton_pool_for_job
 from src.services.periodic.runner import start_job_or_busy
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
@@ -140,7 +140,7 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
         }
         counts = {**_empty_counts(), **saved.get('counts', {})}
         engine = await ctx.client(ENGINE_CLIENT)
-        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_if_on_demand(ctx)):
+        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_for_job(ctx)):
             outcome = await _walk(ctx, project, plan, state, counts)
         if outcome is not None:
             return outcome

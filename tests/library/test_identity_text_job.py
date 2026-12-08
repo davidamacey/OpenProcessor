@@ -125,7 +125,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         'photos_needing': needing,
         'open_run': open_run,
         'finish_run': finish_run,
-        'triton_pool_if_on_demand': no_triton,
+        'triton_pool_for_job': no_triton,
     }.items():
         monkeypatch.setattr(job, name, fake)
     monkeypatch.setattr(job.passes, 'make_plan', make_plan)
