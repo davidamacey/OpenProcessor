@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections_stub import keyword, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -83,13 +84,15 @@ def test_new_keywords_are_made_at_the_top_and_inside_another(stub, page, app_url
     dialog.get_by_test_id('keyword-name').fill('Food')
     dialog.get_by_test_id('keyword-save').click()
     expect(_row(page, 'Food')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1] == ('POST', 'keywords', {'name': 'Food', 'parent_id': None})
+    wait_for_write(
+        page, c.writes, lambda w: w == ('POST', 'keywords', {'name': 'Food', 'parent_id': None})
+    )
     _menu(page, 'Animals', 'Add a keyword inside')
     inside = page.get_by_role('dialog', name='New keyword inside Animals')
     inside.get_by_test_id('keyword-name').fill('Dogs')
     inside.get_by_test_id('keyword-save').click()
     expect(_row(page, 'Dogs')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1][2] == {'name': 'Dogs', 'parent_id': 'k-animals'}
+    wait_for_write(page, c.writes, lambda w: w[2] == {'name': 'Dogs', 'parent_id': 'k-animals'})
 
 
 def test_a_keyword_is_renamed(stub, page, app_url):
@@ -101,7 +104,11 @@ def test_a_keyword_is_renamed(stub, page, app_url):
     dialog.get_by_test_id('keyword-name').fill('Birthdays')
     dialog.get_by_test_id('keyword-save').click()
     expect(_row(page, 'Birthdays')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1] == ('PATCH', 'k-birthday', {'name': 'Birthdays', 'parent_id': None})
+    wait_for_write(
+        page,
+        c.writes,
+        lambda w: w == ('PATCH', 'k-birthday', {'name': 'Birthdays', 'parent_id': None}),
+    )
 
 
 def test_deleting_asks_first_and_a_parent_is_refused_in_the_servers_words(stub, page, app_url):
@@ -115,7 +122,7 @@ def test_deleting_asks_first_and_a_parent_is_refused_in_the_servers_words(stub, 
     _menu(page, 'Birthday', 'Delete keyword')
     dialog.get_by_role('button', name='Delete keyword').click()
     expect(_row(page, 'Birthday')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1] == ('DELETE', 'k-birthday', None)
+    wait_for_write(page, c.writes, lambda w: w == ('DELETE', 'k-birthday', None))
     _menu(page, 'Travel', 'Delete keyword')
     dialog.get_by_role('button', name='Delete keyword').click()
     expect(page.get_by_text('This keyword has keywords inside it.')).to_be_visible()
