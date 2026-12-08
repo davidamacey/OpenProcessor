@@ -527,48 +527,83 @@ answer, except where marked **blocking**.
 1. **What "the same as v0.7.0" means** (research Q1). *Recommended:* bit-identical around the models (as
    now), a stated tolerance against a frozen FP32 reference for the networks, today's agreement gates
    against Triton for the product; our own outputs bit-identical run to run (§7).
+   *Answered 8 Dec 2026: recommendation taken.*
+
 2. **Build on the outside `cudakit` crate and move our workspace to its cudarc copy** (research Q2,
    change R1). *Recommended: yes*; exact pins, one author. **Blocking for phase 0.**
+   *Answered 8 Dec 2026: recommendation taken. Cudakit, the same crate the sibling transcription engine uses.*
+
 3. **GPU math libraries**: cuBLASLt for every GEMM and cuDNN as a measured per-layer arm, or our own GEMMs
    too (runtime question a). *Recommended: cuBLASLt*; own GEMMs (about 150 MB image instead of 750 MB) only
    where measured faster.
+   *Answered 8 Dec 2026: recommendation taken.*
+
 4. **Share code with the sibling transcription project**: copy designs and code now, extract a shared
    crate after both engines use it (research Q3). *Recommended: copy now, extract later.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 5. **Licence and publishing of the generic crates** (`gpu_sched`, `gpu_parity`, `gpu_nn`,
    `gpu_kernels_ptx_*`, `gpu_runtime`, `gpu_video`, `gpu_track`, `yolors`) (Q-N2): AGPL now, Apache-2.0 for
    leaf crates as the sibling did, publish on crates.io or a separate repository later? *Recommended: AGPL,
    `publish = false` now; decide Apache-2.0 and publishing when a shared crate is extracted.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 6. **Turing cards such as the cloud T4** (Q-N1): ship an sm75 correctness tier, or Ampere and newer only.
    *Recommended: the sm75 tier, judged on correctness, since the cloud plan lists `g4dn`.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 7. **Short GPU holds for kernel lanes** (runtime question b), an exception to "no GPU in lanes": at most
    10 minutes through `oplock.sh`, kernel and model tiers only. *Recommended: yes for those tiers; timing
    stays in the windows.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 8. **Two quiet windows**: W0 (baseline and decision spikes, about six holds, includes the sam3rs spike)
    and WG (gates, about nine holds), each booked with the peer sessions. *Recommended: yes.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 9. **SAM 3 weights source** (sam3rs Q1): official gated `facebook/sam3` with a token, or the no-token
    mirror. *Recommended: official by default, three sha256 values we compute pinned, mirror as a fallback
    behind the same hashes; the installer shows the SAM licence and records acceptance.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 10. **A 0.5 minimum segmenter score as a product change** (sam3rs Q2), unless upstream adds a per-call
     threshold. *Recommended: yes; range, stored-target check, contracts, UI slider and docs change together.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 11. **Upstream issues and small PRs** on sam3rs (threshold, image-only load, text-feature reuse, device
     input, building on cudakit, sm_86 cubins) and cudakit (sam3rs Q3). *Recommended: yes, from public
     information only.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 12. **Crop JPEGs on the GPU** (F9): drop the rule that crop JPEGs are byte-equal to OpenCV, judged by the
     rung-4 agreement instead. *Recommended: yes* (removes a CPU resize and encode that is part of today's
     74.7 to 266 ms of host CPU per 20 MP photo).
+   *Answered 8 Dec 2026: recommendation taken.*
+
 13. **ICC colour on the GPU with a 33^3 table** (F11) instead of a 48 MiB 2^24 table built on the CPU per
     profile; breaks byte parity with Pillow/lcms2. *Recommended: yes, with a colour-difference bar.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 14. **Video playback and transcode**: keep the ffmpeg child driven by Celery jobs in v0.8.0 (§6.8), or move
     it into the engine now. *Recommended: keep; decode-once video is a later, measured option.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 15. **The RV6 tracker purity case** (pending since 3 Dec) sets which truth the video gate reads.
     *Recommended: the gate requires "not worse than NvDCF" on either reading, so it need not wait.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 16. **The older v0.8.0 feature plan** (`v070_rebuild/10_v080_platform_breadth.md`): move it to v0.9.0, since
     v0.8.0 is the Rust speed release. *Recommended: yes.*
+   *Answered 8 Dec 2026: recommendation taken.*
+
 17. **Promoted models of the v9, v10 and v12 families** (research Q8): native YOLO26 and YOLO11 (detect,
     then segment and pose heads), v5u and v8 almost free; v9, v10 and v12 would lose serving when Triton
     goes. Build their blocks in phase 4, refuse them with a clear reason, or keep `gpu_trt` for them.
     *Recommended: refuse with a reason until asked, since no shipped model uses them.* **Blocking for
     phase 5.**
+   *Answered 8 Dec 2026: recommendation taken. Refuse v9, v10 and v12 promoted models with a clear reason.*
+
+**Owner answers of 8 Dec 2026:** all 17 questions take the recommendation. Q2 is yes (`cudakit` 0.3.0). Q17 is to refuse promoted v9, v10 and v12 models with a clear reason. Nothing is blocking now.
 
 **Decided here** (from the owner's direction of 6 to 8 Dec and standing rules; the owner may overrule):
 one crate per model family, `yolors` first (Q-N4, research Q5); PE right after the first detector (research
