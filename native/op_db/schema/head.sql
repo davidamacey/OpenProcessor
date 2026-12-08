@@ -1,4 +1,4 @@
--- alembic revision: 0069_near_folds_fence
+-- alembic revision: 0070_transcript_link_key
 --
 -- PostgreSQL database dump
 --
@@ -3486,7 +3486,7 @@ CREATE TABLE public.deployment_settings (
     revision bigint DEFAULT '1'::bigint NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
-    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text, 'triton_model_residency'::text])))
+    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text, 'triton_model_residency'::text, 'opentranscribe_link'::text])))
 );
 
 

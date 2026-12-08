@@ -266,6 +266,12 @@ async def _faces_entry() -> dict[str, Any]:
     return {'enabled': False, 'stored': stored, 'detail': stored_summary(counts)}
 
 
+async def _opentranscribe_entry() -> dict[str, Any]:
+    """The ``services.opentranscribe`` report: it reads the stored link, a database read with no caller."""
+    with system_actor('readiness probe'):
+        return await transcript_link.health_entry()
+
+
 async def readiness_payload() -> tuple[int, dict[str, Any]]:
     """Probe every dependency in turn (no fan-out); build the payload. ``/ready`` serves it and so
     does the curation ``system/status`` route.
@@ -307,7 +313,7 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
         }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()
-    services['opentranscribe'] = await transcript_link.health_entry()
+    services['opentranscribe'] = await _opentranscribe_entry()
     services['disk'] = await _disk_entry()
     all_ok = all_ok and services['disk']['ok']
     services['maintenance'] = _maintenance_entry()

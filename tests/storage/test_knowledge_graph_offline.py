@@ -72,7 +72,7 @@ def test_the_revision_follows_the_ingest_source_errors_index_and_is_the_head() -
     assert module.revision == '0051_knowledge_graph'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0050_ingest_source_errors_index'
-    # later revisions chain after it; 0069_near_folds_fence is the head now
+    # later revisions chain after it; 0070_transcript_link_key is the head now
     assert code_head() == HEAD
     assert (
         ScriptDirectory.from_config(migrate.alembic_config())
