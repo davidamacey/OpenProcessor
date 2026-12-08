@@ -186,6 +186,8 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Security
 
+- The docs site's dependency lock moves to fixed releases of cross-spawn, websocket-driver, ws, http-proxy-middleware and
+  dompurify, which clears the fifteen high and critical findings in the release scan.
 - Every route asks who is calling; a route nobody classified is closed. CORS allows your own address and the product's loopback
   ports, not the whole LAN, and the front believes a forwarded client address only from Cropwright.
 - The image routes serve only images the project ingested. A library no longer answers the workspace routes that read its photos,
