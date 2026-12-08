@@ -7,16 +7,16 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # the corpus of native/frame_engine/tests/golden/formats holds exact bytes (tests hash them)
+      # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them)
       - id: trailing-whitespace
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/)
       - id: end-of-file-fixer
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/)
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
         # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
-        # engine checks them itself with yaml-cpp (native/video_engine/src/pipeline/config_check.cpp).
-        exclude: ^(native/video_engine/(configs|tests/fixtures/configs)/.*\.yml|deploy/helm/[^/]+/templates/.*)$
+        # engine checks them itself with yaml-cpp (engine/video_engine/src/pipeline/config_check.cpp).
+        exclude: ^(engine/video_engine/(configs|tests/fixtures/configs)/.*\.yml|deploy/helm/[^/]+/templates/.*)$
       - id: check-json
       - id: check-toml
       - id: check-added-large-files
@@ -60,14 +60,14 @@ repos:
         types: [python]
         files: ^(src|scripts|docker|export)/
 
-  # The video engine's C++ and proto (native/video_engine/, CMake, not a Cargo member): clang-format
+  # The video engine's C++ and proto (engine/video_engine/, CMake, not a Cargo member): clang-format
   # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: v23.1.5
     hooks:
       - id: clang-format
         types_or: [c++, c, proto]
-        files: ^native/video_engine/.*\.(cpp|hpp|h|proto)$
+        files: ^engine/video_engine/.*\.(cpp|hpp|h|proto)$
 
   # YAML style and structure (compose files, workflows, monitoring, configs), with the rules of
   # .yamllint.yaml. check-yaml above only proves the file parses. https://yamllint.readthedocs.io/
@@ -179,11 +179,11 @@ repos:
         files: ^(src|scripts)/.*\.py$
 
       - id: check-crate-layering
-        name: Crate layering (native/ workspace crates depend only as plan 18a section 2.2 allows)
+        name: Crate layering (engine/ workspace crates depend only as plan 18a section 2.2 allows)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_layering.py --crates'
         language: system
         pass_filenames: false
-        files: ^native/(.*/)?Cargo\.toml$|^scripts/codegen/check_layering\.py$
+        files: ^engine/(.*/)?Cargo\.toml$|^scripts/codegen/check_layering\.py$
 
       # Both ratchets run ruff from the project interpreter, so they use the pinned version.
       - id: check-ruff-ratchet
@@ -310,14 +310,14 @@ repos:
         language: system
         files: ^frontend/src/.*\.(js|ts|svelte)$
 
-      # jscpd clone detector over src, scripts, native (Rust) and frontend/src (~1.5 s). Whole-project
+      # jscpd clone detector over src, scripts, engine (Rust) and frontend/src (~1.5 s). Whole-project
       # because a clone is a pair of files, so it takes no filenames.
       - id: check-duplication
         name: No new duplicated code (jscpd ratchet)
         entry: python3 scripts/codegen/check_duplication.py
         language: system
         pass_filenames: false
-        files: ^(src|scripts)/.*\.py$|^native/.*\.rs$|^frontend/(src/.*\.(js|ts|svelte)|eslint\.complexity\.config\.js|package(-lock)?\.json)$|^scripts/codegen/check_duplication\.py$|^scripts/codegen/baselines/duplication\.txt$
+        files: ^(src|scripts)/.*\.py$|^engine/.*\.rs$|^frontend/(src/.*\.(js|ts|svelte)|eslint\.complexity\.config\.js|package(-lock)?\.json)$|^scripts/codegen/check_duplication\.py$|^scripts/codegen/baselines/duplication\.txt$
 
       # Whole-project type check, too slow (~30 s) for every commit: runs on git push.
       - id: frontend-svelte-check
@@ -347,70 +347,70 @@ repos:
         stages: [pre-push]
         files: \.md$|^contracts/|^env\.template$|^docker-compose.*\.yml$
 
-      # The native frame engine (native/, docs/design/v070_rebuild/17_native_engine_plan.md
-      # section 3.1). Scoped to native/ so a Python-only commit pays nothing. `cargo` and
-      # `cargo-deny` come from ~/.cargo/bin; scripts/dev/native_cargo.sh runs each from native/, so
-      # rustup resolves the toolchain native/rust-toolchain.toml pins (directory overrides:
+      # The native frame engine (engine/, docs/design/v070_rebuild/17_native_engine_plan.md
+      # section 3.1). Scoped to engine/ so a Python-only commit pays nothing. `cargo` and
+      # `cargo-deny` come from ~/.cargo/bin; scripts/dev/native_cargo.sh runs each from engine/, so
+      # rustup resolves the toolchain engine/rust-toolchain.toml pins (directory overrides:
       # https://rust-lang.github.io/rustup/overrides.html) and the build goes outside the checkout.
       # Local hooks: https://pre-commit.com/#repository-local-hooks (`files:` selects when a hook
       # runs, `pass_filenames: false` because cargo takes the workspace, not file names).
       - id: cargo-fmt
-        name: cargo fmt --check (native/)
+        name: cargo fmt --check (engine/)
         entry: scripts/dev/native_cargo.sh cargo fmt --all -- --check
         language: system
         pass_filenames: false
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
       - id: cargo-clippy
-        name: cargo clippy -D warnings (native/)
+        name: cargo clippy -D warnings (engine/)
         entry: scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
         language: system
         pass_filenames: false
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
       # rustdoc lints (broken links, bare URLs, bad HTML) are warnings; -D warnings makes them errors
       # (https://doc.rust-lang.org/rustdoc/lints.html). The `missing_docs` check is in clippy above.
       - id: cargo-doc
-        name: cargo doc, warnings denied (native/)
+        name: cargo doc, warnings denied (engine/)
         entry: scripts/dev/native_cargo.sh env 'RUSTDOCFLAGS=-D warnings' cargo doc --workspace --no-deps --locked
         language: system
         pass_filenames: false
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
       - id: cargo-test
-        name: cargo test (native/, no GPU, no network)
+        name: cargo test (engine/, no GPU, no network)
         entry: scripts/dev/native_cargo.sh cargo test --workspace --locked
         language: system
         pass_filenames: false
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
       - id: cargo-deny
-        name: cargo deny licenses, bans, sources (native/)
+        name: cargo deny licenses, bans, sources (engine/)
         entry: scripts/dev/native_cargo.sh cargo deny check licenses bans sources
         language: system
         pass_filenames: false
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
       # Unused and misplaced dependencies, and source files no module reaches (cargo-shear, which parses the
       # sources: https://github.com/Boshen/cargo-shear). Install: `cargo install cargo-shear --locked --version 1.14.1`.
       # It also sees dev-dependencies, which Cargo's own lint does not. The three crates it cannot see (generated
-      # code, a feature pin) are listed with reasons under [workspace.metadata.cargo-shear] in native/Cargo.toml.
+      # code, a feature pin) are listed with reasons under [workspace.metadata.cargo-shear] in engine/Cargo.toml.
       - id: cargo-shear
-        name: cargo shear, unused dependencies and unlinked files (native/)
+        name: cargo shear, unused dependencies and unlinked files (engine/)
         entry: scripts/dev/native_cargo.sh cargo shear --deny-warnings --locked
         language: system
         pass_filenames: false
-        files: ^native/(.*\.rs|.*Cargo\.toml|Cargo\.lock)$
-        exclude: ^native/video_engine/
+        files: ^engine/(.*\.rs|.*Cargo\.toml|Cargo\.lock)$
+        exclude: ^engine/video_engine/
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
-        name: cargo deny advisories (native/, needs network)
+        name: cargo deny advisories (engine/, needs network)
         entry: scripts/dev/native_cargo.sh cargo deny check advisories
         language: system
         pass_filenames: false
         stages: [pre-push]
-        files: ^native/
-        exclude: ^native/video_engine/
+        files: ^engine/
+        exclude: ^engine/video_engine/
 
       # The scale-out chart (deploy/helm): helm lint --strict, helm template and kubeconform on the
       # rendered objects (Kubernetes schemas and the KEDA CRDs). A missing tool fails the hook. The schemas
@@ -473,24 +473,24 @@ repos:
         pass_filenames: false
         files: ^(src/.*\.py|contracts/json/(item_wire|frame_engine_v1|frame_engine_plan_cases|frame_engine_source_cases|job_kinds)\.json|contracts/openapi/(curation|core|library_models)\.json|contracts/ts/(itemWire|classSources|classNames|libraryWire|curationWire)\.ts|scripts/codegen/(export_api_contracts|_contract_runtime|frame_engine_contract|frame_engine_plan_cases|frame_engine_source_cases|job_kinds_contract)\.py)$
 
-      # The Rust duplicate hash (native/op_media) is held to the Python `imohash` package by
+      # The Rust duplicate hash (engine/crates/op_media) is held to the Python `imohash` package by
       # goldens; the generator imports the package, so it runs under the project venv when one exists.
       - id: imohash-goldens-drift
         name: imohash goldens for the Rust port are in sync with the Python package
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/imohash_goldens.py --check'
         language: system
         pass_filenames: false
-        files: ^(native/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements\.txt|native/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
+        files: ^(engine/crates/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements\.txt|engine/crates/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
 
-      # The linear-light rendition goldens (native/frame_engine) are held to the float64 reference.
+      # The linear-light rendition goldens (engine/crates/frame_engine) are held to the float64 reference.
       - id: frame-engine-pixel-goldens-drift
         name: linear-light rendition goldens are in sync with their float64 reference
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_pixel_goldens.py --check'
         language: system
         pass_filenames: false
-        files: ^(native/frame_engine/tests/golden/linear/.*|scripts/codegen/frame_engine_pixel_goldens\.py)$
+        files: ^(engine/crates/frame_engine/tests/golden/linear/.*|scripts/codegen/frame_engine_pixel_goldens\.py)$
 
-      # The engine's quality sums (native/frame_engine, branch `signals`) are held to numpy's
+      # The engine's quality sums (engine/crates/frame_engine, branch `signals`) are held to numpy's
       # integers over run R5's definitions; the generator imports numpy and R5's module, so it runs
       # under the project venv when one exists.
       - id: signals-goldens-drift
@@ -498,7 +498,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_signals_goldens.py --check'
         language: system
         pass_filenames: false
-        files: ^(native/frame_engine/tests/golden/signals\.json|scripts/codegen/frame_engine_signals_goldens\.py|scripts/research/photo_quality/signals\.py)$
+        files: ^(engine/crates/frame_engine/tests/golden/signals\.json|scripts/codegen/frame_engine_signals_goldens\.py|scripts/research/photo_quality/signals\.py)$
 
       # The engine's colour counts (branch `signals`, output `colour_counts`) are held to the palette
       # of src/domain/colours.py: names, prototypes, the 64-level table and the counts of seeded
@@ -508,9 +508,9 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_colour_goldens.py --check'
         language: system
         pass_filenames: false
-        files: ^(native/frame_engine/tests/golden/colours\.json|scripts/codegen/frame_engine_colour_goldens\.py|scripts/codegen/frame_engine_signals_goldens\.py|src/domain/colours\.py)$
+        files: ^(engine/crates/frame_engine/tests/golden/colours\.json|scripts/codegen/frame_engine_colour_goldens\.py|scripts/codegen/frame_engine_signals_goldens\.py|src/domain/colours\.py)$
 
-      # The Rust capture mapping (native/op_media) is held to the Python parse_capture and
+      # The Rust capture mapping (engine/crates/op_media) is held to the Python parse_capture and
       # apply_location_policy by cases; the generator imports the domain package (pydantic), so it
       # runs under the project venv when one exists.
       - id: capture-cases-drift
@@ -518,7 +518,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/capture_cases.py --check'
         language: system
         pass_filenames: false
-        files: ^(contracts/json/capture_cases\.json|native/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_(cases|raw_file_tags)\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
+        files: ^(contracts/json/capture_cases\.json|engine/crates/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_(cases|raw_file_tags)\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
 
       # The key rule of derived files (box id, crop variant, thumbnail table, store key): the Rust
       # engine and op_storage are held to the Python functions by cases.
@@ -539,7 +539,7 @@ repos:
         files: ^(contracts/json/frame_engine_plan_build_cases\.json|src/domain/frame_engine_wire\.py|src/services/curation/(ingest_gpu_decode|reprocess_gpu_embed)\.py|scripts/codegen/frame_engine_plan_(cases|build_cases)\.py)$
 
       # The list of environment variables every role of the Rust server refuses to start with
-      # (native/op_config, module retired). It imports src.config, so it runs under the project
+      # (engine/crates/op_config, module retired). It imports src.config, so it runs under the project
       # interpreter like the hook above; a bare python3 lacks pydantic_settings.
       - id: retired-env-contract-drift
         name: Retired environment variable contract is in sync
@@ -555,7 +555,7 @@ repos:
         entry: python3 scripts/codegen/front_routes_contract.py --check
         language: system
         pass_filenames: false
-        files: ^(contracts/json/front_routes\.json|native/op_api/src/health\.rs|native/op_ingest/src/upload/mod\.rs|scripts/codegen/(front_routes_contract|_case_file)\.py)$
+        files: ^(contracts/json/front_routes\.json|engine/crates/op_api/src/health\.rs|engine/crates/op_ingest/src/upload/mod\.rs|scripts/codegen/(front_routes_contract|_case_file)\.py)$
 
       - id: cors-cases-drift
         name: CORS cases for the Rust front are in sync with Starlette's CORSMiddleware

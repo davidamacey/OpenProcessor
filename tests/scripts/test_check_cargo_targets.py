@@ -93,7 +93,7 @@ def test_a_named_folder_is_ignored(repo: Path, tmp_path: Path) -> None:
 def test_an_idle_native_target_is_a_warning_and_fails_only_when_strict(
     repo: Path, tmp_path: Path
 ) -> None:
-    target = tmp_path / 'lane-a' / 'native' / 'target'
+    target = tmp_path / 'lane-a' / 'engine' / 'target'
     target.mkdir(parents=True)
     old = target.stat().st_mtime - 10 * 86400
     os.utime(target, (old, old))

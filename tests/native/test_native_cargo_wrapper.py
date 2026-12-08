@@ -1,4 +1,4 @@
-"""``scripts/dev/native_cargo.sh`` runs cargo under the toolchain ``native/rust-toolchain.toml`` pins.
+"""``scripts/dev/native_cargo.sh`` runs cargo under the toolchain ``engine/rust-toolchain.toml`` pins.
 
 rustup picks the toolchain from the working directory, so a cargo started at the repository root
 (what the hooks and CI did before) used the default toolchain, not the pinned one
@@ -23,7 +23,7 @@ WRAPPER = ROOT / 'scripts' / 'dev' / 'native_cargo.sh'
 
 
 def _pinned_channel() -> str:
-    text = (ROOT / 'native' / 'rust-toolchain.toml').read_text(encoding='utf-8')
+    text = (ROOT / 'engine' / 'rust-toolchain.toml').read_text(encoding='utf-8')
     match = re.search(r'^channel = "([\d.]+)"', text, re.MULTILINE)
     assert match
     return match.group(1)
@@ -59,7 +59,7 @@ def _checkout(tmp_path: Path) -> Path:
     """A fresh git repository holding a copy of the wrapper, so the developer's git config cannot leak in."""
     repo = tmp_path / 'checkout-x'
     (repo / 'scripts' / 'dev').mkdir(parents=True)
-    (repo / 'native').mkdir()
+    (repo / 'engine').mkdir()
     shutil.copy(WRAPPER, repo / 'scripts' / 'dev' / WRAPPER.name)
     subprocess.run(
         ['git', 'init', '-q', str(repo)], check=True, env=_clean_env()

@@ -29,7 +29,7 @@ import _baseline
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE = REPO_ROOT / 'scripts' / 'codegen' / 'baselines' / 'duplication.txt'
 JSCPD = Path('frontend') / 'node_modules' / '.bin' / 'jscpd'
-TARGETS = ('src', 'scripts', 'native', 'frontend/src')
+TARGETS = ('src', 'scripts', 'engine', 'frontend/src')
 FORMATS = 'python,typescript,javascript,svelte,rust'
 MIN_LINES = '12'
 MIN_TOKENS = '100'
@@ -42,10 +42,10 @@ IGNORE = ','.join(
         '**/*.d.ts',
         # Rust: build output, and test code (inline test modules live in their own files)
         '**/target/**',
-        'native/**/tests.rs',
-        'native/**/*_tests.rs',
-        'native/**/tests/**',
-        'native/**/fake.rs',
+        'engine/**/tests.rs',
+        'engine/**/*_tests.rs',
+        'engine/**/tests/**',
+        'engine/**/fake.rs',
     )
 )
 

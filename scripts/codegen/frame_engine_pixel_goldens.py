@@ -2,11 +2,11 @@
 """Pixel goldens for the frame engine's linear-light renditions (lane L-LL of chapter 9).
 
 The stored renditions are resampled in linear light: the 8-bit sRGB values are decoded, averaged with
-the engine's Lanczos weights, and encoded back (``native/frame_engine/kernels/prep.cu``,
+the engine's Lanczos weights, and encoded back (``engine/crates/frame_engine/kernels/prep.cu``,
 ``resample_h_linear`` and ``resample_v_linear``; note ``docs/research/decoders_and_linear_light.md``).
 This script is the reference, in float64 with the exact power functions of IEC 61966-2-1 (the W3C CSS
 Color 4 definition, https://www.w3.org/TR/css-color-4/#predefined-sRGB; the constants are the ones
-``scripts/bench/icc_srgb.py`` uses). It writes two files under ``native/frame_engine/tests/golden/linear/``:
+``scripts/bench/icc_srgb.py`` uses). It writes two files under ``engine/crates/frame_engine/tests/golden/linear/``:
 
 * ``renditions.json``: seeded patterns (formulas in ``support.rs``, which the Rust tests include, so
   the source pixels are the same on both sides) with the linear-light result in float64 rounded to
@@ -39,10 +39,10 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT_DIR = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'linear'
+OUT_DIR = ROOT / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden' / 'linear'
 RENDITIONS_OUT = OUT_DIR / 'renditions.json'
 SIGNALS_OUT = OUT_DIR / 'signals_picture.json'
-#: ``native/frame_engine/src/photo/derived_files.rs`` ``RENDITIONS``: the long sides.
+#: ``engine/crates/frame_engine/src/photo/derived_files.rs`` ``RENDITIONS``: the long sides.
 RENDITION_SIDES = (360, 720, 1600)
 #: ``branches/signals.rs`` ``LONG_EDGE``.
 SIGNALS_LONG_EDGE = 1024

@@ -1,6 +1,6 @@
 """Run R5: per-photo signals, sharpness and exposure of one picture and the face summary.
 
-Sharpness is the engine's definition (``native/frame_engine/kernels/prep.cu``, ``lap_sums``): the
+Sharpness is the engine's definition (``engine/crates/frame_engine/kernels/prep.cu``, ``lap_sums``): the
 integer grey ``(9798 r + 19235 g + 3735 b + 16384) >> 15`` and the 4-neighbour Laplacian with the
 border mirrored without repeating the edge pixel, variance from the sums. It is computed here on
 the CPU at a long edge of ``LONG_EDGE`` px, not on the engine's full frame.

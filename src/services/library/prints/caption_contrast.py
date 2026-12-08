@@ -29,7 +29,7 @@ PT_MM: Final = 25.4 / 72
 ADVANCE_EM: Final = 0.6
 """A generous average advance of a Latin glyph, in ems: the estimated line is never shorter than the real one."""
 LINE_EM: Final = 1.25
-"""The distance between baselines in ems (``LINE_PITCH_EM`` of ``native/op_print``)."""
+"""The distance between baselines in ems (``LINE_PITCH_EM`` of ``engine/crates/op_print``)."""
 PAD_MM: Final = 1.5
 """The ground read and the backing drawn extend this far past the estimated words."""
 CELL_MM: Final = 0.7

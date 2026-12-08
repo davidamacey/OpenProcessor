@@ -281,10 +281,10 @@ services:
     networks:
       - triton_net
 
-  # The video engine (docker/video-engine/, native/video_engine/, C++ on DeepStream 9.2): one process
+  # The video engine (docker/video-engine/, engine/video_engine/, C++ on DeepStream 9.2): one process
   # per card decodes many videos at once on NVDEC, finds objects and faces with TensorRT, tracks
   # them and cuts JPEG stills on the GPU, and streams each video's stills, boxes and ended tracks back
-  # window by window over gRPC (contract: native/video_engine/proto/video_engine_v1.proto). Opt in:
+  # window by window over gRPC (contract: engine/video_engine/proto/video_engine_v1.proto). Opt in:
   # `--profile video` (a second card: `--profile video-second-gpu`). The image is built from a
   # checkout (docker-compose.dev.yml adds the build) and never pulled or pushed: NVIDIA's DeepStream
   # licence governs it (docs/research/video_engine.md). The analysis worker reads the same videos at the
@@ -365,7 +365,7 @@ services:
               capabilities:
                 - gpu
 
-  # The front of the API (native/op_server, `op-server api`, docker/op-server/Dockerfile): it
+  # The front of the API (engine/crates/op_server, `op-server api`, docker/op-server/Dockerfile): it
   # listens on the API port, answers the routes Rust owns (/live and the uploads; /metrics/front is on the internal listener) and forwards every other
   # request, body and event stream included, to the Python API below (api-py). Nothing else
   # changes for a client or for the services that call http://api:8000. The Python API is not

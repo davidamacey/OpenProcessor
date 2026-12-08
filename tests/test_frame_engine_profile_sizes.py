@@ -8,7 +8,7 @@ with, one decode lane and one worker.
 ``openprocessor gpu plan`` sizes the engine from them (``scripts/lib/cli_gpu.sh``).
 
 The smallest sizes are derived, not guessed: ``_need_bytes`` below is the engine's own frame-budget
-rule (``native/frame_engine/src/photo/budget.rs`` ``need_bytes``, held to the engine's goldens), and
+rule (``engine/crates/frame_engine/src/photo/budget.rs`` ``need_bytes``, held to the engine's goldens), and
 the sizes must hold the largest photo the engine decodes at all (its default
 ``OP_FRAME_ENGINE_MAX_MEGAPIXELS``) with every branch, plus the colour tables the engine's defaults
 allow. A photo below that size a profile could not hold would fail on the install that is meant to
@@ -38,11 +38,11 @@ import frame_engine_lane_budget as lane_budget
 
 
 ROOT = Path(__file__).resolve().parent.parent
-#: The engine's setting ranges, recorded from its settings reader (native/frame_engine/tests/golden/).
+#: The engine's setting ranges, recorded from its settings reader (engine/crates/frame_engine/tests/golden/).
 SETTING_RANGES = {
     r['field']: r
     for r in json.loads(
-        (ROOT / 'native/frame_engine/tests/golden/settings_cases.json').read_text()
+        (ROOT / 'engine/crates/frame_engine/tests/golden/settings_cases.json').read_text()
     )['ranges']
 }
 PROFILES = ROOT / 'config_templates' / 'profiles'
@@ -72,8 +72,8 @@ SMALLEST = (64, 727, 630, 1, 1)
 #: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
 MINIMAL_ALLOWANCE_MIB = 2026
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
-RENDITIONS_GOLDEN = ROOT / 'native/frame_engine/tests/golden/renditions.json'
-ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
+RENDITIONS_GOLDEN = ROOT / 'engine/crates/frame_engine/tests/golden/renditions.json'
+ENGINE_SRC = ROOT / 'engine' / 'crates' / 'frame_engine' / 'src'
 #: The device bytes of the engine's own start-up weight sets, in the pool: 196,068 bytes were in
 #: use beside one colour table in the 2026-11-19 gate log (gate row 3); rounded up to one MiB.
 WEIGHTS_MIB = 1
@@ -306,7 +306,7 @@ def test_every_profiles_region_holds_the_largest_first_round_and_chunk_the_produ
 ) -> None:
     """A photo stages its first round of inputs together and every later chunk alone; one that
     does not fit the region even with the region to itself answers ``over_budget``
-    (``native/frame_engine/src/photo/calls.rs``). With one worker the window is the whole region,
+    (``engine/crates/frame_engine/src/photo/calls.rs``). With one worker the window is the whole region,
     so the region alone must hold the largest first round and the largest chunk of a plan the
     product sends. The smallest region is that need rounded up to a power of two."""
     region = _sizes(name)[0] * lane_budget.MIB

@@ -96,7 +96,7 @@ updates:
 
   # The native frame engine: one PR; `cargo-deny` keeps the licences and sources in line.
   - package-ecosystem: "cargo"
-    directory: "/native"
+    directory: "/engine"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

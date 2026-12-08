@@ -60,7 +60,7 @@ done
 ((${#ABIS[@]})) || ABIS=(arm64-v8a x86_64)
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-NATIVE=$ROOT/native
+NATIVE=$ROOT/engine
 CORE=$ROOT/phone/android/core
 JNILIBS=$CORE/src/main/jniLibs
 GENERATED=$CORE/generated/kotlin
@@ -92,7 +92,7 @@ if [[ $DRY == 0 && $HOST == 0 ]]; then
         echo "cargo-ndk is missing: cargo install cargo-ndk --version 4.1.2 --locked" >&2
         exit 3
     }
-    # From native/, so that rust-toolchain.toml's pinned toolchain is the one asked.
+    # From engine/, so that rust-toolchain.toml's pinned toolchain is the one asked.
     installed=$(cd "$NATIVE" && rustup target list --installed)
     for abi in "${ABIS[@]}"; do
         grep -qx "$(triple "$abi")" <<< "$installed" || {

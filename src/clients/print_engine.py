@@ -3,7 +3,7 @@ under captions.
 
 Python opens no photo: the program reads the crop files, embeds them as they are, writes the PDF and answers
 the luminance of the part of a crop that lies under a caption
-(``native/op_print``, ``INTERFACE.md`` section 7). This module only runs it, as a hardened child
+(``engine/crates/op_print``, ``INTERFACE.md`` section 7). This module only runs it, as a hardened child
 (``src/clients/hardened_child.py``: timeout, cancel, scrubbed environment, bounded stderr), and turns
 its one JSON line on stdout into a typed report or a :class:`PrintEngineError`.
 
@@ -154,7 +154,7 @@ class _ErrorBody(_Wire):
 class PrintEngineError(Exception):
     """The program refused, failed, timed out, was cancelled or is not installed.
 
-    ``code`` is one of the program's codes (``native/op_print/src/report.rs``) or one of the client's
+    ``code`` is one of the program's codes (``engine/crates/op_print/src/report.rs``) or one of the client's
     ``engine_failed``, ``timeout``, ``cancelled`` and ``unavailable``; ``page``, ``item`` and ``file``
     name what the program refused. ``log_message`` and ``stderr_tail`` are for the job log only.
     """

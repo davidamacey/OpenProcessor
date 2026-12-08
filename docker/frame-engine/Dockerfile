@@ -1,6 +1,6 @@
 # =============================================================================
 # OpenProcessor frame engine (Rust): decode each photo once on the GPU, cut every model
-# input from that frame, call the TensorRT models in the model server as a client (native/,
+# input from that frame, call the TensorRT models in the model server as a client (engine/,
 # docs/design/v070_rebuild/17_native_engine_plan.md). Protocol version 1.
 # =============================================================================
 # Build (from the repository root; BuildKit, for the cache mounts):
@@ -83,8 +83,8 @@ ENV TURBOJPEG_SOURCE=explicit \
     RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
-COPY native /repo/native
-# the table of accepted file types `op_config` embeds (`native/op_config/src/formats.rs`)
+COPY engine /repo/engine
+# the table of accepted file types `op_config` embeds (`engine/crates/op_config/src/formats.rs`)
 COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # the contract files the engine's crates embed, from the named build context `contracts_json` (the
 # root .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build
@@ -101,9 +101,9 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-frame-engine,target=/repo/native/target,sharing=locked \
-    cargo build --release --locked --manifest-path native/Cargo.toml -p frame_engine \
-    && install -D native/target/release/op-frame-engine /out/op-frame-engine
+    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-frame-engine,target=/repo/engine/target,sharing=locked \
+    cargo build --release --locked --manifest-path engine/Cargo.toml -p frame_engine \
+    && install -D engine/target/release/op-frame-engine /out/op-frame-engine
 
 # -- Stage 3: runtime ---------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
@@ -113,7 +113,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 ARG OS_PACKAGES_REFRESH=initial
 # Debian point-release security fixes, libheif with the plugins that decode HEIC's HEVC pictures
 # (libde265) and AVIF's AV1 pictures (dav1d)
-# (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine), and
+# (the engine binary is linked to libheif.so.1 by `libheif-rs` in engine/crates/frame_engine), and
 # ca-certificates: the engine's store client (object_store over reqwest with rustls) loads the system
 # roots when it is built, and with none on the slim base it refuses to build even for a plain-http
 # bucket endpoint ("Generic HTTP client error: builder error", chapter 6 gate, 26 Nov).

@@ -1,9 +1,9 @@
 {
   "generated_by": "scripts/codegen/front_routes_contract.py",
   "sources": [
-    "native/op_api/src/health.rs",
-    "native/op_ingest/src/upload/mod.rs",
-    "native/op_api/src/upload/share.rs"
+    "engine/crates/op_api/src/health.rs",
+    "engine/crates/op_ingest/src/upload/mod.rs",
+    "engine/crates/op_api/src/upload/share.rs"
   ],
   "routes": [
     {

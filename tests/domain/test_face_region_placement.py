@@ -24,7 +24,7 @@ CELLS = [(x, y) for x in range(1, 4) for y in range(2, 4)]  # stored columns 1..
 
 
 def engine_orient(cells: list[tuple[int, int]], w: int, h: int, frame: int) -> tuple[set, int, int]:
-    """The cells after ``native/frame_engine/src/kernels.rs`` ``orient_source`` (a transpose for 5 to
+    """The cells after ``engine/crates/frame_engine/src/kernels.rs`` ``orient_source`` (a transpose for 5 to
     8, then a horizontal flip for 2, 3, 6, 7, then a vertical flip for 3, 4, 7, 8), found by asking
     each output pixel where it comes from, exactly as the kernel does."""
     out_w, out_h = (h, w) if frame in (5, 6, 7, 8) else (w, h)

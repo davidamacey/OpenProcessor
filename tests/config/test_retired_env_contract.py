@@ -1,6 +1,6 @@
 """``contracts/json/retired_env.json`` says what ``reject_retired_env`` says, name by name.
 
-The Rust server refuses to start from this file (``native/op_config``, module ``retired``), so its
+The Rust server refuses to start from this file (``engine/crates/op_config``, module ``retired``), so its
 refusal must read exactly as the Python guard's does, and the committed file must be the table's
 current rendering.
 """

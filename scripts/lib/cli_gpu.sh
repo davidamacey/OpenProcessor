@@ -13,7 +13,7 @@ _CLI_GPU_SH_LOADED=1
 # decodes, on top of its CuPy pool cap.
 FRAME_ENGINE_CONTEXT_MIB=1024
 # nvJPEG device buffers of one decode lane that decoded a 26 MP photo, outside the pool cap
-# (native/frame_engine/src/lane_budget.rs; tests/test_frame_engine_profile_sizes.py keeps it equal).
+# (engine/crates/frame_engine/src/lane_budget.rs; tests/test_frame_engine_profile_sizes.py keeps it equal).
 FRAME_ENGINE_LANE_MIB=211
 
 # MiB one instance of MODEL takes on its card: the registry's measured value when the database

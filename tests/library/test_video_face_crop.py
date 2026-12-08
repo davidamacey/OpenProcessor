@@ -200,7 +200,7 @@ async def test_a_video_face_is_rendered_from_the_still_key_the_native_front_and_
 ) -> None:
     """The key the front fingerprints and the engine is told to read is the Rust form of the kept still
     (``projects/<n>/derived/video/<32 hex>/stills/<9 digits>.jpg``, the one shape of ``check_stored_source``
-    in ``native/op_local_file/src/key.rs``), and the files are written under the same project."""
+    in ``engine/crates/op_local_file/src/key.rs``), and the files are written under the same project."""
     still = video_keys.still_file(7, IMAGE, 12.5)
     front = _FrontReading()
     sent: dict[str, Any] = {}

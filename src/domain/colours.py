@@ -12,7 +12,7 @@ model of Benavente, Vanrell and Baldrich, "Parametric fuzzy sets for automatic c
 25(10), 2008); the parameters are our own, set from what blind judges accepted and rejected on public
 photos. It is tabulated per cell of :data:`TABLE_BITS` bits per channel
 (``scripts/codegen/frame_engine_colour_goldens.py`` makes the table with numpy; the engine's
-``branches/colour_names.rs`` makes the same table and ``native/frame_engine/tests/golden/colours.json``
+``branches/colour_names.rs`` makes the same table and ``engine/crates/frame_engine/tests/golden/colours.json``
 holds the two to each other), so a pixel is one table read. No pixel work happens here.
 
 Sources (read for this module):

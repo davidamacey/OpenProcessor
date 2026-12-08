@@ -208,14 +208,14 @@ def test_nvidia_smi_lists_become_process_counts_per_gpu_index() -> None:
 def test_the_licence_row_before_the_owner_yes_wants_no_pushed_image_and_no_licence_file(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / 'native' / 'video_engine').mkdir(parents=True)
+    (tmp_path / 'engine' / 'video_engine').mkdir(parents=True)
     (tmp_path / 'ATTRIBUTION.md').write_text('nothing\n')
     ctx = _engine_ctx(tmp_path, 1.0, repo_root=tmp_path)
     ctx.measurements = {'image_pushed': 0}
     rows = {r['bar']: r for r in eng.row_licence(ctx)}
     assert rows[bars.ENGINE_IMAGE_PUSHED.name]['verdict'] == 'pass'
     assert rows[bars.ENGINE_LICENCE_FILES.name]['verdict'] == 'pass'
-    (tmp_path / 'native' / 'video_engine' / 'LICENSE').write_text('x')
+    (tmp_path / 'engine' / 'video_engine' / 'LICENSE').write_text('x')
     assert {r['bar']: r for r in eng.row_licence(ctx)}[bars.ENGINE_LICENCE_FILES.name][
         'verdict'
     ] == 'fail'

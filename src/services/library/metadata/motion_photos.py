@@ -1,7 +1,7 @@
 """The video inside an Android motion photo becomes the photo's motion file: the job ``library_motion_photos``.
 
 The front reads each photo's container directory with ExifTool, checks the range against the file and
-only then keeps the clip in the photo's derived folder (``native/op_media/src/motion_photo.rs``; the
+only then keeps the clip in the photo's derived folder (``engine/crates/op_media/src/motion_photo.rs``; the
 Android format is https://developer.android.com/media/platform/motion-photo-format). A kept clip is
 recorded as the photo's ``motion`` member file, so it is served by the route of Apple Live photos'
 clips. Every answer is recorded in the analysis ledger (kind ``motion_photo``): ``done`` for a clip

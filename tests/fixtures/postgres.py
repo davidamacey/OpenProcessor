@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 # of the postgres service in docker-compose.yml. It is built, not pulled: ``ensure_postgres_image``
 # builds it under this local tag before the first container starts (Docker's layer cache makes a
 # rebuild of an unchanged Dockerfile a no-op), and the CI ``db`` job and the Rust tests
-# (native/op_db/src/testing.rs) build it the same way first.
+# (engine/crates/op_db/src/testing.rs) build it the same way first.
 POSTGRES_IMAGE = 'openprocessor-postgres:test'
 POSTGRES_CONTEXT = Path(__file__).resolve().parents[2] / 'docker' / 'postgres'
 BUILD_TIMEOUT_S = 600

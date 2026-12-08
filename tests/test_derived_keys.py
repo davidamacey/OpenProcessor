@@ -147,7 +147,7 @@ def test_the_hex_form_gives_the_same_key() -> None:
 
 
 def test_the_derived_motion_clip_is_named_as_the_front_keeps_it() -> None:
-    # native/op_api/src/photo_path/motion_photo.rs keeps it as projects/<key>/derived/thumbs/<image id>/motion.mp4
+    # engine/crates/op_api/src/photo_path/motion_photo.rs keeps it as projects/<key>/derived/thumbs/<image id>/motion.mp4
     assert (
         motion_clip_key(12, 'a' * 32) == f'store/projects/12/derived/thumbs/{"a" * 32}/motion.mp4'
     )

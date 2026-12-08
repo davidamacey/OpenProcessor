@@ -22,7 +22,7 @@ def add_cors(application: FastAPI) -> None:
     loopback port gets no allow header, because with ``allow_credentials`` it would make every
     device on the LAN a cross-site request path for the session cookie. Starlette's
     ``CORSMiddleware`` matches the list exactly
-    (https://starlette.dev/middleware/#corsmiddleware). ``native/op_api/src/cors.rs`` applies the
+    (https://starlette.dev/middleware/#corsmiddleware). ``engine/crates/op_api/src/cors.rs`` applies the
     same rule to the routes the Rust front answers; ``scripts/codegen/cors_cases.py`` holds the two
     equal.
     """

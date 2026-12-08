@@ -22,7 +22,7 @@ def _normalized(bbox_norm: Sequence[float]) -> tuple[float, float, float, float]
 
 
 def _pixel_edge(low: float, high: float, size: int) -> tuple[int, int]:
-    """One axis in pixels as the engine cuts it (``pixel_edge`` of ``native/frame_engine/src/photo/
+    """One axis in pixels as the engine cuts it (``pixel_edge`` of ``engine/crates/frame_engine/src/photo/
     cut.rs``): clamped to the frame and at least the one pixel the box sits in, also at the far edge."""
     start = min(max(0, int(low * size)), size - 1)
     return start, max(min(size, int(high * size)), start + 1)

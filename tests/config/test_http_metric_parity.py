@@ -1,5 +1,5 @@
 """The Rust front's HTTP latency histogram is the Python one: same name, labels and buckets
-(``native/op_api/src/metrics.rs``; dashboards and alerts read ``http_request_duration_seconds``)."""
+(``engine/crates/op_api/src/metrics.rs``; dashboards and alerts read ``http_request_duration_seconds``)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 from src.core.metrics import HTTP_REQUEST_DURATION_SECONDS
 
 
-RUST = (Path(__file__).resolve().parents[2] / 'native' / 'op_api' / 'src' / 'metrics.rs').read_text(
-    encoding='utf-8'
-)
+RUST = (
+    Path(__file__).resolve().parents[2] / 'engine' / 'crates' / 'op_api' / 'src' / 'metrics.rs'
+).read_text(encoding='utf-8')
 
 
 def test_the_rust_histogram_has_the_python_name() -> None:

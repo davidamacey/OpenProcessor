@@ -1,6 +1,6 @@
 """Every direct dependency we pin is named in ATTRIBUTION.md, or sits on the shrinking baseline.
 
-A new `name==version` line in requirements.txt or a new `[workspace.dependencies]` entry of native/Cargo.toml
+A new `name==version` line in requirements.txt or a new `[workspace.dependencies]` entry of engine/Cargo.toml
 fails here until ATTRIBUTION.md names it (licence and use) and the baseline does not. The baseline holds the
 dependencies that were pinned before this guard and are not yet attributed; it only shrinks, and an entry that
 ATTRIBUTION.md now names must be removed from it.
@@ -29,7 +29,7 @@ def _norm(name: str) -> str:
 
 def pinned_names() -> set[str]:
     python = {_norm(m.group(1)) for m in PIN.finditer((ROOT / 'requirements.txt').read_text())}
-    cargo = tomllib.loads((ROOT / 'native' / 'Cargo.toml').read_text())
+    cargo = tomllib.loads((ROOT / 'engine' / 'Cargo.toml').read_text())
     rust = {_norm(name) for name in cargo['workspace'].get('dependencies', {})}
     return python | rust
 
@@ -48,7 +48,7 @@ def pinned_versions() -> dict[str, str]:
     python = {
         _norm(m.group(1)): m.group(2) for m in PIN.finditer((ROOT / 'requirements.txt').read_text())
     }
-    cargo = tomllib.loads((ROOT / 'native' / 'Cargo.toml').read_text())['workspace'].get(
+    cargo = tomllib.loads((ROOT / 'engine' / 'Cargo.toml').read_text())['workspace'].get(
         'dependencies', {}
     )
     rust = {

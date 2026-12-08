@@ -106,7 +106,7 @@ _LISTS_OF_EXTENSIONS = re.compile(r'\s*(\.\w+\s*,\s*)+\.\w+\s*')
 _RUST_LITERAL = re.compile(r'"[^"\n]*"')
 _RUST_ARRAY = re.compile(r'\[[^\[\]]*\]')
 # the reader of the table is the one place that may name a photo type
-_READERS = {'src/domain/accepted_formats.py', 'native/op_config/src/formats.rs'}
+_READERS = {'src/domain/accepted_formats.py', 'engine/crates/op_config/src/formats.rs'}
 
 
 def _formats_named(extensions: list[str]) -> int:
@@ -158,7 +158,7 @@ def test_no_second_list_of_accepted_extensions_exists() -> None:
     Rust, is a second list that can drift from the table. (Dataset and benchmark scripts under
     ``scripts/`` pick files for their own purpose and are not product lists.)"""
     found = []
-    for base, pattern in (('src', '*.py'), ('native', '*.rs')):
+    for base, pattern in (('src', '*.py'), ('engine', '*.rs')):
         for path in sorted((ROOT / base).rglob(pattern)):
             rel = path.relative_to(ROOT)
             if rel.as_posix() in _READERS or 'target' in rel.parts:

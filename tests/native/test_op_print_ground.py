@@ -43,7 +43,9 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.native
 
-CROPS = Path(__file__).resolve().parents[2] / 'native' / 'op_print' / 'tests' / 'fixtures'
+CROPS = (
+    Path(__file__).resolve().parents[2] / 'engine' / 'crates' / 'op_print' / 'tests' / 'fixtures'
+)
 TIMEOUT_S = 120
 #: The largest gap, in relative luminance (0 to 1), accepted between a cell of the program and a reference that
 #: shares its algorithm. A decoder difference of 2 levels on a channel moves a mid-tone's luminance by about 0.01

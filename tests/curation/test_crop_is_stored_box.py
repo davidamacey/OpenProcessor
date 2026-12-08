@@ -19,10 +19,11 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 W, H = 100, 80
-#: The rectangles the GPU engine cut, recorded (native/frame_engine/tests/golden/geometry.json).
+#: The rectangles the GPU engine cut, recorded (engine/crates/frame_engine/tests/golden/geometry.json).
 ENGINE_RECTS = json.loads(
     (
-        Path(__file__).resolve().parents[2] / 'native/frame_engine/tests/golden/geometry.json'
+        Path(__file__).resolve().parents[2]
+        / 'engine/crates/frame_engine/tests/golden/geometry.json'
     ).read_text()
 )['crop_rect']
 EDGE_BOXES = [

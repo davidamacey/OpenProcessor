@@ -72,7 +72,7 @@ def test_the_dev_overlay_builds_one_image_for_both_engines() -> None:
         'context': 'docker/video-engine',
         'dockerfile': 'Dockerfile',
         'target': 'runtime',
-        'additional_contexts': {'engine_src': './native/video_engine'},
+        'additional_contexts': {'engine_src': './engine/video_engine'},
     }
     assert 'build' not in dev.get('video-engine-1', {})
 

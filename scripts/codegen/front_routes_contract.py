@@ -28,9 +28,9 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'front_routes.json'
 SCRIPT = 'scripts/codegen/front_routes_contract.py'
 SOURCES = (
-    'native/op_api/src/health.rs',
-    'native/op_ingest/src/upload/mod.rs',
-    'native/op_api/src/upload/share.rs',
+    'engine/crates/op_api/src/health.rs',
+    'engine/crates/op_ingest/src/upload/mod.rs',
+    'engine/crates/op_api/src/upload/share.rs',
 )
 
 _METHODS = {'get': 'GET', 'get_only': 'GET', 'post': 'POST', 'put': 'PUT', 'delete': 'DELETE'}

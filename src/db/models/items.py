@@ -294,7 +294,7 @@ class Face(Base):
     )
     bbox: Mapped[list[float]] = mapped_column(RealArray)
     """``[x1, y1, x2, y2]`` normalised to the *displayed* frame: the engine applies the photo's EXIF orientation
-    (``photos.frame``) before it detects (``native/frame_engine/src/kernels.rs`` ``orient_source``: a transpose
+    (``photos.frame``) before it detects (``engine/crates/frame_engine/src/kernels.rs`` ``orient_source``: a transpose
     for 5 to 8, then a horizontal and a vertical flip), so a box is not in the stored raster's axes."""
     landmarks: Mapped[list[float] | None] = mapped_column(RealArray)
     """The detector's five landmarks; ``NULL`` for a face a person drew or a file named (no detection)."""

@@ -2257,12 +2257,12 @@ WORDS
         _has_tier video || return 0
         local image
         image="$(video_engine_image)"
-        [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" && -d "${OP_DIR}/native/video_engine" ]] \
-            || die "this install has no video engine sources (docker/video-engine, native/video_engine): install a release that ships them" "$EXIT_VERIFY"
+        [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" && -d "${OP_DIR}/engine/video_engine" ]] \
+            || die "this install has no video engine sources (docker/video-engine, engine/video_engine): install a release that ships them" "$EXIT_VERIFY"
         log_step "Video engine image (built here from NVIDIA's DeepStream container; about 10 GB, a few minutes)"
         (cd "$OP_DIR" && docker_mut build -f docker/video-engine/Dockerfile \
-            --build-context engine_src=native/video_engine --target runtime -t "$image" docker/video-engine) \
-            || die "building the video engine image failed; the same step by hand: cd ${OP_REAL_DIR} && docker build -f docker/video-engine/Dockerfile --build-context engine_src=native/video_engine --target runtime -t ${image} docker/video-engine" "$EXIT_DOCKER"
+            --build-context engine_src=engine/video_engine --target runtime -t "$image" docker/video-engine) \
+            || die "building the video engine image failed; the same step by hand: cd ${OP_REAL_DIR} && docker build -f docker/video-engine/Dockerfile --build-context engine_src=engine/video_engine --target runtime -t ${image} docker/video-engine" "$EXIT_DOCKER"
     }
 
     # video_models_ready: the detectors' manifest (pytorch_models/video/manifest.json under the model cache) exists.

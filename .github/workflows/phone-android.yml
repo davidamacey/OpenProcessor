@@ -1,6 +1,6 @@
 name: Phone Android
 
-# The Cropwright Android app (phone/android/) and the Rust core it loads (native/op_phone_core, native/op_phone_ffi).
+# The Cropwright Android app (phone/android/) and the Rust core it loads (engine/crates/op_phone_core, engine/crates/op_phone_ffi).
 # Path-filtered like frontend.yml. One job runs scripts/test.sh --device, the one recipe: ktlint, Android Lint, the
 # JVM unit tests (building the core for this host and for the two ABIs), then the instrumented tests on the Gradle
 # managed device pixel6api36 (app/build.gradle.kts), so nothing runs twice. The core's own cargo tests already
@@ -11,11 +11,11 @@ on:
     branches: [main]
     paths: &paths
       - 'phone/android/**'
-      - 'native/op_phone_core/**'
-      - 'native/op_phone_ffi/**'
-      - 'native/Cargo.toml'
-      - 'native/Cargo.lock'
-      - 'native/rust-toolchain.toml'
+      - 'engine/crates/op_phone_core/**'
+      - 'engine/crates/op_phone_ffi/**'
+      - 'engine/Cargo.toml'
+      - 'engine/Cargo.lock'
+      - 'engine/rust-toolchain.toml'
       - 'contracts/**'
       - '.github/workflows/phone-android.yml'
   pull_request:
@@ -55,7 +55,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Install the pinned Rust toolchain, the Android targets and cargo-ndk
-        working-directory: native
+        working-directory: engine
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android x86_64-linux-android
@@ -73,8 +73,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cargo/bin/cargo-ndk
-            native/target
-          key: phone-android-${{ runner.os }}-${{ hashFiles('native/Cargo.lock', 'native/rust-toolchain.toml') }}-ndk-4.1.2
+            engine/target
+          key: phone-android-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/rust-toolchain.toml') }}-ndk-4.1.2
           restore-keys: |
             phone-android-${{ runner.os }}-
 
@@ -83,7 +83,7 @@ jobs:
       - name: Lint, unit tests and instrumented tests
         run: phone/android/scripts/test.sh --device
         env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/target
+          CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
           OP_RESULTS_DIR: ${{ runner.temp }}/android-results
 
       - name: Upload the results

@@ -149,7 +149,7 @@ class MaskSetupToken(logging.Filter):
     unsubscribe link ``/curation/notifications/unsubscribe/<token>`` carry a one-time secret in the
     path; anyone who reads the log would hold a way into an account until it is used or expires
     (chapter 13 finding F6; OWASP Logging Cheat Sheet, "Data to exclude": access tokens and other
-    secrets are not logged). The Rust front (``native/op_api/src/middleware/log_path.rs``) and the
+    secrets are not logged). The Rust front (``engine/crates/op_api/src/middleware/log_path.rs``) and the
     nginx log (``frontend/nginx.conf``) mask the same segments.
     Same hook as :class:`StripQueryString`: the filter changes the record's arguments.
     """

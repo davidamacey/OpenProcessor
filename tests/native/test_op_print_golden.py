@@ -9,7 +9,7 @@ program is the one ``OP_PRINT_BIN`` names, else the release build of the ``op_pr
     .venv/bin/python -m pytest tests/native/test_op_print_golden.py -m native
 
 The crops are three public COCO photos cut like the engine's (baseline, 4:2:0, quality 90, no metadata);
-``native/op_print/tests/fixtures/README.md`` gives their sources and licences.
+``engine/crates/op_print/tests/fixtures/README.md`` gives their sources and licences.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from .engines import build_binary
 
 pytestmark = pytest.mark.native
 
-CRATE = Path(__file__).resolve().parents[2] / 'native' / 'op_print'
+CRATE = Path(__file__).resolve().parents[2] / 'engine' / 'crates' / 'op_print'
 CROPS = CRATE / 'tests' / 'fixtures'
 FONTS = CRATE / 'assets' / 'fonts'
 PROFILES = CRATE / 'assets' / 'profiles'

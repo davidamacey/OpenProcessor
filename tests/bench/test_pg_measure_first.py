@@ -148,7 +148,9 @@ def test_lz4_statements_per_method_and_refusal() -> None:
 def test_lz4_columns_exist_in_the_schema() -> None:
     from pathlib import Path
 
-    schema = (Path(__file__).resolve().parents[2] / 'native/op_db/schema/head.sql').read_text()
+    schema = (
+        Path(__file__).resolve().parents[2] / 'engine/crates/op_db/schema/head.sql'
+    ).read_text()
     for table, column in r.LZ4_COLUMNS:
         body = schema.split(f'CREATE TABLE public.{table} (', 1)[1].split('\n);', 1)[0]
         assert f'    {column} jsonb' in body

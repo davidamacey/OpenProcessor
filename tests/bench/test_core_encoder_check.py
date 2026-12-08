@@ -202,7 +202,7 @@ class FakeDocker:
 def _batch_answer(
     processed: int, errors: list[dict[str, str]] | None = None, duplicates: int = 0
 ) -> httpx.Response:
-    """The ``POST /ingest/batch`` answer as ``batch_answer`` in ``native/op_ingest/src/upload/core.rs``
+    """The ``POST /ingest/batch`` answer as ``batch_answer`` in ``engine/crates/op_ingest/src/upload/core.rs``
     builds it: counts, with ids only in the failure list (there is no ``results`` list)."""
     return httpx.Response(
         201,
@@ -402,7 +402,7 @@ def test_the_services_that_read_the_encoder_are_the_ones_the_switch_recreates() 
 
 
 def test_ingest_sends_the_paths_as_one_json_array(tmp_path: Path) -> None:
-    """``/ingest/batch`` reads ``image_paths`` as one JSON-array form field (the front's core dialect, ``native/op_ingest/src/upload/core.rs``)."""
+    """``/ingest/batch`` reads ``image_paths`` as one JSON-array form field (the front's core dialect, ``engine/crates/op_ingest/src/upload/core.rs``)."""
     (tmp_path / 'a.jpg').write_bytes(b'x')
     (tmp_path / 'b.jpg').write_bytes(b'y')
     seen: list[bytes] = []

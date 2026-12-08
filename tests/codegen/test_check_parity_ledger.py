@@ -118,7 +118,7 @@ def test_a_commit_with_no_head_yet_passes(scratch_repo: ScratchRepo) -> None:
         'tests/test_old.py::test_a\tsomething else entirely',
         'tests/test_old.py::test_a\tgone:',
         'tests/test_old.py::test_a\tgone:   ',
-        'tests/test_old.py::test_a\trust: native/x/tests/none.rs::test_a',
+        'tests/test_old.py::test_a\trust: engine/crates/x/tests/none.rs::test_a',
         'tests/test_old.py::test_a\tcontract: contracts/openapi/none.json nothing here',
         'tests/test_old.py::test_a\tdiff: nofamily/some_operation_id',
         'tests/test_old.py::test_a\tdiff: projects/matches_no_operation_*',
@@ -144,7 +144,7 @@ def test_a_malformed_or_unverifiable_row_fails(scratch_repo: ScratchRepo, row: s
 def test_rows_that_point_at_something_real_pass(scratch_repo: ScratchRepo) -> None:
     committed(scratch_repo, {'tests/test_old.py': OLD})
     git(scratch_repo, 'rm', '-q', 'tests/test_old.py')
-    scratch_repo.write('native/op_domain/tests/fold.rs', '#[test]\nfn folds_a_claim() {}\n')
+    scratch_repo.write('engine/crates/op_domain/tests/fold.rs', '#[test]\nfn folds_a_claim() {}\n')
     scratch_repo.write(
         'contracts/openapi/curation.json',
         json.dumps({'paths': {'/x': {'get': {'operationId': 'list_x_get'}}}}),
@@ -155,7 +155,7 @@ def test_rows_that_point_at_something_real_pass(scratch_repo: ScratchRepo) -> No
     )
     scratch_repo.write(
         LEDGER,
-        'tests/test_old.py::test_a\trust: native/op_domain/tests/fold.rs::folds_a_claim\n'
+        'tests/test_old.py::test_a\trust: engine/crates/op_domain/tests/fold.rs::folds_a_claim\n'
         'tests/test_old.py::test_b\tdiff: projects/list_x_*\n'
         'tests/test_old.py::TestK::test_m\tgone: removed with the route\n',
     )

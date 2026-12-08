@@ -1,6 +1,6 @@
 """Render ``contracts/json/job_kinds.json``: what the Rust job runner reads from the Python job tables.
 
-The runner (``native/op_jobs``) keeps no copy of the kind table, the state machine or the lease
+The runner (``engine/crates/op_jobs``) keeps no copy of the kind table, the state machine or the lease
 timing. Everything it needs comes from here, from the same modules the Python wrapper uses:
 
 * ``kinds``: every row of ``src/config/job_kinds/`` with all the fields of ``JobKind`` (name, task

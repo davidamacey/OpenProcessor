@@ -3,7 +3,7 @@
 
 ``src/domain/maintenance.py`` stays the one definition (the file model, the allow lists, the words of the
 state a process invents when it cannot read the file). The Rust front embeds this file at build time
-(``native/op_api``, module ``middleware::maintenance``), so it holds no allow list and no words of its own.
+(``engine/crates/op_api``, module ``middleware::maintenance``), so it holds no allow list and no words of its own.
 ``--check`` exits 1 when the committed file differs from what the module renders (a pre-commit hook).
 
 Usage:

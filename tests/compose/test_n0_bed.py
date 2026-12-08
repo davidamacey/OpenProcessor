@@ -180,7 +180,7 @@ def test_the_image_has_the_plans_three_stages_on_the_plans_pinned_bases() -> Non
 
 def test_the_toolchain_is_the_one_the_workspace_pins() -> None:
     channel = re.search(
-        r'channel = "([\d.]+)"', (REPO_ROOT / 'native' / 'rust-toolchain.toml').read_text()
+        r'channel = "([\d.]+)"', (REPO_ROOT / 'engine' / 'rust-toolchain.toml').read_text()
     )
     assert channel
     text = DOCKERFILE.read_text()
@@ -220,12 +220,12 @@ def test_the_runtime_is_non_root_with_a_health_check_and_the_engine_as_entry() -
     assert 'ENTRYPOINT ["op-frame-engine"]' in final
 
 
-@pytest.mark.parametrize('rel', ['native', 'docker/frame-engine/cuda-pins.txt'])
+@pytest.mark.parametrize('rel', ['engine', 'docker/frame-engine/cuda-pins.txt'])
 def test_what_the_image_copies_from_the_context_exists_and_is_not_ignored(rel: str) -> None:
     from tests.installer.test_dockerignore_context import is_ignored, load_rules
 
     assert (REPO_ROOT / rel).exists()
-    assert not is_ignored(load_rules('.'), f'{rel}/Cargo.toml' if rel == 'native' else rel)
+    assert not is_ignored(load_rules('.'), f'{rel}/Cargo.toml' if rel == 'engine' else rel)
 
 
 def test_only_the_native_engine_mounts_the_landing_zone_and_the_source_folder_and_only_to_read() -> (

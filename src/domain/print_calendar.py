@@ -72,7 +72,7 @@ GLYPH_EM: Final = 0.55
 BLOCK_EM: Final = 1.37
 """One line of the print fonts needs a box this many ems high (Noto Sans ascent plus descent is 1.362)."""
 PITCH_EM: Final = 1.25
-"""Distance between baselines in ems; the same value as ``LINE_PITCH_EM`` of ``native/op_print/src/pdf/text.rs``."""
+"""Distance between baselines in ems; the same value as ``LINE_PITCH_EM`` of ``engine/crates/op_print/src/pdf/text.rs``."""
 """The average advance of a glyph of the print fonts in ems (Noto Sans, a safe bound for English)."""
 CELL_PAD_MM: Final = 1.0
 GRID_GAP_MM: Final = 2.0

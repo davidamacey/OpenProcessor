@@ -298,7 +298,7 @@ def test_segmenter_builds_as_a_target_of_the_root_dockerfile(
     assert '/Dockerfile ' in seg
     assert 'docker/segmenter' not in seg
     assert seg.endswith('/.')
-    # the engine image builds native/ from the repository root and embeds its wire contract from
+    # the engine image builds engine/ from the repository root and embeds its wire contract from
     # the named build context
     assert engine.endswith('/.')
     assert '--build-context contracts_json=' in engine

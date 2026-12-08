@@ -130,7 +130,7 @@ def page_number_words(number: int, total: int) -> str:
 
 
 # Why the print program (``op-print``) refused or failed, keyed by the code it prints
-# (``native/op_print/src/report.rs``) or by the client's own: what the person reads, no path or name.
+# (``engine/crates/op_print/src/report.rs``) or by the client's own: what the person reads, no path or name.
 ENGINE_ERROR_WORDS: Final[dict[str, str]] = {
     'bad_arguments': 'The print program was started with arguments it cannot read.',
     'bad_document': 'The print file could not be laid out: its description is not valid.',

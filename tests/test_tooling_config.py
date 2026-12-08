@@ -183,8 +183,8 @@ def test_literal_prefix_extraction_joins_a_group_that_follows_a_literal() -> Non
         'src/routers/curation/',
         'src/core/',
     ]
-    assert _literal_prefixes(r'^native/(.*/)?Cargo\.toml$|^scripts/(a|b/c)\.py$') == [
-        'native/',
+    assert _literal_prefixes(r'^engine/(.*/)?Cargo\.toml$|^scripts/(a|b/c)\.py$') == [
+        'engine/',
         'scripts/',
         'scripts/b/c',
     ]

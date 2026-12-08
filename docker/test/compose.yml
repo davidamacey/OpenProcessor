@@ -274,7 +274,7 @@ services:
 
   # The native frame engine on its stub pipeline (no GPU, no model server): the API's client, the
   # 503 `engine_unavailable` mapping, the bulk run's retries and the whole-photo writes run
-  # against the engine's real gRPC front. The stub's answers follow native/frame_engine/src/stub.rs.
+  # against the engine's real gRPC front. The stub's answers follow engine/crates/frame_engine/src/stub.rs.
   # A test makes it refuse by writing a mode into verify-data/fake_engine_mode
   # (tests/live/_engine.py); no file is normal operation. It reads photos by key from the same
   # folders as production: the store (read-write: it writes derived files from stage D) and the
@@ -1005,7 +1005,7 @@ services:
       dockerfile: Dockerfile
       target: runtime
       additional_contexts:
-        engine_src: ../../native/video_engine
+        engine_src: ../../engine/video_engine
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-video-engine:latest
     pull_policy: never
     user: "10001:10001"

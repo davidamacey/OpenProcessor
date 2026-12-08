@@ -47,7 +47,7 @@ LEDGER_FILE = '.shipped_config.json'
 _PROFILE_LINE = re.compile(r'^\s*(max_batch_size|preferred_batch_size|count|gpus)\s*:')
 _PLACEMENT_LINE = re.compile(r'^\s*(count|gpus)\s*:')
 #: Models a release removed: gpu_image_prep (0.6.0's GPU decode, replaced in 0.7.0 by the frame
-#: engine service, native/frame_engine/).
+#: engine service, engine/crates/frame_engine/).
 RETIRED_MODELS = ('gpu_image_prep',)
 
 

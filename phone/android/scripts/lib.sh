@@ -45,9 +45,9 @@ gradle() {
 # core_is_stale: true when the generated bindings are missing or older than a Rust source of the core or its FFI
 # (bindings left from a build of an older tree make the app fail to compile against names that are not there).
 core_is_stale() {
-    local generated=$ANDROID_DIR/core/generated/kotlin native=$ANDROID_DIR/../../native
+    local generated=$ANDROID_DIR/core/generated/kotlin engine=$ANDROID_DIR/../../engine
     [[ -d $generated ]] || return 0
-    [[ -n $(find "$native/op_phone_core" "$native/op_phone_ffi" "$native/Cargo.lock" -type f \
+    [[ -n $(find "$engine/crates/op_phone_core" "$engine/crates/op_phone_ffi" "$engine/Cargo.lock" -type f \
         \( -name '*.rs' -o -name Cargo.toml -o -name Cargo.lock \) -newer "$generated" -print -quit) ]]
 }
 

@@ -1,4 +1,4 @@
-"""The native engine's lane budget (``native/frame_engine/tests/golden/lane_budget.json``) is what
+"""The native engine's lane budget (``engine/crates/frame_engine/tests/golden/lane_budget.json``) is what
 ``scripts/codegen/frame_engine_lane_budget.py`` answers. The Rust ``lane_budget.rs`` replays the
 same cases; the installer profiles' lane counts come from the Python function too. The route of each
 ``jpeg_header.json`` case is what ``scripts/codegen/frame_engine_size_rule_goldens.py`` derives."""
@@ -16,7 +16,8 @@ from scripts.codegen import (
 
 GOLDEN = (
     Path(__file__).resolve().parents[1]
-    / 'native'
+    / 'engine'
+    / 'crates'
     / 'frame_engine'
     / 'tests'
     / 'golden'

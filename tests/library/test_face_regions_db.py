@@ -5,7 +5,7 @@
 A region matched to the detected face, a region kept as a face of its own (no landmarks, no score), a
 person found by its name key, a person's rejection that a re-run keeps, and a second run that writes no
 claim and makes no face. The file reader is a fake; the capture reader itself is held to the real
-ExifTool by ``native/op_media/tests/sidecar_real.rs``.
+ExifTool by ``engine/crates/op_media/tests/sidecar_real.rs``.
 """
 
 from __future__ import annotations

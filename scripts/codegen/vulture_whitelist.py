@@ -136,7 +136,7 @@ _.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of eac
 _.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name
 _.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source; tests/schemas/test_library_video_analysis_wire.py checks that every `ClipSource` has one (vulture scans without tests)
 _.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind; tests/schemas/test_library_video_analysis_wire.py checks that every `MediaKind` has one (vulture scans without tests)
-_.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces (native/video_engine/src/core/events.hpp names it); tests/schemas/test_library_video_analysis_wire.py pins both
+_.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces (engine/video_engine/src/core/events.hpp names it); tests/schemas/test_library_video_analysis_wire.py pins both
 _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it

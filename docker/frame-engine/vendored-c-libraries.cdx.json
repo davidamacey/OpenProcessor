@@ -24,7 +24,7 @@
       "version": "2.19",
       "purl": "pkg:github/mm2/Little-CMS@2.19",
       "cpe": "cpe:2.3:a:littlecms:little_cms_color_engine:2.19:*:*:*:*:*:*:*",
-      "description": "vendored by the lcms2-sys crate (native/Cargo.lock), linked static; the version Pillow 13.0.0 bundles"
+      "description": "vendored by the lcms2-sys crate (engine/Cargo.lock), linked static; the version Pillow 13.0.0 bundles"
     },
     {
       "type": "library",

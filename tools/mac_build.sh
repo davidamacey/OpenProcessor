@@ -18,10 +18,10 @@
 #
 # What a run does:
 #   1. claims ~/op-build/<name> on the Mac (refuses when it exists: another run holds that name);
-#   2. copies the working tree of phone/, native/ and contracts/ (git-tracked and new,
+#   2. copies the working tree of phone/, engine/ and contracts/ (git-tracked and new,
 #      not-ignored files, so uncommitted edits are built; no .git, target/, node_modules or .venv) into it;
 #   3. installs an isolated Rust toolchain in the scratch folder (its own RUSTUP_HOME and CARGO_HOME) with the
-#      version native/rust-toolchain.toml pins and the targets aarch64-apple-ios, aarch64-apple-ios-sim,
+#      version engine/rust-toolchain.toml pins and the targets aarch64-apple-ios, aarch64-apple-ios-sim,
 #      aarch64-linux-android and x86_64-linux-android (phone/android/scripts/build_core.sh needs the last two);
 #   4. runs the command with OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR and
 #      TMPDIR all inside the scratch folder, under a timeout;
@@ -42,7 +42,7 @@ TIMEOUT_S=${OP_MAC_TIMEOUT_S:-3000}
 RESULTS=""
 DRY=0
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SHIP_PATHS=(phone native contracts)
+SHIP_PATHS=(phone engine contracts)
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
 die() {
@@ -137,8 +137,8 @@ case "$sub" in
     # rustup is one program that installs itself when started under the name rustup-init.
     cp "$home/.cargo/bin/rustup" "$scratch/run/tmp/rustup-init"
     "$scratch/run/tmp/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none >/dev/null 2>&1
-    channel=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' "$scratch/src/native/rust-toolchain.toml")
-    [[ -n $channel ]] || { echo "no channel in native/rust-toolchain.toml" >&2; exit 1; }
+    channel=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' "$scratch/src/engine/rust-toolchain.toml")
+    [[ -n $channel ]] || { echo "no channel in engine/rust-toolchain.toml" >&2; exit 1; }
     rustup toolchain install "$channel" --profile minimal -c rustfmt -c clippy \
       -t aarch64-apple-ios -t aarch64-apple-ios-sim -t aarch64-linux-android -t x86_64-linux-android
     rustup default "$channel" >/dev/null

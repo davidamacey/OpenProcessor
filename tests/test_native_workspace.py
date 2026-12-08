@@ -1,4 +1,4 @@
-"""The native (Rust) workspace under ``native/`` is wired into every gate that must see it.
+"""The native (Rust) workspace under ``engine/`` is wired into every gate that must see it.
 
 Plan: docs/design/v070_rebuild/17_native_engine_plan.md section 3.1. These checks read the
 configuration files only (no cargo, no network); the Rust gates themselves run in their hooks and
@@ -17,7 +17,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / 'native'
+NATIVE = ROOT / 'engine'
 PRE_COMMIT = yaml.safe_load((ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8'))
 WORKFLOW = yaml.safe_load((ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8'))
 DEPENDABOT = yaml.safe_load((ROOT / '.github' / 'dependabot.yml').read_text(encoding='utf-8'))
@@ -26,8 +26,8 @@ DENY = tomllib.loads((NATIVE / 'deny.toml').read_text(encoding='utf-8'))
 CARGO = tomllib.loads((NATIVE / 'Cargo.toml').read_text(encoding='utf-8'))
 
 HOOK_WRAPPER = 'scripts/dev/native_cargo.sh'
-# The cargo command of each gate, run from native/ (the hook through the wrapper, CI through
-# `working-directory`) so rustup resolves native/rust-toolchain.toml.
+# The cargo command of each gate, run from engine/ (the hook through the wrapper, CI through
+# `working-directory`) so rustup resolves engine/rust-toolchain.toml.
 CARGO_HOOKS = {
     'cargo-fmt': 'cargo fmt --all -- --check',
     'cargo-clippy': 'cargo clippy --workspace --all-targets --locked -- -D warnings',
@@ -47,7 +47,7 @@ def test_cargo_hook_runs_its_documented_command_on_native_only(hook_id: str, com
     hook = _hooks()[hook_id]
     assert command in hook['entry']
     assert hook['entry'].startswith(f'{HOOK_WRAPPER} ')
-    assert hook['files'] == '^native/'
+    assert hook['files'] == '^engine/'
     assert hook['pass_filenames'] is False
     assert hook['language'] == 'system'
     assert 'stages' not in hook, 'the four gates run at commit time'
@@ -57,7 +57,7 @@ def test_advisories_run_before_push_on_native_only() -> None:
     hook = _hooks()['cargo-deny-advisories']
     assert hook['entry'] == f'{HOOK_WRAPPER} {ADVISORIES}'
     assert hook['stages'] == ['pre-push']
-    assert hook['files'] == '^native/'
+    assert hook['files'] == '^engine/'
 
 
 def test_ci_native_job_runs_the_gates_once_on_native_changes() -> None:
@@ -73,7 +73,7 @@ def test_ci_native_job_runs_the_gates_once_on_native_changes() -> None:
         'cargo build --workspace --release --locked',
     ]:
         step = next(s for run, s in cargo_steps.items() if run.startswith(command))
-        assert step['working-directory'] == 'native', f'{command} must run in native/'
+        assert step['working-directory'] == 'engine', f'{command} must run in engine/'
     run = '\n'.join(step.get('run', '') for step in job['steps'])
     assert 'cargo install --locked cargo-deny@0.20.2' in run
     assert 'pytest -m native tests/native/' in run
@@ -91,7 +91,7 @@ def test_dependabot_watches_the_native_workspace() -> None:
     entry = next(
         e
         for e in DEPENDABOT['updates']
-        if e['package-ecosystem'] == 'cargo' and e['directory'] == '/native'
+        if e['package-ecosystem'] == 'cargo' and e['directory'] == '/engine'
     )
     assert entry['schedule']['interval'] == 'weekly'
     assert {'applies-to': 'security-updates', 'patterns': ['*']} in entry['groups'].values()
@@ -201,8 +201,8 @@ def test_deny_allows_only_licences_that_fit_an_agpl_repository() -> None:
 
 
 def test_build_output_is_not_tracked_or_sent_to_a_docker_build() -> None:
-    assert '/native/target/' in (ROOT / '.gitignore').read_text(encoding='utf-8').splitlines()
-    assert 'native/target/' in (ROOT / '.dockerignore').read_text(encoding='utf-8').splitlines()
+    assert '/engine/target/' in (ROOT / '.gitignore').read_text(encoding='utf-8').splitlines()
+    assert 'engine/target/' in (ROOT / '.dockerignore').read_text(encoding='utf-8').splitlines()
 
 
 @pytest.mark.parametrize(

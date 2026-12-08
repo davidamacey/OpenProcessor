@@ -2,7 +2,7 @@
 
 Every list of extensions the product keeps (the photo walker's, the upload dialog's, the library's
 video, track, sidecar and camera RAW names) is made from this table, and the Rust side embeds the
-same file (``native/op_config/src/formats.rs``). A type is added by adding a row, nowhere else.
+same file (``engine/crates/op_config/src/formats.rs``). A type is added by adding a row, nowhere else.
 
 The table names the decoder library per photo type; the engine still decides by content, and the
 extension is only the name a file is listed and offered by.

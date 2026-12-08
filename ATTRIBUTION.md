@@ -65,8 +65,8 @@ The SCRFD face detection model and post-processing pipeline are based on Insight
 
 ### Code Adapted
 
-- **Post-processing pipeline** (`native/frame_engine/src/branches/faces/scrfd.rs`): Anchor generation, `distance2bbox`, `distance2kps`, and NMS functions adapted from InsightFace's `insightface/model_zoo/scrfd.py` and `detection/scrfd/tools/scrfd.py`
-- **Face alignment** (`native/frame_engine/src/branches/faces/align.rs`): Umeyama similarity transform and ArcFace reference template from `insightface/utils/face_align.py`
+- **Post-processing pipeline** (`engine/crates/frame_engine/src/branches/faces/scrfd.rs`): Anchor generation, `distance2bbox`, `distance2kps`, and NMS functions adapted from InsightFace's `insightface/model_zoo/scrfd.py` and `detection/scrfd/tools/scrfd.py`
+- **Face alignment** (`engine/crates/frame_engine/src/branches/faces/align.rs`): Umeyama similarity transform and ArcFace reference template from `insightface/utils/face_align.py`
 - **ArcFace model**: Pre-trained `w600k_r50` from InsightFace's buffalo_l model pack
 
 ### Model-weight license note (separate from the code license)
@@ -116,7 +116,7 @@ models exported to ONNX/TensorRT.
 - `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
 - `export/download_paddleocr.py`: fetches the ONNX source models
 - No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by Triton
-- The frame engine's `ocr` branch re-implements, in `native/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
+- The frame engine's `ocr` branch re-implements, in `engine/crates/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
 
 ---
 
@@ -478,11 +478,11 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
-## Native frame engine (`native/gpu_frame`)
+## Native frame engine (`engine/crates/gpu_frame`)
 
 ### nvJPEG bindings
 
-- **File:** `native/gpu_frame/src/nvjpeg/ffi.rs`
+- **File:** `engine/crates/gpu_frame/src/nvjpeg/ffi.rs`
 - **Source:** the nvJPEG part of `src/decode/nvjpeg/ffi.rs` in ortloom, the owner's Rust
   serving project, at commit `59fbb42` (Copyright (c) 2026 David Macey)
 - **License:** MIT OR Apache-2.0; used here under MIT, whose notice the file carries
@@ -491,7 +491,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
   or NVRTC table (cudarc provides them). nvJPEG itself is NVIDIA's, under the CUDA EULA, loaded
   at run time and not redistributed here.
 
-### libjpeg-turbo (crop JPEGs of `native/frame_engine`)
+### libjpeg-turbo (crop JPEGs of `engine/crates/frame_engine`)
 
 - **Source:** https://libjpeg-turbo.org, through the `turbojpeg` 1.5.1 and `turbojpeg-sys` 1.2.0
   crates (Unlicense OR MIT): built from the crate's bundled source, or from the release tarball
@@ -499,7 +499,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **License:** IJG License, Modified (3-clause) BSD License and zlib License, as the library's
   `LICENSE.md` sets out; the binary carries the library unmodified
 
-### libheif (HEIC and HEIF photos of `native/frame_engine`)
+### libheif (HEIC and HEIF photos of `engine/crates/frame_engine`)
 
 - **Source:** https://github.com/strukturag/libheif, version 1.23.6 (the version run R6 measured,
   `docs/research/colour_heic_eval.md`), the Debian trixie packages `libheif1` and
@@ -512,9 +512,9 @@ and played through `<hlsjs-video>`, which runs hls.js.
   engine runs with it, which is what the LGPL asks of a program that links the library. The
   engine's own code stays under this repository's licence.
 - **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
-  ICC profile (`native/frame_engine/src/host/heic.rs`)
+  ICC profile (`engine/crates/frame_engine/src/host/heic.rs`)
 
-### AVIF decoding (AVIF photos of `native/frame_engine`)
+### AVIF decoding (AVIF photos of `engine/crates/frame_engine`)
 
 - **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
   1.5.1, https://code.videolan.org/videolan/dav1d), loaded by libheif as its AV1 decoder plugin
@@ -522,9 +522,9 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **How it is linked:** as shared libraries installed from Debian, unmodified, as libheif above
 - **Usage:** `host/heic.rs` accepts the `avif` and `avis` brands and decodes the primary image as it does a HEIC
 
-### Rust decoders of the photo formats (`native/frame_engine/src/host/`)
+### Rust decoders of the photo formats (`engine/crates/frame_engine/src/host/`)
 
-Statically linked crates, pinned exactly in `native/frame_engine/Cargo.toml`; `cargo deny` checks their
+Statically linked crates, pinned exactly in `engine/crates/frame_engine/Cargo.toml`; `cargo deny` checks their
 licences. Researched in `docs/research/decoders_and_linear_light.md`.
 
 | Crate | Version | License | Reads |
@@ -533,18 +533,18 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 | `jpeg2k` (https://github.com/Neopallium/jpeg2k) over `openjp2` (a Rust port of OpenJPEG) | 0.11.0, 0.7.2 | MIT/Apache-2.0; BSD-2-Clause | JPEG 2000 (`jp2.rs`) |
 | `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
 
-### Little CMS (colour step of `native/frame_engine`)
+### Little CMS (colour step of `engine/crates/frame_engine`)
 
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
   the `lcms2` 6.2.0 and `lcms2-sys` 4.0.7 crates (MIT), built from the source `lcms2-sys` vendors
   and linked statically
 - **License:** MIT
 - **Usage:** classifies embedded ICC profiles and builds the profile-to-sRGB tables
-  (`native/frame_engine/src/colour/`), equal to the byte to the Python engine's through Pillow
+  (`engine/crates/frame_engine/src/colour/`), equal to the byte to the Python engine's through Pillow
 
-### OpenCV area resize (crop side cap of `native/frame_engine`)
+### OpenCV area resize (crop side cap of `engine/crates/frame_engine`)
 
-- **File:** `native/frame_engine/src/branches/area.rs`
+- **File:** `engine/crates/frame_engine/src/branches/area.rs`
 - **Source:** the 8-bit `INTER_AREA` paths of `modules/imgproc/src/resize.cpp` in OpenCV 5.0.0
   (https://github.com/opencv/opencv, tag `5.0.0`): `computeResizeAreaTab`, `resizeAreaFast_`,
   `ResizeAreaFastVec`, `ResizeArea_Invoker` and the `inter_area` helpers
@@ -552,9 +552,9 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 - **Taken:** the arithmetic and its order, ported to Rust for 3-channel input and shrinking only,
   so a capped crop is byte-equal to the Python engine's `cv2.resize`
 
-### OpenCV (text boxes of `native/frame_engine`)
+### OpenCV (text boxes of `engine/crates/frame_engine`)
 
-- **Files:** `native/frame_engine/src/branches/ocr/contours.rs`, `min_rect.rs`, `fill.rs`
+- **Files:** `engine/crates/frame_engine/src/branches/ocr/contours.rs`, `min_rect.rs`, `fill.rs`
 - **Source:** OpenCV 5.0.0 (https://github.com/opencv/opencv, tag `5.0.0`):
   `modules/imgproc/src/contours_new.cpp` and `contours_common.hpp` (`findContours`, Suzuki
   border following), `modules/geometry/src/convhull.cpp`, `rotcalipers.cpp`
@@ -564,9 +564,9 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 - **Changed:** ported to Rust for the cases the DB post-process calls (8-bit mask, `RETR_LIST`,
   `CHAIN_APPROX_SIMPLE`; integer points; line type 8, no shift), arithmetic type for type
 
-### Clipper (text box unclip of `native/frame_engine`)
+### Clipper (text box unclip of `engine/crates/frame_engine`)
 
-- **File:** `native/frame_engine/src/branches/ocr/offset.rs`
+- **File:** `engine/crates/frame_engine/src/branches/ocr/offset.rs`
 - **Source:** Clipper 6.4.2 by Angus Johnson, `clipper.cpp` as pyclipper 1.4.0 ships it
   (https://github.com/fonttools/pyclipper)
 - **License:** Boost Software License 1.0
@@ -579,7 +579,7 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 ## ICC colour profiles (test fixtures)
 
 Three small profiles in `tests/fixtures/icc/` test the conversion of tagged photos to sRGB
-(`scripts/bench/icc_srgb.py`, `native/frame_engine/src/colour/`). They are not shipped in any image.
+(`scripts/bench/icc_srgb.py`, `engine/crates/frame_engine/src/colour/`). They are not shipped in any image.
 
 - `DisplayP3-v4.icc` and `AdobeCompat-v4.icc`: Compact ICC Profiles by Clinton Ingram,
   https://github.com/saucecontrol/Compact-ICC-Profiles, **CC0 1.0** (public domain dedication).
@@ -607,15 +607,15 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 
 ---
 
-## Print PDF writer (`native/op_print`)
+## Print PDF writer (`engine/crates/op_print`)
 
 The program that writes the printed books, calendars and prints of the photo library. Libraries (exact pins in
-`native/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
+`engine/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
 https://github.com/J-F-Liu/lopdf), xmp-writer 0.3.3 (MIT OR Apache-2.0, https://github.com/typst/xmp-writer),
 rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz), img-parts 0.4.2 (MIT OR Apache-2.0,
 https://github.com/paolobarbolini/img-parts; the sRGB profile and the density of a tagged print JPEG).
 
-Files vendored under `native/op_print/assets/` (each with its licence file beside it):
+Files vendored under `engine/crates/op_print/assets/` (each with its licence file beside it):
 
 - **Noto Sans** (Regular, Bold) and **Noto Serif** (Regular), version 2.015, Copyright 2022 The Noto Project Authors,
   **SIL Open Font License 1.1** (`assets/fonts/OFL.txt`), https://github.com/notofonts/latin-greek-cyrillic
@@ -630,7 +630,7 @@ Files vendored under `native/op_print/assets/` (each with its licence file besid
   (https://github.com/saucecontrol/Compact-ICC-Profiles), **CC0 1.0**, as krilla 0.8.2 ships it. `op-print tag-jpeg`
   writes it into print JPEGs (`assets/profiles/LICENSE-sRGB-v2-magic.txt`).
 
-Test crops in `native/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
+Test crops in `engine/crates/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
 beside them).
 
 ---
@@ -762,7 +762,7 @@ The following repositories were used as **reference only** (no code directly cop
 
 - **URL:** https://github.com/triton-inference-server/server
 - **Documentation:** https://docs.nvidia.com/deeplearning/triton-inference-server/
-- **Usage:** Official Triton documentation and examples. `native/gpu_frame/proto/grpc_service.proto` and `model_config.proto` are Triton's (tag r26.11, from `triton-inference-server/common`), unchanged but for one header line naming the tag; the native frame engine generates its KServe server and its model-server client from them
+- **Usage:** Official Triton documentation and examples. `engine/crates/gpu_frame/proto/grpc_service.proto` and `model_config.proto` are Triton's (tag r26.11, from `triton-inference-server/common`), unchanged but for one header line naming the tag; the native frame engine generates its KServe server and its model-server client from them
 - **License:** BSD 3-Clause License
 
 ### 4. hiennguyen9874/triton-face-recognition
@@ -892,7 +892,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 
 ### Other direct dependencies
 
-Every other direct pin of `requirements.txt` and every entry of `native/Cargo.toml` `[workspace.dependencies]`. All are used
+Every other direct pin of `requirements.txt` and every entry of `engine/Cargo.toml` `[workspace.dependencies]`. All are used
 unmodified, as installed packages or compiled crates, and all licences are compatible with AGPL-3.0-or-later. The versions are the
 pins; `tests/release/test_attribution_covers_pins.py` fails when a row here differs from its pin.
 
@@ -1043,7 +1043,7 @@ taken; non-commercial and no-derivatives files are refused by name.
 
 ---
 
-## Video engine (`native/video_engine/`, `docker/video-engine/`)
+## Video engine (`engine/video_engine/`, `docker/video-engine/`)
 
 The video engine is a separate program in its own container, reached over gRPC only. The image is
 built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled or pushed.
@@ -1085,7 +1085,7 @@ Apache-2.0; this project uses it under Apache-2.0 as the unmodified `net.java.de
 The phone core checks server certificates on Android with the system's trust manager through
 **rustls-platform-verifier** (https://github.com/rustls/rustls-platform-verifier, Apache-2.0 or MIT):
 the Rust crate, and the unmodified Kotlin component `org.rustls:rustls-platform-verifier` from the
-project's Maven archive at the version of the crate in `native/Cargo.lock`.
+project's Maven archive at the version of the crate in `engine/Cargo.lock`.
 
 ## tusd
 
@@ -1095,7 +1095,7 @@ server, from the unmodified `tusproject/tusd` image pinned by digest in `docker-
 ## UniFFI
 
 The phone core's Swift and Kotlin bindings are generated by **UniFFI 0.33.0** (https://github.com/mozilla/uniffi-rs,
-MPL-2.0), used unmodified as a Rust dependency of `native/op_phone_ffi`. The generated binding files are build
+MPL-2.0), used unmodified as a Rust dependency of `engine/crates/op_phone_ffi`. The generated binding files are build
 output and are not committed.
 
 ## rusqlite and SQLite
@@ -1112,16 +1112,16 @@ The phone apps are released with **fastlane 2.242.0** (https://github.com/fastla
 
 ---
 
-## MP4 track reader (`native/op_media`, video)
+## MP4 track reader (`engine/crates/op_media`, video)
 
 ### Repository Information
 
-- **Crate (exact pin, `native/Cargo.toml`):** `mp4-atom` 0.17.1 (https://github.com/kixelated/mp4-atom, https://docs.rs/mp4-atom/0.17.1/mp4_atom/)
+- **Crate (exact pin, `engine/Cargo.toml`):** `mp4-atom` 0.17.1 (https://github.com/kixelated/mp4-atom, https://docs.rs/mp4-atom/0.17.1/mp4_atom/)
 - **License:** MIT OR Apache-2.0, used under MIT.
 
 ### Usage in This Project
 
-- `native/op_media/src/tracks/` reads the boxes of an MP4 or MOV file's first video sample entry (the `avcC`, `hvcC` or `av1C` codec configuration and the `colr` boxes) and its start time, walking the top-level atoms by their headers so a large `mdat` is never loaded. The crate is not vendored or modified; decoding a frame is the video engine's (DeepStream), not this crate's.
+- `engine/crates/op_media/src/tracks/` reads the boxes of an MP4 or MOV file's first video sample entry (the `avcC`, `hvcC` or `av1C` codec configuration and the `colr` boxes) and its start time, walking the top-level atoms by their headers so a large `mdat` is never loaded. The crate is not vendored or modified; decoding a frame is the video engine's (DeepStream), not this crate's.
 
 ---
 

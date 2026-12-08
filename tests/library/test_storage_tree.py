@@ -5,7 +5,7 @@ rules the front keeps (a path with another file at it is refused, a link that is
 removal deletes only a link), so they prove what the job decides: which photos it links, that a second
 build writes nothing, that a layout change moves every link and leaves none behind, that a refusal of the
 whole call names its sentence. That a link is the original's inode, equal in bytes, read-only, and never
-overwritten, is the front's own test (``native/op_api/src/photo_path/link_originals.rs``).
+overwritten, is the front's own test (``engine/crates/op_api/src/photo_path/link_originals.rs``).
 """
 
 from __future__ import annotations

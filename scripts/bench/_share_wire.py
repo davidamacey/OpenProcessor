@@ -224,7 +224,7 @@ ROUTES: Final[tuple[Route, ...]] = (
 # A route listed here is checked against the tables only once the app mounts it (``_share_judge.split_unbuilt``).
 LANE_OF_ROUTE_END: Final = (('/uploads', 'L-GU'), ('/copy', 'L-CP'))
 
-# The two routes of the front (Rust, ``native/op_api/src/upload/share.rs``): class and least role of their own.
+# The two routes of the front (Rust, ``engine/crates/op_api/src/upload/share.rs``): class and least role of their own.
 FRONT_ROUTES: Final[tuple[Route, ...]] = (
     _r('POST', FRONT_UPLOADS[0], 'link', 'visitor', 'link', 'upload'),
     _r('POST', FRONT_UPLOADS[1], 'shared', 'contributor', 'album'),

@@ -4,7 +4,7 @@
 Runs the Python ``imohash`` package at the version ``requirements.txt`` pins (the product's
 ``imohash_hex`` calls ``imohash.hashfileobject``; the source-backfill path calls
 ``imohash.hashfile``, which is the same function on a file) over inputs this script fixes, and
-writes what it answered to ``native/op_media/tests/goldens/imohash.json``:
+writes what it answered to ``engine/crates/op_media/tests/goldens/imohash.json``:
 
 * ``synthetic``: sizes around the sampling threshold (128 KiB) and four times the sample size
   (64 KiB), whose bytes follow the position-dependent ``pattern`` below, so a sample read from the
@@ -33,7 +33,7 @@ import imohash
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'native' / 'op_media' / 'tests' / 'goldens' / 'imohash.json'
+OUT = ROOT / 'engine' / 'crates' / 'op_media' / 'tests' / 'goldens' / 'imohash.json'
 
 THRESHOLD = 128 * 1024
 SAMPLE = 16 * 1024
@@ -48,7 +48,7 @@ SYNTHETIC_SIZES = [
 SPARSE_SIZES = [16384 * 8 + 3, 2**21 + 3, 2**28 + 5, 2**33 + 1]
 TILED = [('tests/fixtures/sample_image.jpg', 40), ('tests/fixtures/sample_image.jpg', 22)]
 IMAGE_DIRS = [
-    'native/frame_engine/tests/golden/host',
+    'engine/crates/frame_engine/tests/golden/host',
     'tests/fixtures',
     'frontend/e2e/fixtures/ingest',
 ]

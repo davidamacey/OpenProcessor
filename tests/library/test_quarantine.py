@@ -779,7 +779,7 @@ def test_the_trash_preview_counts_the_files_that_would_move(
 
 def test_the_front_call_never_removes_copies_or_links_a_file() -> None:
     source = (
-        Path(__file__).resolve().parents[2] / 'native/op_api/src/photo_path/quarantine.rs'
+        Path(__file__).resolve().parents[2] / 'engine/crates/op_api/src/photo_path/quarantine.rs'
     ).read_text()
     code = source.split('#[cfg(test)]')[0]
     for forbidden in ('remove_file', 'unlink', 'hard_link', 'fs::copy'):

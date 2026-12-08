@@ -53,7 +53,7 @@ Quantize = Callable[..., object]
 
 def fit_top_left(width: int, height: int, side: int) -> tuple[int, int]:
     """The photo engine's whole-frame fit for SCRFD: the longer side to ``side``, the other
-    truncated (``native/frame_engine/src/branches/faces/passes.rs`` ``fit``)."""
+    truncated (``engine/crates/frame_engine/src/branches/faces/passes.rs`` ``fit``)."""
     if width <= 0 or height <= 0:
         raise ValueError(f'degenerate image size: ({width}, {height})')
     ratio = height / width

@@ -1,7 +1,7 @@
 """The ``ocr`` branch's optional one-line reader on the plan wire (``OcrSpec.line_reader``).
 
 Kept apart from :mod:`src.domain.frame_engine_wire` (one concern, one file); the native parser
-(``native/frame_engine/src/wire/plan/line_reader.rs``) is held to the same bounds by the plan cases
+(``engine/crates/frame_engine/src/wire/plan/line_reader.rs``) is held to the same bounds by the plan cases
 (``scripts/codegen/frame_engine_plan_cases.py``).
 """
 

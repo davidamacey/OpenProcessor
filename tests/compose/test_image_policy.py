@@ -217,13 +217,13 @@ def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
     for text, name in ((stage, 'op-print'), (server, 'op-server')):
         scoped = (
             f'--mount=type=cache,id=cargo-target-${{CARGO_CACHE_SCOPE}}-{name},'
-            'target=/repo/native/target,sharing=locked'
+            'target=/repo/engine/target,sharing=locked'
         )
         assert scoped in text
-        assert text.count('target=/repo/native/target') == 1, (
+        assert text.count('target=/repo/engine/target') == 1, (
             'an unscoped target cache is forbidden'
         )
-    assert 'cargo build --release --locked --manifest-path native/Cargo.toml -p op_print' in stage
+    assert 'cargo build --release --locked --manifest-path engine/Cargo.toml -p op_print' in stage
 
 
 def test_the_api_stage_copies_the_print_program_as_root() -> None:
@@ -244,19 +244,22 @@ def test_the_print_program_and_its_assets_are_installed_where_the_client_looks()
 
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
     stage = _dockerfile_stage(text, _OP_PRINT_STAGE)
-    assert f'install -D -m 0755 native/target/release/op-print /out{PRINT_BIN}' in stage
-    assert f'install -D -m 0644 -t /out{FONTS_DIR} native/op_print/assets/fonts/*.ttf' in stage
+    assert f'install -D -m 0755 engine/target/release/op-print /out{PRINT_BIN}' in stage
     assert (
-        f'install -D -m 0644 -t /out{PROFILES_DIR} native/op_print/assets/profiles/*.icc' in stage
+        f'install -D -m 0644 -t /out{FONTS_DIR} engine/crates/op_print/assets/fonts/*.ttf' in stage
     )
-    assets = REPO_ROOT / 'native/op_print/assets'
+    assert (
+        f'install -D -m 0644 -t /out{PROFILES_DIR} engine/crates/op_print/assets/profiles/*.icc'
+        in stage
+    )
+    assets = REPO_ROOT / 'engine/crates/op_print/assets'
     assert len(list((assets / 'fonts').glob('*.ttf'))) == 3
     assert {p.name for p in (assets / 'profiles').glob('*.icc')} == {
         'FOGRA39L_coated.icc',
         'sRGB-v2-magic.icc',
     }
     ignored = (REPO_ROOT / '.dockerignore').read_text(encoding='utf-8')
-    assert 'native/op_print' not in ignored
+    assert 'engine/crates/op_print' not in ignored
 
 
 # -- the video engine image is built locally and never pushed ------------------------------------

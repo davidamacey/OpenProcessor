@@ -3,7 +3,7 @@ engine's colour step is built from.
 
 Ground truth: littleCMS through Pillow (``ImageCms.profileToProfile``). The engine's half of the
 agreement is the table of ``icc_srgb.classify`` applied per pixel, emulated here on the host
-exactly as the engine's colour tables (``native/frame_engine/src/colour/``) index it.
+exactly as the engine's colour tables (``engine/crates/frame_engine/src/colour/``) index it.
 """
 
 from __future__ import annotations

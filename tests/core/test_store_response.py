@@ -1,7 +1,7 @@
 """``store_response``: the answer that names a stored file for the Rust front, which sends the object.
 
 Python answers ``200``, an empty body, the route's own headers and ``x-op-store-key`` with the key in
-the Rust form (no ``store/``). The contract is shared with ``native/op_api/src/forward/store_file.rs``.
+the Rust form (no ``store/``). The contract is shared with ``engine/crates/op_api/src/forward/store_file.rs``.
 """
 
 from __future__ import annotations

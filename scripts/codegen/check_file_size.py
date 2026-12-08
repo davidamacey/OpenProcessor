@@ -4,7 +4,7 @@
 Scope, by kind of file:
 
 * running application code (``src``, ``models``, ``docker`` and ``export`` Python,
-  ``frontend/src`` ``.ts .svelte .js`` except ``*.test.ts``, ``native`` ``.rs``): warn from 700,
+  ``frontend/src`` ``.ts .svelte .js`` except ``*.test.ts``, ``engine`` ``.rs``): warn from 700,
   hard cap 1000 (a Rust file keeps its unit tests, so split by concern as for Python; the CUDA
   ``.cu`` sources and ``Cargo.lock`` are out of scope);
 * test code (``tests``, ``frontend/e2e``, ``*.test.ts``): warn from 700, hard cap 1500;
@@ -42,7 +42,7 @@ APP_DIRS = ('src/', 'models/', 'docker/', 'export/')
 APP_SUFFIXES = ('.py',)
 FRONTEND_APP_DIR = 'frontend/src/'
 FRONTEND_APP_SUFFIXES = ('.ts', '.svelte', '.js')
-NATIVE_APP_DIR = 'native/'
+NATIVE_APP_DIR = 'engine/'
 NATIVE_APP_SUFFIXES = ('.rs',)
 TEST_DIRS = ('tests/', 'frontend/e2e/')
 TEST_SUFFIXES = ('.py', '.ts', '.js', '.mjs')

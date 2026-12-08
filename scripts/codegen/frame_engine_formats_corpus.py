@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the corpus of the engine's new photo formats: ``native/frame_engine/tests/golden/formats/``.
+"""Write the corpus of the engine's new photo formats: ``engine/crates/frame_engine/tests/golden/formats/``.
 
 Each picture is a small seeded gradient written in the format by an encoder that is not the
 engine's decoder (Pillow 13's libavif and OpenJPEG, Pillow's MPO writer, a PSD writer of the
@@ -33,7 +33,7 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'formats'
+OUT = ROOT / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden' / 'formats'
 SIZE = (48, 32)
 CONVERT_TIMEOUT_SECONDS = 60
 SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
