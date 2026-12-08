@@ -438,7 +438,7 @@ output {{
 
 dynamic_batching {{
     preferred_batch_size: [8, 16, 32, 64]
-    max_queue_delay_microseconds: 15000
+    max_queue_delay_microseconds: 5000
 }}
 
 instance_group [{{
