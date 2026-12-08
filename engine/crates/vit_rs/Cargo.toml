@@ -17,6 +17,14 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
 
+[features]
+# The device tests need the kernel areas built into the binary (`gpu_nn`'s `kernels` feature).
+kernels = ["gpu_nn/kernels"]
+
+[[test]]
+name = "device_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 safetensors.workspace = true
 tempfile.workspace = true

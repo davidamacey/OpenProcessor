@@ -2,9 +2,13 @@
 //!
 //! [`HostSession`] runs the program on the CPU through `gpu_nn`'s host runner, with the arena laid
 //! out by the memory plan: the same steps, views and offsets the device runs. It is the reference
-//! path for tests and machines without a card. The device executor is a later card (the wave's
-//! device legs); until then the engine refuses to serve this family
-//! (`frame_engine::models::pe`).
+//! path for tests and machines without a card. [`DeviceSession`] runs the same programs on a card
+//! through `gpu_nn`'s device runner, both buckets in one arena; the registry wiring that serves it
+//! is the engine card (`frame_engine::models::pe` refuses until then).
+
+mod device;
+
+pub use device::{DeviceError, DeviceSession, ModelFiles};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};

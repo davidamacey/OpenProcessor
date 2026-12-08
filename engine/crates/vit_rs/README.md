@@ -73,7 +73,10 @@ every typed refusal.
 
 ## Not built yet
 
-The device executor (the GPU gate of the card: rung 3 cosine 0.99999, batch invariance on the card,
+`exec::DeviceSession` is written (both buckets in one arena, weights through the `WeightStore`, the
+products on cuBLASLt one per image) but has not run on a card: its device tests are `tests/device_gpu.rs`
+(pending wave run, needs the `attn`, `gelu`, `norm` and `conv` areas built). Not built yet: the registry
+wiring (card P2.4), the GPU gate of the card (rung 3 cosine 0.99999, batch invariance on the card,
 retrieval recall, the speed row), the FP16 path, the tensor-core attention kernel, the comparison of
 the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
 `docs/design/v080_rust/01_lane_cards.md`, phase 3.
