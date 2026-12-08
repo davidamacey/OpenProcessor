@@ -132,4 +132,4 @@ served "drained" verdict before treating the pool as ready.
 Reuses the same `AutoLabelPanel` as the dashboard, gated on the drain
 verdict above.
 
-<Screenshot name="cropwright/ingest-1600.png" alt="Cropwright ingest page" caption="Ingest — upload run panel and status table" />
+<Screenshot name="app/workspace-ingest-1440.webp" alt="Cropwright ingest page" caption="Ingest — upload run panel and status table" />

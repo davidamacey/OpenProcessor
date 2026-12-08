@@ -36,7 +36,7 @@ Pipeline health at a glance.
 - Below the stats: the class balance chart, the last 20 recent labels and,
   with a served region profile, a detections panel with region coverage.
 
-<Screenshot name="cropwright/dashboard-1600.png" alt="Cropwright dashboard" caption="Dashboard — live stats and the clustering and auto-label controls" />
+<Screenshot name="app/workspace-dashboard-1440.webp" alt="Cropwright dashboard" caption="Dashboard — live stats and the clustering and auto-label controls" />
 
 `/` itself is not a route — it redirects to the default project's dashboard,
 `/p/<default-project>/dashboard`. See [Projects](./projects.md) for how the

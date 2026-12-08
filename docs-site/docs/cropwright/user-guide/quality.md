@@ -17,6 +17,8 @@ tabs, each with its own address so you can link to it:
 - **Accuracy audit** (`/quality/audit`): how often the detector and the VLM are right.
 - **Label history** (`/quality/history`): the bulk labels and moves, and undo.
 
+<Screenshot name="app/workspace-quality-1440.webp" alt="The Ready to train checklist with blocking items and warnings" caption="Ready to train: what blocks a run and what only warns" />
+
 Open **Data quality** in the top bar. `/quality` alone opens Ready to train.
 Near-duplicates are no longer a tab here: see
 [Near-duplicates](#near-duplicates) below.

@@ -44,7 +44,7 @@ the one asked for, it says why beside the menu. The score and blur thresholds
 and "hide near-duplicates" are filters the queue serves; they appear beside the
 filter row when the queue has them.
 
-<Screenshot name="cropwright/review-1600.png" alt="The Review view on a queue" caption="Review: one item at a time, keyboard-first" />
+<Screenshot name="app/workspace-review-1440.webp" alt="The Review view on a queue" caption="Review: one item at a time, keyboard-first" />
 
 ## From the grid and back
 
