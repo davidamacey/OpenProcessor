@@ -78,6 +78,28 @@ def wait_for_url_state(page, has=(), lacks=(), timeout=None) -> None:
     page.wait_for_url(settled, timeout=timeout or ACTION_TIMEOUT_MS)
 
 
+def press_until_visible(page, key, locator, timeout=None, per_try_ms=500) -> None:
+    """Press `key` until `locator` is visible. For a key whose effect is idempotent and has no
+    signal that its handler is registered: a screen registers its keys in an effect a tick after
+    it renders (and again when the project's keymap lands), so a press right after a switch can
+    reach no handler and a bare press-then-wait then waits forever on a lost key."""
+    from harness.constants import ACTION_TIMEOUT_MS
+
+    waited = 0
+    limit = timeout or ACTION_TIMEOUT_MS
+    while True:
+        page.keyboard.press(key)
+        try:
+            locator.wait_for(state='visible', timeout=per_try_ms)
+            return
+        except PlaywrightError:
+            waited += per_try_ms
+            if waited >= limit:
+                raise AssertionError(
+                    f'{key!r} did not make {locator} visible within {limit} ms'
+                ) from None
+
+
 def scroll_to_end(page: Any, foot_testid: str, max_steps: int = 80) -> None:
     """Scrolls the foot of a list into view until it is gone: a list reads its next page by
     itself as the foot nears the screen, and the foot leaves with the last page. Each step waits

@@ -107,6 +107,8 @@ def test_enter_opens_review_at_the_card_and_esc_returns_to_it(stub, page, app_ur
     page.wait_for_url('**view=review**')
     wait_for_url_state(page, has=('focus=item:crop-2',))
     expect(page.get_by_test_id('queue-counter').first).to_contain_text('#3')
+    # The keys register with the item: wait for its Confirm button before pressing Enter.
+    page.get_by_role('button', name='Confirm', exact=True).wait_for(timeout=ACTION_TIMEOUT_MS)
 
     with page.expect_response(
         lambda r: r.request.method == 'PUT' and r.url.endswith('/label'), timeout=ACTION_TIMEOUT_MS
