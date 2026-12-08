@@ -56,7 +56,7 @@ fn forms_of_the_model_that_are_not_built_are_refused_by_name() {
 
 #[test]
 fn a_geometry_the_kernels_do_not_take_is_refused() {
-    // 80-wide heads are not a multiple of 32; a bucket must be a whole number of patches.
+    // 160-wide heads are past the attention kernel's 128; a bucket must be a whole number of patches.
     for (what, edit) in [
         ("head width", ("heads", 1.into())),
         ("pooling heads", ("pool_heads", 3.into())),
@@ -65,7 +65,7 @@ fn a_geometry_the_kernels_do_not_take_is_refused() {
     ] {
         let error = spec_with(|s| {
             if edit.0 == "heads" {
-                s["width"] = 80.into();
+                s["width"] = 160.into();
             }
             s[edit.0] = edit.1.clone();
         })

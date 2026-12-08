@@ -288,7 +288,7 @@ pub struct SdpaShape {
     pub lk: usize,
     /// Heads.
     pub heads: usize,
-    /// Channels per head: 32, 64, 96 or 128.
+    /// Channels per head, 1 to 128.
     pub head_dim: usize,
     /// The score scale, `head_dim^-0.5` as the model computes it.
     pub scale: f32,

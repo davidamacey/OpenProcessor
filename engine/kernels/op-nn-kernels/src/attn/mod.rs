@@ -21,6 +21,6 @@ pub mod sdpa;
 /// (`gpu_nn::kernels::attn::SDPA_WARPS`) and the host emulation assume it.
 pub const SDPA_WARPS: usize = 4;
 
-/// The widest head [`sdpa`] takes: four elements per lane. A head is a whole number of
-/// 32-element lane groups, so 32, 64, 96 or 128.
+/// The widest head [`sdpa`] takes: four elements per lane. A head is 1 to this many channels;
+/// a lane past the end of a head that is not a multiple of 32 holds one element fewer.
 pub const MAX_HEAD_DIM: usize = 128;
