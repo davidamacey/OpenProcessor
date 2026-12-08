@@ -3,7 +3,7 @@
 //! The Python side reads the same file (`src/domain/accepted_formats.py`); every list of
 //! extensions in this workspace (the upload receiver's default, the front's camera RAW types and
 //! the picture types it decodes by content) is made from it, so a type is added by adding a row.
-//! The Docker builds copy the file next to `native/` (`docker/*/Dockerfile`).
+//! The Docker builds copy the file next to `engine/` (`docker/*/Dockerfile`).
 
 use std::sync::LazyLock;
 
