@@ -244,7 +244,10 @@ jobs:
           path: ~/.cache/op-test-weights
           key: op-test-weights-${{ hashFiles('requirements-test.txt', 'tests/_ultralytics_weights.py') }}-${{ env.YOLOV5_COMMIT }}
 
+      # The script imports src.utils.http_download; run as a file it has only tests/ on sys.path.
       - name: Fetch the weights (sha256-checked)
+        env:
+          PYTHONPATH: .
         run: python tests/_ultralytics_weights.py fetch
 
       - name: Export the original YOLOv5 ONNX files (official export.py, separate venv)
@@ -298,8 +301,10 @@ jobs:
 
       # libjpeg-turbo, built from turbojpeg-sys's source for the crop JPEGs, requires its SIMD
       # code, which nasm assembles (plan 17 section 3, "Host JPEG").
-      - name: Install nasm
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
+      # libheif-dev: libheif-sys (HEIC and HEIF photos, native/frame_engine/src/host/heic.rs) links the
+      # system libheif through pkg-config (>= 1.17; the runner image ships 1.17).
+      - name: Install nasm and libheif-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm libheif-dev
 
       - uses: actions/setup-python@v7
         with:
@@ -378,12 +383,13 @@ jobs:
           cache-dependency-path: |
             requirements-test.txt
 
-      # pre-commit builds the gitleaks hook from source and newer setup-go majors set
-      # GOTOOLCHAIN=local, so this Go must satisfy gitleaks' go.mod (1.22+). A newer Go
-      # still builds benchmarks/ (its go.mod declares 1.21 as the minimum).
+      # pre-commit builds the gitleaks and actionlint hooks from source and newer setup-go majors
+      # set GOTOOLCHAIN=local, so this Go must satisfy the highest go.mod of those hooks
+      # (actionlint v1.7.12 needs 1.25+). A newer Go still builds benchmarks/ (its go.mod
+      # declares 1.21 as the minimum).
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: benchmarks/go.mod
 
       - name: "Install golangci-lint (benchmarks/*.go hooks are `language: system`)"

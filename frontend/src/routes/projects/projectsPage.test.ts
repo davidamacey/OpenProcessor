@@ -13,6 +13,7 @@ vi.mock('$app/state', () => pageState);
 
 import Page from './+page.svelte';
 import { API_PREFIX } from '$lib/api';
+import { aboutStore } from '$stores/about.svelte';
 import { projectPauseStore } from '$stores/projectPause.svelte';
 import { projectsStore } from '$stores/projects.svelte';
 import { toastStore } from '$stores/toast.svelte';
@@ -22,6 +23,7 @@ import {
   testProjectsResponse,
 } from '$lib/test/fixtures/projects';
 import type { ProjectSummary } from '$lib/types_projects';
+import type { AboutInfo } from '$contracts/ts/libraryWire';
 
 const DEFAULT = testProject({
   slug: 'default',
@@ -45,6 +47,22 @@ function json(body: unknown, status = 200): Response {
     headers: { 'content-type': 'application/json' },
   });
 }
+
+const ABOUT: AboutInfo = {
+  product: 'OpenProcessor',
+  release_version: '0.7.0',
+  commit: '0123456',
+  build_date: '2026-12-05T10:00:00Z',
+  api_version: 'v1',
+  license_id: 'AGPL-3.0-or-later',
+  license_name: 'GNU Affero General Public License v3.0 or later',
+  copyright: 'Copyright (c) OpenProcessor Contributors',
+  source_url: 'https://example.test/source',
+  docs_url: 'https://example.test/docs',
+  license_path: '/curation/about/license',
+  notices_path: '/curation/about/notices',
+  features: [],
+};
 
 type Handler = (url: string, init: RequestInit) => Response | undefined;
 let listed: ProjectSummary[];
@@ -135,6 +153,7 @@ beforeEach(() => {
   combineProbes = 0;
   cloneAxes = null;
   projectPauseStore.reset();
+  aboutStore.reset();
   toastStore.toasts = [];
   vi.stubGlobal(
     'fetch',
@@ -153,6 +172,8 @@ beforeEach(() => {
           ),
         );
       }
+      // The About dialog's read: answered here so an unrouted 500 is not retried into a later test's `writes`.
+      if (method === 'GET' && /\/about$/.test(u)) return json(ABOUT);
       if (method === 'GET' && /\/projects\/combine\/[^/?]+$/.test(u)) {
         combineProbes += 1;
         return json({ detail: 'Not Found' }, 404);
