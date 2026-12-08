@@ -14,6 +14,7 @@ pub mod batcher;
 pub mod class;
 pub mod clock;
 pub mod queue;
+pub mod residency;
 mod sync;
 
 pub use admission::{
@@ -27,3 +28,4 @@ pub use batcher::{
 pub use class::{Class, FairnessKey, WorkUnits};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use queue::{ClassQueue, QueueFull, Queued};
+pub use residency::{DrainStatus, Lease, Residency, ResidencyError, ResidencyState};
