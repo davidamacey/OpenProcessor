@@ -14,13 +14,15 @@ receives a flat set of files (a GitHub release has no folders):
     <name>.LICENSE.txt     the licence text of the model's weights
     <name>.NOTICE.txt      who made it, where it comes from, what the licence means for a user
     <name>.<ROLE>          extras (the detector's MODEL_CARD.md and ATTRIBUTION.csv)
+    <name>.safetensors     the verified FP32 weights, when ``--source-dir`` has ``weights/<name>/``
+    <name>.model.json      the weights' manifest (export/weights/common.py), published with them
     manifest.json          every file with its SHA-256, size and licence
     SHA256SUMS             ``sha256sum -c`` format, every file but itself
 
 Nothing is uploaded: this tool has no network code. The owner decides when a release carries the set
 (``docs/design/deployment_profiles_plan.md``, lane 12). ``export/onnx_assets.py`` reads a set back from a
 local folder, a ``file://`` URL or the release URL, and the export scripts pin each file by SHA-256.
-Standard library only.
+Standard library plus the converter's manifest model (``export/weights``).
 """
 
 from __future__ import annotations
@@ -37,12 +39,23 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+sys.path.insert(0, str(ROOT / 'export'))
+
+from weights.common import (
+    MANIFEST_FILE,
+    MODEL_FILE,
+    VerificationError,
+    read_manifest,
+    require_loadable,
+)
+
 from src.utils.checksum_list import staging, sums_problems, write_sums
 from src.utils.http_download import sha256_file
 
 
 LICENSE_DIR = Path('scripts/release/onnx_asset_licenses')
 CARD_DIR = Path('scripts/release/onnx_asset_cards')
+WEIGHTS_DIR = 'weights'  # under --source-dir: one folder per model name, the converter's output
 SCHEMA = 1
 
 #: licence id -> (name, text file relative to the repository root)
@@ -190,6 +203,27 @@ def _inputs(asset: Asset, source: Path) -> dict[str, Path]:
     return files
 
 
+def _weights(asset: Asset, source: Path) -> dict[str, Path]:
+    """The converted weights of one asset, ``output name -> file``; empty when it has none yet.
+
+    Raises:
+        PublishError: the folder exists but its manifest did not pass verification or no longer matches.
+    """
+    folder = source / WEIGHTS_DIR / asset.name
+    if not folder.is_dir():
+        return {}
+    try:
+        manifest = require_loadable(folder)
+    except VerificationError as exc:
+        raise PublishError(f'{asset.name}: weights are not publishable: {exc}') from exc
+    if manifest.name != asset.name:
+        raise PublishError(f'{asset.name}: weights folder holds the model {manifest.name!r}')
+    return {
+        f'{asset.name}.safetensors': folder / MODEL_FILE,
+        f'{asset.name}.model.json': folder / MANIFEST_FILE,
+    }
+
+
 def _notice(asset: Asset) -> str:
     name, _ = LICENSES[asset.license_id]
     return f'{asset.name}\nOrigin: {asset.origin}\nLicence: {asset.license_id} ({name})\n\n{asset.notice}\n'
@@ -217,9 +251,9 @@ def publish(source: Path, out: Path, *, release: str, only: list[str] | None = N
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise PublishError(f'{out} is not empty')
     chosen = _select(only)
-    plan = [(asset, _inputs(asset, source)) for asset in chosen]
+    plan = [(asset, _inputs(asset, source), _weights(asset, source)) for asset in chosen]
     with staging(out):
-        models = [_write_asset(asset, files, out) for asset, files in plan]
+        models = [_write_asset(asset, files, weights, out) for asset, files, weights in plan]
         (out / 'manifest.json').write_text(
             json.dumps({'schema': SCHEMA, 'release': release, 'models': models}, indent=2) + '\n',
             encoding='utf-8',
@@ -228,14 +262,16 @@ def publish(source: Path, out: Path, *, release: str, only: list[str] | None = N
     return out
 
 
-def _write_asset(asset: Asset, files: dict[str, Path], out: Path) -> dict[str, object]:
-    for name, path in files.items():
+def _write_asset(
+    asset: Asset, files: dict[str, Path], weights: dict[str, Path], out: Path
+) -> dict[str, object]:
+    for name, path in {**files, **weights}.items():
         shutil.copyfile(path, out / name)
     notice = out / f'{asset.name}.NOTICE.txt'
     notice.write_text(_notice(asset), encoding='utf-8')
     onnx = out / f'{asset.name}.onnx'
     licence_name, _ = LICENSES[asset.license_id]
-    return {
+    entry: dict[str, object] = {
         'name': asset.name,
         'file': onnx.name,
         'sha256': sha256_file(onnx),
@@ -255,6 +291,14 @@ def _write_asset(asset: Asset, files: dict[str, Path], out: Path) -> dict[str, o
             for e in asset.extras
         },
     }
+    if weights:
+        entry['weights'] = {
+            'file': f'{asset.name}.safetensors',
+            'sha256': sha256_file(out / f'{asset.name}.safetensors'),
+            'manifest_file': f'{asset.name}.model.json',
+            'manifest_sha256': sha256_file(out / f'{asset.name}.model.json'),
+        }
+    return entry
 
 
 def verify(folder: Path, only: list[str] | None = None) -> list[str]:
@@ -272,12 +316,39 @@ def verify(folder: Path, only: list[str] | None = None) -> list[str]:
         for m in manifest['models']
         if (folder / m['file']).is_file() and sha256_file(folder / m['file']) != m['sha256']
     ]
+    problems += _weights_problems(folder, manifest['models'])
     carried = {m['name'] for m in manifest['models']}
     problems += [
         f'{a.name}: not in the set (the manifest lists {sorted(carried)})'
         for a in _select(only)
         if a.name not in carried
     ]
+    return problems
+
+
+def _weights_problems(folder: Path, models: list[dict[str, object]]) -> list[str]:
+    """A published weights pair must match the manifest and the verified model.json it carries."""
+    problems: list[str] = []
+    for model in models:
+        weights = model.get('weights')
+        if not isinstance(weights, dict):
+            continue
+        for key, sha_key in (('file', 'sha256'), ('manifest_file', 'manifest_sha256')):
+            path = folder / weights[key]
+            if not path.is_file() or sha256_file(path) != weights[sha_key]:
+                problems.append(f'{weights[key]}: manifest SHA-256 differs from the file')
+        manifest_path = folder / weights['manifest_file']
+        weights_path = folder / weights['file']
+        if manifest_path.is_file() and weights_path.is_file():
+            try:
+                parsed = read_manifest(manifest_path)
+            except VerificationError:
+                problems.append(f'{weights["manifest_file"]}: not a valid model.json')
+                continue
+            if not parsed.verification.passed:
+                problems.append(f'{weights["manifest_file"]}: verification did not pass')
+            elif parsed.file.sha256 != sha256_file(weights_path):
+                problems.append(f'{weights["file"]}: differs from the SHA-256 in its model.json')
     return problems
 
 

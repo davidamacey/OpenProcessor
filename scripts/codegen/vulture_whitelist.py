@@ -146,7 +146,6 @@ _.end_all  # src/services/sharing/link_sessions.py: ends every session of a link
 _.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists
 _.write_model  # export/weights/common.py: the converter framework's writer, called by the per-model converters of the native-model phases; tests/export/test_weights_converter.py runs it (vulture scans without tests)
 _.verify_model  # export/weights/common.py: the converter framework's verifier, called by the per-model converters of the native-model phases; tests/export/test_weights_converter.py runs it
-_.require_loadable  # export/weights/common.py: the engine's load rule in Python, read by scripts/release/publish_onnx_assets.py and tests/export/test_weights_converter.py
 _.fold_batch_norm  # export/weights/common.py: the shared batch-norm fold of the per-model converters; tests/export/test_weights_converter.py runs it
 _.compare_modules  # export/weights/reference.py: the per-module numeric check of the per-model converters; tests/export/test_weights_converter.py runs it
 _.compare_final_outputs  # export/weights/reference.py: the final-output check of the per-model converters; tests/export/test_weights_converter.py runs it

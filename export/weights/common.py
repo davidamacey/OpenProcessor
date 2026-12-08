@@ -232,13 +232,17 @@ def _store(folder: Path, manifest: ModelManifest) -> None:
     (folder / MANIFEST_FILE).write_text(text, encoding='utf-8')
 
 
-def load_manifest(folder: Path) -> ModelManifest:
-    """Read and validate ``model.json``; a missing or malformed file is a ``VerificationError``."""
-    path = folder / MANIFEST_FILE
+def read_manifest(path: Path) -> ModelManifest:
+    """Read and validate one manifest file; a missing or malformed file is a ``VerificationError``."""
     try:
         return ModelManifest.model_validate_json(path.read_text(encoding='utf-8'))
     except (OSError, ValidationError) as exc:
         raise VerificationError([f'{path}: {exc}']) from exc
+
+
+def load_manifest(folder: Path) -> ModelManifest:
+    """``model.json`` of a model folder."""
+    return read_manifest(folder / MANIFEST_FILE)
 
 
 def structure_problems(folder: Path, spec: ModelSpec) -> list[str]:
