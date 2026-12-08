@@ -157,9 +157,10 @@ ensure_periphery() {
 }
 
 # summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
-# and the console; returns 1 unless something ran, nothing failed and nothing was skipped.
+# and the console; returns 1 unless something ran, nothing failed and nothing was skipped beyond the <expected_skips>
+# (default 0) that the caller counted as simulator device rows.
 summarise() {
-    local bundle=$1 label=$2 json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
+    local bundle=$1 label=$2 expected_skips=${3:-0} json="$OP_RESULTS_DIR/$2.json" total passed failed skipped
     xcrun xcresulttool get test-results summary --path "$bundle" > "$json" 2> /dev/null \
         || die "no test summary in $bundle" 6
     total=$(plutil -extract totalTestCount raw -o - "$json" 2> /dev/null || echo 0)
@@ -167,5 +168,5 @@ summarise() {
     failed=$(plutil -extract failedTests raw -o - "$json" 2> /dev/null || echo 0)
     skipped=$(plutil -extract skippedTests raw -o - "$json" 2> /dev/null || echo 0)
     echo "$label: total $total, passed $passed, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
-    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
+    [[ $total -gt 0 && $failed -eq 0 && $skipped -eq $expected_skips ]]
 }

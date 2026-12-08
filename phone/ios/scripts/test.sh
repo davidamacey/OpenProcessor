@@ -134,7 +134,13 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
             -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" 2>&1 | tee "$OP_RESULTS_DIR/$label.log" | progress || status=$?
     fi
     tail -15 "$OP_RESULTS_DIR/$label.log"
-    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" || status=1
+    # A simulator cannot run the tests that name themselves a device row (no HDR display, no Live Text analyzer): they
+    # skip there by design and run with --device-udid. Any other skip fails the group.
+    local device_rows=0
+    if [[ -z $DEVICE_UDID ]]; then
+        device_rows=$(grep -c "Test skipped - the simulator .*: a device row" "$OP_RESULTS_DIR/$label.log" || true)
+    fi
+    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" "$device_rows" || status=1
     return "$status"
 }
 
