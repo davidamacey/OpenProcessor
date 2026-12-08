@@ -113,9 +113,10 @@ class ProjectsStore {
     }
   }
 
-  /** The default project may fall past the first page: read it by slug. */
-  async #ensureDefault(): Promise<void> {
-    if (this.defaultSlug) await this.ensure(this.defaultSlug);
+  /** The default project may fall past the first page: read it by slug. A page that is the whole
+   *  list (no `next_cursor`) that lacks it says the person has no access to it, so nothing is read. */
+  async #ensureDefault(res: ProjectsResponse): Promise<void> {
+    if (res.next_cursor !== null) await this.ensure(res.default_slug);
   }
 
   /** Boot entry point, called once from the root layout's `load()`.
@@ -127,8 +128,9 @@ class ProjectsStore {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       if (attempt > 0) await delay(RETRY_DELAYS_MS[attempt - 1]!);
       try {
-        this.#apply(await getProjects(AbortSignal.timeout(LOAD_TIMEOUT_MS)));
-        await this.#ensureDefault();
+        const res = await getProjects(AbortSignal.timeout(LOAD_TIMEOUT_MS));
+        this.#apply(res);
+        await this.#ensureDefault(res);
         this.loaded = true;
         this.error = null;
         return;
@@ -144,8 +146,9 @@ class ProjectsStore {
    *  `project.*` event). A failure keeps the last good list. */
   async refresh(): Promise<void> {
     try {
-      this.#apply(await getProjects());
-      await this.#ensureDefault();
+      const res = await getProjects();
+      this.#apply(res);
+      await this.#ensureDefault(res);
       this.loaded = true;
       this.error = null;
     } catch {

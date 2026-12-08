@@ -56,6 +56,32 @@ describe('load', () => {
   });
 });
 
+describe('a person whose project list lacks the served default slug', () => {
+  function stubMemberList(urls: string[]): void {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        urls.push(String(url));
+        if (/\/projects\/default$/.test(String(url)))
+          return json({ detail: { code: 'project_not_found' } }, 404);
+        return json(testProjectsResponse([testProject({ slug: 'mine' })]));
+      }),
+    );
+  }
+
+  it('never asks for the default project on load or refresh when the list is the whole page', async () => {
+    const urls: string[] = [];
+    stubMemberList(urls);
+    projectsStore.loaded = false;
+    projectsStore.list = [];
+    await projectsStore.load();
+    await projectsStore.refresh();
+    expect(urls.filter((u) => /\/projects\/default$/.test(u))).toEqual([]);
+    expect(projectsStore.list.map((p) => p.slug)).toEqual(['mine']);
+    expect(projectsStore.defaultProject?.slug).toBe('mine');
+  });
+});
+
 describe('ensure', () => {
   it('reads a project past the served first page by its slug and lists it once', async () => {
     projectsStore.list = Array.from({ length: 50 }, (_, i) =>
