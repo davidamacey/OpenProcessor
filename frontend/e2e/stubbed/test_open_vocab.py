@@ -636,13 +636,14 @@ def test_rerun_sends_the_all_images_open_vocab_request(stub, page, app_url):
     ], posts
     dialog.get_by_role('button', name='Cancel').click()
 
-    labels = [b.inner_text().strip() for b in panel.get_by_test_id('reprocess-open').all()]
-    assert labels == [
-        'Run on all images…',
-        'Re-run: Waiting for a pass…',
-        'Re-run: Skipped by the gate…',
-        'Re-run: Pass failed…',
-    ], labels
+    expect(panel.get_by_test_id('reprocess-open')).to_have_text(
+        [
+            'Run on all images…',
+            'Re-run: Waiting for a pass…',
+            'Re-run: Skipped by the gate…',
+            'Re-run: Pass failed…',
+        ]
+    )
     panel.get_by_test_id('reprocess-open').nth(2).click()
     with expect_handled(page, lambda r: r.url.endswith('/reprocess')):
         page.get_by_role('dialog', name='Reprocess').get_by_role(
