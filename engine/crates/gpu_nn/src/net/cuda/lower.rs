@@ -134,6 +134,19 @@ pub struct PoolOp {
     pub dst: Operand,
 }
 
+/// The max-blur pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaxBlurOp {
+    /// The input map.
+    pub shape: MapShape,
+    /// The input view.
+    pub src: Operand,
+    /// The blur weights `[9][c]`.
+    pub weight: WeightId,
+    /// The output view.
+    pub dst: Operand,
+}
+
 /// Attention over the tokens of a map.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AttnOp {
@@ -288,6 +301,8 @@ pub enum Op {
     Conv(ConvOp),
     /// `yolo_maxpool5_f32` or `yolo_upsample2_f32`.
     Pool(PoolOp),
+    /// `conv_maxblur_f32`.
+    MaxBlur(MaxBlurOp),
     /// `yolo_attn_f32`.
     Attn(AttnOp),
     /// Argmax, two top-k, gather and rows.
@@ -331,6 +346,7 @@ impl Op {
             Self::Conv(_) => &[(Conv, "conv_nhwc_f32")],
             Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
             Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
+            Self::MaxBlur(_) => &[(Conv, "conv_maxblur_f32")],
             Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
             Self::Decode(_) => &[
                 (Norm, "norm_argmax_f32"),
@@ -516,6 +532,17 @@ fn lower_step(
         Step::Conv(c) => Op::Conv(conv_op(at, pools, c)),
         Step::MaxPool5(p) => Op::Pool(pool_op(at, pools, p, false)),
         Step::Upsample2(p) => Op::Pool(pool_op(at, pools, p, true)),
+        Step::MaxBlur(m) => Op::MaxBlur(MaxBlurOp {
+            shape: MapShape {
+                batch: at.batch,
+                h: m.in_hw.0,
+                w: m.in_hw.1,
+                c: m.src.c,
+            },
+            src: operand(at, &mut pools.f32_read, m.src),
+            weight: m.weight,
+            dst: operand(at, &mut pools.f32_write, m.dst),
+        }),
         Step::Attn(a) => Op::Attn(attn(at, pools, a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
         Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),

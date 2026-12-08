@@ -6,7 +6,7 @@
 //! shows up on any machine. Each step copies its inputs out of the arena, computes densely and
 //! scatters the result into the destination view.
 
-use crate::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv};
+use crate::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur};
 use crate::reference::select::topk;
 use crate::reference::yolo::{
     Ranked, attn_emulate, decode_rows, gather_scores, maxpool5, upsample2,
@@ -16,7 +16,8 @@ use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 mod vit;
 
 use super::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError, Step,
+    View,
 };
 
 /// Why a host run did not start or finish.
@@ -182,6 +183,7 @@ pub fn run_with(
             Step::First(f) => first(&mut mem, weights, f, input),
             Step::Conv(c) => convolve(&mut mem, weights, c),
             Step::MaxPool5(p) => pool(&mut mem, p, false),
+            Step::MaxBlur(m) => max_blur_step(&mut mem, weights, m),
             Step::Upsample2(p) => pool(&mut mem, p, true),
             Step::Attn(a) => attention(&mut mem, a),
             Step::Decode(d) => decode(&mut mem, d),
@@ -312,6 +314,24 @@ fn convolve(mem: &mut Memory<'_>, weights: &[Vec<f32>], c: &Conv) {
     };
     let (oh, ow) = shape.out_size().unwrap_or((0, 0));
     mem.write(c.dst, oh * ow, &out);
+}
+
+fn max_blur_step(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: m.in_hw.0,
+        w: m.in_hw.1,
+        c: m.src.c,
+    };
+    let (src, base) = mem.read(m.src);
+    let out = max_blur(
+        &shape,
+        &src[base..],
+        mem.layout(m.src.buf),
+        &weights[m.weight.0 as usize],
+    );
+    let (oh, ow) = shape.max_blur_size().unwrap_or((0, 0));
+    mem.write(m.dst, oh * ow, &out);
 }
 
 fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {

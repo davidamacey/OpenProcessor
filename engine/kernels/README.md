@@ -64,7 +64,7 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
-| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw}_f32` | `gpu_nn::kernels::conv` |
+| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur}_f32` | `gpu_nn::kernels::conv` |
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,gather_scores,decode_rows}_f32` | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
 use cudakit::{Error, KernelArea};
 
-use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, Op, PoolOp, launches};
+use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches};
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights};
 use crate::kernels::NnRuntime;
@@ -355,6 +355,7 @@ impl Bound {
                 }
                 Op::Conv(c) => convolve(runner, table, c, &views)?,
                 Op::Pool(p) => pool(runner, table, p)?,
+                Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
                 Op::Attn(a) => {
                     let qkv = table.f32_read[a.qkv.slot].view();
                     let [ctx, v] = table
@@ -452,6 +453,27 @@ fn convolve(
             .conv
             .conv(&runner.stream, &args, &mut dst, c.dst.layout)?;
     }
+    Ok(())
+}
+
+fn max_blur(
+    runner: &Runner,
+    table: &mut Table,
+    m: &MaxBlurOp,
+    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
+) -> Result<(), CudaRunError> {
+    let src = table.f32_read[m.src.slot].view();
+    let mut dst = table.f32_write[m.dst.slot].view_mut();
+    runner.conv.max_blur(
+        &runner.stream,
+        &m.shape,
+        ConvOperand {
+            data: &src,
+            layout: m.src.layout,
+        },
+        &weights[m.weight.0 as usize],
+        (&mut dst, m.dst.layout),
+    )?;
     Ok(())
 }
 

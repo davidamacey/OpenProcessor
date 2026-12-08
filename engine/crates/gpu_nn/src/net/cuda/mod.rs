@@ -44,6 +44,7 @@ mod views;
 
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
-    LowerError, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans, launches,
+    LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
+    launches,
 };
 pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};

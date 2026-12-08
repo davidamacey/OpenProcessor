@@ -235,6 +235,34 @@ pub struct MapShape {
     pub c: usize,
 }
 
+impl MapShape {
+    /// The output height and width of the max-blur pool: a 2 x 2 max pool at stride 1 and a 3 x 3
+    /// blur at stride 2, each padded by one at the end, so `(size - 2) / 2 + 1` along each side.
+    ///
+    /// # Errors
+    ///
+    /// [`ShapeError`] for a zero dimension or a map under two pixels a side.
+    pub fn max_blur_size(&self) -> Result<(usize, usize), ShapeError> {
+        for (name, value) in [
+            ("batch", self.batch),
+            ("height", self.h),
+            ("width", self.w),
+            ("channels", self.c),
+        ] {
+            if value == 0 {
+                return Err(ShapeError::Zero(name));
+            }
+        }
+        if self.h < 2 {
+            return Err(ShapeError::KernelTooLarge("height"));
+        }
+        if self.w < 2 {
+            return Err(ShapeError::KernelTooLarge("width"));
+        }
+        Ok(((self.h - 2) / 2 + 1, (self.w - 2) / 2 + 1))
+    }
+}
+
 /// The shape of an attention launch: `tokens = h * w` per image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AttnShape {

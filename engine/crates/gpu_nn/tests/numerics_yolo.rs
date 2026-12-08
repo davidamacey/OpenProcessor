@@ -12,7 +12,7 @@
 mod common;
 
 use common::{cmp32, measuring, passes, round32, tolerance, values, wide32};
-use gpu_nn::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv};
+use gpu_nn::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur};
 use gpu_nn::reference::yolo::{attn_emulate, attn_oracle, dfl, maxpool5, upsample2};
 use gpu_nn::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
@@ -414,4 +414,123 @@ fn attention_as_written_passes_and_a_missing_scale_is_caught() {
         "query scale omitted",
         &cmp32(&unscaled.ctx, &round32(want.ctx.iter().copied())),
     );
+}
+
+/// Where the 2 x 2 pool of a max-blur defect looks.
+#[derive(Clone, Copy)]
+enum PoolWindow {
+    /// The real one: the pixel and the three after it (padding at the end).
+    After,
+    /// A defect: no pool, the pixel itself.
+    None,
+    /// A defect: the pixel and the three before it (padding at the beginning).
+    Before,
+}
+
+/// The max-blur pool with a plausible slip: the pool forgotten, or padded at the wrong side.
+fn max_blur_defective(
+    shape: &MapShape,
+    src: &[f32],
+    weight: &[f32],
+    window: PoolWindow,
+) -> Vec<f32> {
+    let MapShape { batch, h, w, c } = *shape;
+    let (oh, ow) = shape.max_blur_size().expect("a valid case");
+    let layout = Layout::dense(h, w, c);
+    let pooled = |n: usize, y: usize, x: usize, ch: usize| -> f32 {
+        let offsets: &[(i64, i64)] = match window {
+            PoolWindow::After => &[(0, 0), (0, 1), (1, 0), (1, 1)],
+            PoolWindow::None => &[(0, 0)],
+            PoolWindow::Before => &[(0, 0), (0, -1), (-1, 0), (-1, -1)],
+        };
+        offsets
+            .iter()
+            .filter_map(|(dy, dx)| {
+                let (iy, ix) = (y as i64 + dy, x as i64 + dx);
+                (iy >= 0 && ix >= 0 && (iy as usize) < h && (ix as usize) < w)
+                    .then(|| src[layout.at(n, iy as usize * w + ix as usize, ch)])
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let mut out = Vec::new();
+    for n in 0..batch {
+        for y in 0..oh {
+            for x in 0..ow {
+                for ch in 0..c {
+                    let mut acc = 0.0f32;
+                    for ky in 0..3 {
+                        for kx in 0..3 {
+                            let (py, px) = (2 * y + ky, 2 * x + kx);
+                            if py < h && px < w {
+                                acc += pooled(n, py, px, ch) * weight[(ky * 3 + kx) * c + ch];
+                            }
+                        }
+                    }
+                    out.push(acc);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_max_blur_pool_as_written_passes_and_the_classic_defects_are_caught() {
+    // An even map, an odd one (the end padding of the pool and of the blur both bite) and a wide one.
+    for (shape, seed) in [
+        (
+            MapShape {
+                batch: 2,
+                h: 10,
+                w: 14,
+                c: 6,
+            },
+            331,
+        ),
+        (
+            MapShape {
+                batch: 2,
+                h: 9,
+                w: 13,
+                c: 5,
+            },
+            332,
+        ),
+        (
+            MapShape {
+                batch: 1,
+                h: 16,
+                w: 40,
+                c: 12,
+            },
+            333,
+        ),
+    ] {
+        let layout = Layout::dense(shape.h, shape.w, shape.c);
+        let src = values(shape.batch * shape.h * shape.w * shape.c, seed, -3.0, 3.0);
+        let weight = values(9 * shape.c, seed + 1, -0.5, 0.5);
+        let want = round32(max_blur(&shape, &widen(&src), layout, &widen(&weight)).into_iter());
+        let label = format!("{} x {} x {} x {}", shape.batch, shape.h, shape.w, shape.c);
+        passes(
+            "conv_maxblur_f32",
+            &label,
+            &cmp32(&max_blur(&shape, &src, layout, &weight), &want),
+        );
+        // The emulation as written is the shared body; the slips are separate code.
+        let as_written = max_blur_defective(&shape, &src, &weight, PoolWindow::After);
+        passes(
+            "conv_maxblur_f32",
+            &format!("{label}, the slip-free copy"),
+            &cmp32(&as_written, &want),
+        );
+        if shape.h == 10 {
+            for (window, defect) in [
+                (PoolWindow::None, "pool forgotten"),
+                (PoolWindow::Before, "pool padded at the beginning"),
+            ] {
+                let wrong = max_blur_defective(&shape, &src, &weight, window);
+                caught("conv_maxblur_f32", defect, &cmp32(&wrong, &want));
+            }
+        }
+    }
 }

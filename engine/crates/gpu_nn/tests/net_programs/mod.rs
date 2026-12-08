@@ -5,8 +5,8 @@
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use gpu_nn::net::{
-    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program, Step,
-    View, WeightDesc, WeightId,
+    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, MaxBlur, Pool, Program,
+    Step, View, WeightDesc, WeightId,
 };
 use gpu_nn::shape::{Activation, Levels};
 
@@ -106,6 +106,56 @@ pub fn concat() -> (Program, Vec<Vec<f32>>, Arena) {
     let arena = Arena {
         offsets: vec![0, 2048, 2048 + 512, 8192],
         total_bytes: 8192 + 1024,
+    };
+    (program, weights, arena)
+}
+
+/// A first layer from the `uint8` planes of a 6 x 9 image into 4 channels, then the max-blur pool
+/// into a 3 x 4 map (the odd width makes both end paddings bite), twice per batch.
+pub fn maxblur() -> (Program, Vec<Vec<f32>>, Arena) {
+    let first = FirstConv {
+        dst: view(0, 0, 4, 0),
+        weight: WeightId(0),
+        bias: WeightId(1),
+        wc: 4,
+        k: 1,
+        stride: 1,
+        pad: 0,
+        act: Activation::None,
+        in_hw: (6, 9),
+    };
+    let program = Program {
+        buffers: vec![BufferDesc { rows: 54, c: 4 }, BufferDesc { rows: 12, c: 4 }],
+        weights: vec![
+            WeightDesc { len: 4 * 4 },
+            WeightDesc { len: 4 },
+            WeightDesc { len: 9 * 4 },
+        ],
+        steps: vec![
+            Step::First(first),
+            Step::MaxBlur(MaxBlur {
+                src: view(0, 0, 4, 0),
+                dst: view(1, 0, 4, 0),
+                weight: WeightId(2),
+                in_hw: (6, 9),
+            }),
+        ],
+        input_hw: (6, 9),
+        output: BufferId(1),
+    };
+    let weights = program
+        .weights
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            (0..d.len)
+                .map(|j| (((i * 29 + j * 5) % 11) as f32 - 5.0) / 7.0)
+                .collect()
+        })
+        .collect();
+    let arena = Arena {
+        offsets: vec![0, 2048],
+        total_bytes: 2048 + 512,
     };
     (program, weights, arena)
 }
