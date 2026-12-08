@@ -1,5 +1,7 @@
 <script lang="ts">
-  import BackupPage from '$lib/components/backup/BackupPage.svelte';
+  import { page } from '$app/state';
+  import BackupAccess from '$components/backup/BackupAccess.svelte';
+  import { isAdminSession } from '$lib/settings/sessionRole';
 </script>
 
-<BackupPage />
+<BackupAccess admin={isAdminSession(page.data)} />

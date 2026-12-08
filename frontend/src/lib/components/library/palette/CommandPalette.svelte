@@ -9,6 +9,7 @@
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -17,7 +18,8 @@
   import { focusOnMount } from '$lib/actions/focusOnMount';
   import { apiErrorText } from '$lib/api_errors';
   import { getRulePresets } from '$lib/api_libraryBrowse';
-  import { NAV_ENTRIES } from '$lib/library/navEntries';
+  import { entriesFor } from '$lib/library/navEntries';
+  import { isAdminSession } from '$lib/settings/sessionRole';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { buildCommands, matchCommands, type Command } from './commands';
 
@@ -29,7 +31,9 @@
   let presetsRead = false;
   const listId = $props.id();
 
-  const commands = $derived(buildCommands(NAV_ENTRIES, presets));
+  const commands = $derived(
+    buildCommands(entriesFor(isAdminSession(page.data)), presets),
+  );
   const shown = $derived(matchCommands(commands, typed));
   const activeId = $derived(shown[marked] ? `${listId}-${marked}` : undefined);
 

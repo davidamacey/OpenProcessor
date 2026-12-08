@@ -15,9 +15,10 @@
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
   import {
     LIBRARY_NAV_GROUPS,
-    NAV_ENTRIES,
     currentEntryId,
+    entriesFor,
   } from '$lib/library/navEntries';
+  import { isAdminSession } from '$lib/settings/sessionRole';
 
   interface Props {
     /** The served totals; null until they load (no count is shown then). */
@@ -25,19 +26,22 @@
   }
   let { summary }: Props = $props();
 
+  const entries = $derived(entriesFor(isAdminSession(page.data)));
   const groups = $derived<SidebarGroup[]>(
     LIBRARY_NAV_GROUPS.map((g) => ({
       id: g.id,
       heading: g.heading,
-      items: NAV_ENTRIES.filter((e) => e.group === g.id).map((e) => ({
-        id: e.id,
-        label: e.label,
-        href: libraryHref(e.path),
-        icon: e.icon,
-        ...(e.count && summary && summary[e.count] > 0
-          ? { count: formatCount(summary[e.count]) }
-          : {}),
-      })),
+      items: entries
+        .filter((e) => e.group === g.id)
+        .map((e) => ({
+          id: e.id,
+          label: e.label,
+          href: libraryHref(e.path),
+          icon: e.icon,
+          ...(e.count && summary && summary[e.count] > 0
+            ? { count: formatCount(summary[e.count]) }
+            : {}),
+        })),
     })),
   );
   const current = $derived(
