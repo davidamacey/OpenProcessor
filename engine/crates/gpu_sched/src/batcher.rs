@@ -33,11 +33,9 @@ use std::fmt;
 use std::hash::Hash;
 use std::time::{Duration, Instant};
 
+use crate::admission::MAX_RETRY;
 use crate::class::{Class, FairnessKey};
 use crate::queue::{ClassQueue, Queued};
-
-/// Retry hints are never longer than this.
-const MAX_RETRY: Duration = Duration::from_secs(60);
 
 /// A batcher's settings (Triton's `max_batch_size`, `preferred_batch_size`,
 /// `max_queue_delay_microseconds` and `max_queue_size`).
