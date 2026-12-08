@@ -8,6 +8,7 @@ the application image runs as uid 1000, like the existing secrets/vlm files.
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'secrets_control_plane.sh'
+ID_SHIM = REPO_ROOT / 'tests' / 'installer' / 'shims' / 'id'
 FILES = (
     'postgres/super_password',
     'postgres/owner_password',
@@ -53,6 +55,8 @@ def _shims(tmp_path: Path) -> tuple[Path, Path]:
         shim = bin_dir / name
         shim.write_text(f'#!/bin/bash\nprintf "%s\\n" "{name} $*" >> "{log}"\nexec {real} "$@"\n')
         shim.chmod(0o755)
+    # The installing user is uid 1000 whoever runs the tests (a CI runner is uid 1001).
+    shutil.copy2(ID_SHIM, bin_dir / 'id')
     return bin_dir, log
 
 
@@ -345,6 +349,26 @@ def test_a_fresh_install_prints_nothing_on_stderr(tmp_path: Path) -> None:
     done, _ = _run(tmp_path, tmp_path)
     assert done.returncode == 0, done.stderr
     assert done.stderr == ''
+
+
+def test_an_installing_user_other_than_uid_1000_is_told_so(tmp_path: Path) -> None:
+    """The application image runs as uid 1000: any other installing user gets the note, once."""
+    bin_dir, _ = _shims(tmp_path)
+    (bin_dir / 'id').write_text(
+        '#!/bin/bash\ncase "$*" in -u|-g) echo 1001 ;; *) exec /usr/bin/id "$@" ;; esac\n'
+    )
+    done = subprocess.run(
+        ['bash', '-c', f'source "{LIB}"; ensure_control_plane_secrets "{tmp_path}"'],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={'PATH': f'{bin_dir}:/usr/bin:/bin', 'HOME': str(tmp_path)},
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.splitlines() == [
+        'note: the application image runs as uid 1000; secrets owned by uid 1001 need a matching host user'
+    ]
 
 
 def test_a_directory_at_a_secret_file_path_is_refused_not_replaced(tmp_path: Path) -> None:

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Test double for id: the installing user is uid 1000, gid 1000, the user the application image runs
+# as, whoever runs the tests (a CI runner is uid 1001). Everything else is the real id.
+case "$*" in
+    -u) echo 1000 ;;
+    -g) echo 1000 ;;
+    *) exec /usr/bin/id "$@" ;;
+esac
