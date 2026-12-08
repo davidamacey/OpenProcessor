@@ -8,6 +8,7 @@ builds and tests on any machine and a GPU test crate can use it without pulling 
 |---|---|
 | `metrics` | `compare_f16` and `compare_f32` return an `Agreement` (max ulp distance, relative L2, max abs, share of differing elements); `scaled_excess` judges an accumulated FP16 value against the terms it sums (Higham, section 3.1) |
 | `tolerance` | `ToleranceFile`: the classes `exact`, `one_rounding`, `accumulation_order`, `fused`, `fp32_reduction` and `probability`, one row per kernel; `Tolerance::check`, `worst_ratio`, `check_planted`; `limit_from_figures` |
+| `npy` | `NpyArray`: the frozen golden tensors the Python oracles write (NumPy `.npy` 1.0 to 3.0; `f2`, `f4`, `f8`, `u1`, `i4`, `i8`; C order), bounded in header and data size |
 
 ## Rules the file format enforces
 
@@ -26,6 +27,9 @@ builds and tests on any machine and a GPU test crate can use it without pulling 
 ```bash
 cd engine && cargo test -p gpu_parity --locked
 ```
+
+`tests/fixtures/*.npy` were written with `numpy.save` (NumPy 2.5.5) so the reader is checked against
+the real writer.
 
 Code from the sibling transcription project's `ot-whisper::parity` and `ot-nn` tests carries its
 source path and commit in the file header.

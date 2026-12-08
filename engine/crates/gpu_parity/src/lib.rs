@@ -12,6 +12,7 @@
 //! - [`Tolerance::check_planted`] and [`limit_from_figures`] carry the two margin rules: a limit is
 //!   twice the largest of three figures, and a planted defect must miss its limit by at least
 //!   [`PLANTED_MARGIN`].
+//! - [`NpyArray`] reads the frozen golden tensors the Python oracles write (numpy `.npy`).
 //!
 //! Source: `engine/crates/ot-whisper/src/parity/{metrics,tolerance,mod}.rs` and
 //! `engine/crates/ot-nn/tests/kernel_numerics/main.rs` of the sibling transcription project
@@ -21,8 +22,10 @@
 
 mod error;
 mod metrics;
+mod npy;
 mod tolerance;
 
 pub use error::ParityError;
 pub use metrics::{Agreement, Scale, compare_f16, compare_f32, scaled_excess, ulp_distance_f16};
+pub use npy::{MAX_NPY_BYTES, NpyArray, NpyData, NpyError};
 pub use tolerance::{PLANTED_MARGIN, Tolerance, ToleranceFile, Verdict, limit_from_figures};
