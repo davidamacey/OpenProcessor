@@ -1660,6 +1660,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu_parity"
+version = "0.7.0"
+dependencies = [
+ "half",
+ "serde",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "gpu_sched"
+version = "0.7.0"
+dependencies = [
+ "proptest",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
