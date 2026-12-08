@@ -41,7 +41,7 @@ use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
 
-use cudarc::driver::{result, sys};
+use cudakit::cudarc::driver::{result, sys};
 
 use crate::budget::ByteCount;
 use crate::cuda::{Context, MemPool};

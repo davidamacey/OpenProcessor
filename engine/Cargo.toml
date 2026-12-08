@@ -42,7 +42,10 @@ bytes = "=1.12.2"
 clap = { version = "=4.6.10", default-features = false }
 crossbeam-channel = "=0.5.17"
 crc32fast = "=1.5.6"
-cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cuda-13020", "dynamic-loading"] }
+# The CUDA driver and NVRTC, loaded at run time (builds without a toolkit). Reach cudarc only as
+# `cudakit::cudarc`, never as upstream `cudarc`: a second copy would open its own CUDA libraries.
+# README "cudarc" section: https://docs.rs/cudakit/0.3.0
+cudakit = { version = "=0.3.0", default-features = false }
 deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }

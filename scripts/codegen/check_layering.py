@@ -338,7 +338,6 @@ _EXTERN_C = re.compile(r'\bextern\s+"C"')
 # ``(crate, dependency)`` -> reason, for a dependency the plan removes in a named lane. An entry
 # whose dependency is gone fails as stale, so the lane that removes it deletes the entry.
 EXTERNAL_EXCEPTIONS: dict[tuple[str, str], str] = {
-    ('gpu_frame', 'cudarc'): 'moves to cudakit::cudarc in P0.1',
     ('gpu_frame', 'prost'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
     ('gpu_frame', 'tonic'): 'the ModelCalls gRPC client goes at the switch (plan section 4.1)',
     (

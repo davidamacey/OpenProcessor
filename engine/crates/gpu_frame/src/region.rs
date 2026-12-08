@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use cudarc::driver::{result, sys};
+use cudakit::cudarc::driver::{result, sys};
 
 use crate::cuda::{Context, CudaError, DeviceRange};
 use crate::slab::{ALIGN, Refused, Slab, SlabUsage, SliceError};

@@ -3,8 +3,9 @@
 //!
 //! Every CUDA call of the crate except the region's allocation and export (`region.rs`) and
 //! nvJPEG (`nvjpeg/ffi.rs`) is made here, and each unsafe block carries its SAFETY note. The
-//! libraries are loaded at run time (cudarc's `dynamic-loading` feature); a missing library is an
-//! error value, never a panic, so the crate builds and tests on a machine without a GPU.
+//! libraries are loaded at run time (the `dynamic-loading` feature of cudakit's cudarc); a missing
+//! library is an error value, never a panic, so the crate builds and tests on a machine without a
+//! GPU.
 //!
 //! Errors are values that keep the call's name and its `CUresult`, and classify themselves:
 //! [`Fault::ContextLost`] for the codes after which "the process must be terminated and
@@ -13,7 +14,8 @@
 //! Driver API reference: <https://docs.nvidia.com/cuda/cuda-driver-api/index.html> (context
 //! management, stream management, memory management, stream-ordered memory allocator, module
 //! management, execution control); NVRTC: <https://docs.nvidia.com/cuda/nvrtc/index.html>;
-//! cudarc 0.19.10: <https://docs.rs/cudarc/0.19.10/cudarc/driver/result/index.html>.
+//! cudarc 0.19.10, reached as `cudakit::cudarc` (cudakit 0.3.0 README, "cudarc"):
+//! <https://docs.rs/cudakit-cudarc/0.19.10/cudarc/driver/result/index.html>.
 
 use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::fmt;
@@ -21,8 +23,8 @@ use std::mem::MaybeUninit;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use cudarc::driver::{CudaContext, result, sys};
-use cudarc::nvrtc::{result as nvrtc_result, sys as nvrtc_sys};
+use cudakit::cudarc::driver::{CudaContext, result, sys};
+use cudakit::cudarc::nvrtc::{result as nvrtc_result, sys as nvrtc_sys};
 
 use crate::kernels::{KernelArg, LaunchConfig};
 
@@ -600,7 +602,7 @@ impl MemPool {
         props.allocType = sys::CUmemAllocationType::CU_MEM_ALLOCATION_TYPE_PINNED;
         props.handleTypes = sys::CUmemAllocationHandleType::CU_MEM_HANDLE_TYPE_NONE;
         props.location.type_ = sys::CUmemLocationType::CU_MEM_LOCATION_TYPE_DEVICE;
-        props.location.__bindgen_anon_1.id = ctx.ordinal() as c_int;
+        props.location.id = ctx.ordinal() as c_int;
         // SAFETY: `props` is a valid, fully initialised description.
         let raw = ctx.check("cuMemPoolCreate", unsafe {
             result::mem_pool::create(&raw const props)
