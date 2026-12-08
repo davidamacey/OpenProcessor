@@ -16,7 +16,8 @@ private let certificateBase64 = """
   A0cAMEQCIHKyFjoCf8Lu4yU/JzDIL1A4GFqD7Zsw2AxzzzuV4UQlAiA4Vtcg7uis8HXrdsExmM4c
   La6teRjpoa4Pk8ndZRg/zQ==
   """
-private let certificate = Data(base64Encoded: certificateBase64, options: .ignoreUnknownCharacters)!
+// A decode failure leaves empty data, which every test below then fails on (no pin matches, no parts parse).
+private let certificate = Data(base64Encoded: certificateBase64, options: .ignoreUnknownCharacters) ?? Data()
 private let pinText = "Yk3gRpATpQ6QPx64atGNHk+XBMQe1Wt4iagbQK62ZkE="
 private let inside = Date(timeIntervalSince1970: 1_900_000_000)  // 2030
 
