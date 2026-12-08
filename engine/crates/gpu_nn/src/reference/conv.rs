@@ -1,0 +1,188 @@
+//! Host side of the `conv` area: the dense, first-layer and depthwise convolutions of
+//! `engine/kernels/op-nn-kernels/src/conv.rs`.
+//!
+//! One body per kernel, generic over [`Real`]: instantiated with `f64` it is the oracle of rung 2
+//! (plan section 7), with `f32` it is the kernel as written (plain multiplies and adds in the
+//! order kernel row, kernel column, input channel, then bias, activation and residual). The
+//! inputs are the device's views: a source slice that starts at the view's first channel and
+//! row, read through a [`Layout`]; weights `[oc][ky][kx][wc]`; the output is dense
+//! `[batch][oh][ow][oc]`.
+
+use super::real::Real;
+use crate::shape::{Activation, ConvShape, Layout};
+
+/// A residual input: a view and its layout, added after the activation.
+#[derive(Debug, Clone, Copy)]
+pub struct Residual<'a, R> {
+    /// The residual's elements, starting at its view's first channel and row.
+    pub data: &'a [R],
+    /// Its layout.
+    pub layout: Layout,
+}
+
+/// The operands of a convolution beyond its shape.
+#[derive(Debug, Clone, Copy)]
+pub struct ConvOperands<'a, R> {
+    /// The input view.
+    pub src: &'a [R],
+    /// Its layout.
+    pub src_layout: Layout,
+    /// Weights `[oc][ky][kx][wc]` (depthwise: `[ky * k + kx][wc]`).
+    pub weight: &'a [R],
+    /// The input-channel stride of the weights, at least `c_in`.
+    pub wc: usize,
+    /// One bias per output channel.
+    pub bias: &'a [R],
+    /// The activation after the bias.
+    pub act: Activation,
+    /// An optional residual, added after the activation.
+    pub residual: Option<Residual<'a, R>>,
+}
+
+/// The activation of one value, the expressions of the device kernel.
+pub fn activate<R: Real>(value: R, act: Activation) -> R {
+    match act {
+        Activation::None => value,
+        Activation::Silu => value / (R::ONE + (-value).exp()),
+        Activation::Sigmoid => R::ONE / (R::ONE + (-value).exp()),
+    }
+}
+
+/// Input coordinate of output coordinate `o` at tap `t`, or `None` outside `0..size`.
+fn tap(o: usize, t: usize, shape: &ConvShape, size: usize) -> Option<usize> {
+    (o * shape.stride + t)
+        .checked_sub(shape.pad)
+        .filter(|v| *v < size)
+}
+
+/// `(channel, x, y, image)` of dense output element `i`.
+fn split(i: usize, c: usize, ow: usize, oh: usize) -> (usize, usize, usize, usize) {
+    let (ch, rest) = (i % c, i / c);
+    let (x, rest) = (rest % ow, rest / ow);
+    (ch, x, rest % oh, rest / oh)
+}
+
+/// The kernel's taps of output pixel `(y, x)`: the input pixel number of each tap inside the
+/// image, in kernel-row-major order, with its weight tap index.
+fn taps(shape: &ConvShape, y: usize, x: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for ky in 0..shape.k {
+        for kx in 0..shape.k {
+            if let (Some(iy), Some(ix)) = (tap(y, ky, shape, shape.h), tap(x, kx, shape, shape.w)) {
+                out.push((iy * shape.w + ix, ky * shape.k + kx));
+            }
+        }
+    }
+    out
+}
+
+fn finish<R: Real>(
+    acc: R,
+    bias: R,
+    op: &ConvOperands<'_, R>,
+    n: usize,
+    pixel: usize,
+    o: usize,
+) -> R {
+    let value = activate(acc + bias, op.act);
+    match &op.residual {
+        Some(r) => value + r.data[r.layout.at(n, pixel, o)],
+        None => value,
+    }
+}
+
+/// A dense convolution (`conv_nhwc_f32`): `act(sum + bias) + residual`, dense NHWC output.
+///
+/// # Panics
+///
+/// On a degenerate shape or operands shorter than the shape reads (the launcher checks both).
+pub fn conv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
+    let (oh, ow) = shape
+        .out_size()
+        .unwrap_or_else(|e| panic!("conv shape: {e}"));
+    (0..shape.output_len().unwrap_or(0))
+        .map(|i| {
+            let (o, x, y, n) = split(i, shape.c_out, ow, oh);
+            let mut acc = R::ZERO;
+            for (pixel, tap) in taps(shape, y, x) {
+                let s = op.src_layout.at(n, pixel, 0);
+                let w = (o * shape.k * shape.k + tap) * op.wc;
+                for c in 0..shape.c_in {
+                    acc = acc + op.src[s + c] * op.weight[w + c];
+                }
+            }
+            finish(acc, op.bias[o], op, n, y * ow + x, o)
+        })
+        .collect()
+}
+
+/// The first layer from planar NCHW `uint8` (`conv_first_u8_f32`): every pixel value divided by
+/// 255 (one division), then the convolution of 3 input channels; no residual.
+///
+/// # Panics
+///
+/// As [`conv`]; `shape.c_in` must be 3.
+pub fn conv_first_u8<R: Real>(
+    shape: &ConvShape,
+    src: &[u8],
+    weight: &[R],
+    wc: usize,
+    bias: &[R],
+    act: Activation,
+) -> Vec<R> {
+    assert_eq!(shape.c_in, 3, "the first layer reads 3 planes");
+    let (oh, ow) = shape
+        .out_size()
+        .unwrap_or_else(|e| panic!("conv shape: {e}"));
+    let plane = shape.h * shape.w;
+    let none = ConvOperands {
+        src: &[],
+        src_layout: Layout { pix: 0, img: 0 },
+        weight,
+        wc,
+        bias,
+        act,
+        residual: None,
+    };
+    (0..shape.output_len().unwrap_or(0))
+        .map(|i| {
+            let (o, x, y, n) = split(i, shape.c_out, ow, oh);
+            let mut acc = R::ZERO;
+            for (pixel, tap) in taps(shape, y, x) {
+                let w = (o * shape.k * shape.k + tap) * wc;
+                for c in 0..3 {
+                    let v = R::from_f32(f32::from(src[n * 3 * plane + c * plane + pixel]))
+                        / R::from_f32(255.0);
+                    acc = acc + v * weight[w + c];
+                }
+            }
+            finish(acc, bias[o], &none, n, y * ow + x, o)
+        })
+        .collect()
+}
+
+/// A depthwise convolution (`conv_dw_f32`): channel `c` reads channel `c`; weights `[k * k][wc]`;
+/// `shape.c_in == shape.c_out`.
+///
+/// # Panics
+///
+/// As [`conv`]; the channel counts must be equal.
+pub fn dwconv<R: Real>(shape: &ConvShape, op: &ConvOperands<'_, R>) -> Vec<R> {
+    assert_eq!(
+        shape.c_in, shape.c_out,
+        "a depthwise convolution keeps its channels"
+    );
+    let (oh, ow) = shape
+        .out_size()
+        .unwrap_or_else(|e| panic!("conv shape: {e}"));
+    (0..shape.output_len().unwrap_or(0))
+        .map(|i| {
+            let (ch, x, y, n) = split(i, shape.c_out, ow, oh);
+            let mut acc = R::ZERO;
+            for (pixel, tap) in taps(shape, y, x) {
+                acc = acc + op.src[op.src_layout.at(n, pixel, ch)] * op.weight[tap * op.wc + ch];
+            }
+            finish(acc, op.bias[ch], op, n, y * ow + x, ch)
+        })
+        .collect()
+}

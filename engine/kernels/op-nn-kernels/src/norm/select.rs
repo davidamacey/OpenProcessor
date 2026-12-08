@@ -34,7 +34,7 @@ const WARPS: usize = THREADS / 32;
 /// Scores per chunk in [`norm_topk_chunks`]: 8 per thread, 16 KiB of keys in shared memory.
 pub const CHUNK: usize = 2048;
 /// The largest `k` the host accepts: each rank costs one scan of the chunk.
-pub const MAX_K: usize = 64;
+pub const MAX_K: usize = 512;
 
 /// The key of a slot that holds no selectable score: NaN, past the row's end, or padding.
 const EMPTY: u64 = 0;

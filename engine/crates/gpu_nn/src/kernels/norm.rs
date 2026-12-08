@@ -57,7 +57,7 @@ pub const ROW_THREADS: u32 = 256;
 /// Scores per top-k chunk (`norm::select::CHUNK`).
 pub const TOPK_CHUNK: usize = 2048;
 /// The largest `k` of the top-k kernels (`norm::select::MAX_K`).
-pub const MAX_K: usize = 64;
+pub const MAX_K: usize = 512;
 /// Most rows one top-k launch takes: the grid's y dimension.
 pub const TOPK_MAX_ROWS: usize = 65_535;
 

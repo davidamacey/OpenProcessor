@@ -6593,6 +6593,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "yolors"
+version = "0.7.0"
+dependencies = [
+ "clap",
+ "gpu_nn",
+ "gpu_runtime",
+ "safetensors",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"

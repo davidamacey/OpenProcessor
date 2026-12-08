@@ -1,0 +1,403 @@
+//! Launchers of the `conv` area: the FP32 dense, first-layer and depthwise convolutions.
+//! Host references and emulations: [`crate::reference::conv`]; device code:
+//! `engine/kernels/op-nn-kernels/src/conv.rs`.
+//!
+//! A convolution reads and writes *views* of NHWC buffers ([`Layout`]): the caller slices the
+//! device buffer at the view's first channel and row, and the launcher checks that every element
+//! the shape touches is inside the slice, because the kernels index unchecked. One thread per
+//! output element; an empty batch launches nothing.
+
+use cudakit::cudarc::driver::{
+    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+};
+use cudakit::{Error, check_len};
+
+use super::launch::{elements, u32_of, unsupported};
+use super::{NnKernels, NnRuntime};
+use crate::shape::{Activation, ConvShape, Layout};
+
+/// The entry points the host looks up in this area.
+pub const ENTRIES: &[&str] = &["conv_nhwc_f32", "conv_first_u8_f32", "conv_dw_f32"];
+
+/// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
+pub const ABI: &[(&str, &str)] = &[
+    (
+        "conv_nhwc_f32",
+        "src: &[f32], weight: &[f32], bias: &[f32], residual: &[f32], dst: DisjointSlice<f32>, \
+         batch: u32, h: u32, width: u32, c_in: u32, wc: u32, oh: u32, ow: u32, oc: u32, k: u32, \
+         stride: u32, pad: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, \
+         res_pix: u32, res_img: u32, act: u32, has_res: u32",
+    ),
+    (
+        "conv_first_u8_f32",
+        "src: &[u8], weight: &[f32], bias: &[f32], dst: DisjointSlice<f32>, batch: u32, h: u32, \
+         width: u32, wc: u32, oh: u32, ow: u32, oc: u32, k: u32, stride: u32, pad: u32, \
+         dst_pix: u32, dst_img: u32, act: u32",
+    ),
+    (
+        "conv_dw_f32",
+        "src: &[f32], weight: &[f32], bias: &[f32], residual: &[f32], dst: DisjointSlice<f32>, \
+         batch: u32, h: u32, width: u32, wc: u32, oh: u32, ow: u32, c: u32, k: u32, stride: u32, \
+         pad: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, res_pix: u32, \
+         res_img: u32, act: u32, has_res: u32",
+    ),
+];
+
+/// A view of an FP32 NHWC buffer: the slice from the view's first element and its strides.
+#[derive(Debug, Clone, Copy)]
+pub struct Operand<'a> {
+    /// Device elements from the view's first channel and row on.
+    pub data: &'a CudaView<'a, f32>,
+    /// Its strides.
+    pub layout: Layout,
+}
+
+/// What a convolution reads beyond its shape.
+#[derive(Debug, Clone, Copy)]
+pub struct ConvArgs<'a> {
+    /// The geometry.
+    pub shape: ConvShape,
+    /// The input view.
+    pub src: Operand<'a>,
+    /// Weights `[oc][ky][kx][wc]` (depthwise: `[ky * k + kx][wc]`).
+    pub weight: &'a CudaView<'a, f32>,
+    /// The weights' input-channel stride, at least the channel count.
+    pub wc: usize,
+    /// One bias per output channel.
+    pub bias: &'a CudaView<'a, f32>,
+    /// The activation after the bias.
+    pub act: Activation,
+    /// A residual added after the activation.
+    pub residual: Option<Operand<'a>>,
+}
+
+/// Elements a view must hold for `batch` images of `pixels` pixels and `channels` channels.
+pub(super) fn view_len(layout: Layout, batch: usize, pixels: usize, channels: usize) -> usize {
+    if batch == 0 || pixels == 0 || channels == 0 {
+        return 0;
+    }
+    layout.at(batch - 1, pixels - 1, channels - 1) + 1
+}
+
+/// Fails unless `have` holds at least `need` elements.
+pub(super) fn check_holds(context: &'static str, need: usize, have: usize) -> Result<(), Error> {
+    if have < need {
+        return Err(Error::BufferLength {
+            context,
+            expected: need,
+            actual: have,
+        });
+    }
+    Ok(())
+}
+
+/// The `conv` kernels, loaded for one device.
+#[derive(Debug)]
+pub struct Conv {
+    dense: CudaFunction,
+    first: CudaFunction,
+    depthwise: CudaFunction,
+}
+
+impl Conv {
+    /// Loads the `conv` area.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when the area is not compiled in or not built for this device.
+    pub fn load(runtime: &NnRuntime) -> Result<Self, Error> {
+        let kernels = runtime.load_embedded(NnKernels::Conv)?;
+        Ok(Self {
+            dense: kernels.function("conv_nhwc_f32")?,
+            first: kernels.function("conv_first_u8_f32")?,
+            depthwise: kernels.function("conv_dw_f32")?,
+        })
+    }
+
+    /// A dense convolution: `dst = act(conv(src) + bias) + residual`, written through `dst_layout`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a degenerate shape or a weight stride below the channel count;
+    /// [`Error::BufferLength`] when a view or the weights do not cover what the shape touches;
+    /// a launch error.
+    pub fn conv(
+        &self,
+        stream: &CudaStream,
+        args: &ConvArgs<'_>,
+        dst: &mut CudaViewMut<'_, f32>,
+        dst_layout: Layout,
+    ) -> Result<(), Error> {
+        let context = "conv";
+        let s = &args.shape;
+        if args.wc < s.c_in {
+            return Err(unsupported(
+                context,
+                "the weight channel stride is below c_in",
+            ));
+        }
+        let views = checked_views(
+            context,
+            args,
+            (dst, dst_layout),
+            s.c_out * s.k * s.k * args.wc,
+        )?;
+        let (oh, ow) = views.out;
+        let head = [
+            s.batch, s.h, s.w, s.c_in, args.wc, oh, ow, s.c_out, s.k, s.stride, s.pad,
+        ];
+        let words = scalars_of(
+            context,
+            &[&head[..], &views.tail(args, dst_layout)].concat(),
+        )?;
+        let grid = elements(context, s.batch * oh * ow * s.c_out)?;
+        launch_epilogue(&self.dense, stream, (args, views.res), (dst, grid), &words)
+    }
+
+    /// The first layer from planar NCHW `uint8` pixels: each value divided by 255, then
+    /// `dst = act(conv + bias)`; `src` holds `batch * 3 * h * w` bytes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::conv`]; `shape.c_in` must be 3.
+    pub fn conv_first_u8(
+        &self,
+        stream: &CudaStream,
+        shape: &ConvShape,
+        src: &CudaView<'_, u8>,
+        weights: (&CudaView<'_, f32>, usize, &CudaView<'_, f32>),
+        act: Activation,
+        dst: (&mut CudaViewMut<'_, f32>, Layout),
+    ) -> Result<(), Error> {
+        let context = "conv_first_u8";
+        let (weight, wc, bias) = weights;
+        let (dst, dst_layout) = dst;
+        let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
+        if shape.c_in != 3 || wc < 3 {
+            return Err(unsupported(
+                context,
+                "the first layer reads 3 planes with wc >= 3",
+            ));
+        }
+        check_len(context, shape.batch * 3 * shape.h * shape.w, src.len())?;
+        check_holds(context, shape.c_out * shape.k * shape.k * wc, weight.len())?;
+        check_holds(context, shape.c_out, bias.len())?;
+        check_holds(
+            context,
+            view_len(dst_layout, shape.batch, oh * ow, shape.c_out),
+            dst.len(),
+        )?;
+        let scalars = [
+            shape.batch,
+            shape.h,
+            shape.w,
+            wc,
+            oh,
+            ow,
+            shape.c_out,
+            shape.k,
+            shape.stride,
+            shape.pad,
+            dst_layout.pix,
+            dst_layout.img,
+            act.code() as usize,
+        ];
+        let words = scalars_of(context, &scalars)?;
+        let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
+        let lens = [
+            src.len() as u64,
+            weight.len() as u64,
+            bias.len() as u64,
+            dst.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.first);
+        launch
+            .arg(src)
+            .arg(&lens[0])
+            .arg(weight)
+            .arg(&lens[1])
+            .arg(bias)
+            .arg(&lens[2])
+            .arg(&mut *dst)
+            .arg(&lens[3]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `conv_first_u8_f32` of `ABI`: four slices (pointer, `u64` length)
+        // then thirteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w`
+        // bytes and the other views were checked against the shape; one thread per output element.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// A depthwise convolution (`shape.c_in == shape.c_out`), weights `[k * k][wc]`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::conv`]; the channel counts must be equal.
+    pub fn conv_dw(
+        &self,
+        stream: &CudaStream,
+        args: &ConvArgs<'_>,
+        dst: &mut CudaViewMut<'_, f32>,
+        dst_layout: Layout,
+    ) -> Result<(), Error> {
+        let context = "conv_dw";
+        let s = &args.shape;
+        if s.c_in != s.c_out {
+            return Err(unsupported(
+                context,
+                "a depthwise convolution keeps its channels",
+            ));
+        }
+        if args.wc < s.c_out {
+            return Err(unsupported(
+                context,
+                "the weight channel stride is below the channels",
+            ));
+        }
+        let views = checked_views(context, args, (dst, dst_layout), s.k * s.k * args.wc)?;
+        let (oh, ow) = views.out;
+        let head = [
+            s.batch, s.h, s.w, args.wc, oh, ow, s.c_out, s.k, s.stride, s.pad,
+        ];
+        let words = scalars_of(
+            context,
+            &[&head[..], &views.tail(args, dst_layout)].concat(),
+        )?;
+        let grid = elements(context, s.batch * oh * ow * s.c_out)?;
+        launch_epilogue(
+            &self.depthwise,
+            stream,
+            (args, views.res),
+            (dst, grid),
+            &words,
+        )
+    }
+}
+
+/// What the checks of a convolution with an epilogue found.
+struct Views<'a> {
+    /// The output height and width.
+    out: (usize, usize),
+    /// The residual operand to push (a stand-in, never read, when there is none).
+    res: Operand<'a>,
+    /// The kernel's `has_res` flag.
+    has_res: usize,
+}
+
+impl Views<'_> {
+    /// The scalars every epilogue kernel ends with: the strides of the source, destination and
+    /// residual, the activation and the residual flag.
+    fn tail(&self, args: &ConvArgs<'_>, dst: Layout) -> [usize; 8] {
+        [
+            args.src.layout.pix,
+            args.src.layout.img,
+            dst.pix,
+            dst.img,
+            self.res.layout.pix,
+            self.res.layout.img,
+            args.act.code() as usize,
+            self.has_res,
+        ]
+    }
+}
+
+/// The checks every convolution with an epilogue shares: the shape, the weights (`weight_len`
+/// elements), the bias and the three views.
+fn checked_views<'a>(
+    context: &'static str,
+    args: &ConvArgs<'a>,
+    (dst, dst_layout): (&CudaViewMut<'_, f32>, Layout),
+    weight_len: usize,
+) -> Result<Views<'a>, Error> {
+    let s = &args.shape;
+    let (oh, ow) = s.out_size().map_err(|e| unsupported(context, e))?;
+    let src_len = view_len(args.src.layout, s.batch, s.h * s.w, s.c_in);
+    check_holds(context, src_len, args.src.data.len())?;
+    check_holds(context, weight_len, args.weight.len())?;
+    check_holds(context, s.c_out, args.bias.len())?;
+    check_holds(
+        context,
+        view_len(dst_layout, s.batch, oh * ow, s.c_out),
+        dst.len(),
+    )?;
+    let (res, has_res) = residual_of(context, args, (oh, ow))?;
+    Ok(Views {
+        out: (oh, ow),
+        res,
+        has_res,
+    })
+}
+
+/// Queues `function` (`conv_nhwc_f32` or `conv_dw_f32`: five slices then the scalars `words`)
+/// over `grid`.
+fn launch_epilogue(
+    function: &CudaFunction,
+    stream: &CudaStream,
+    (args, res): (&ConvArgs<'_>, Operand<'_>),
+    (dst, grid): (&mut CudaViewMut<'_, f32>, LaunchConfig),
+    words: &[u32],
+) -> Result<(), Error> {
+    let lens = [
+        args.src.data.len() as u64,
+        args.weight.len() as u64,
+        args.bias.len() as u64,
+        res.data.len() as u64,
+        dst.len() as u64,
+    ];
+    let mut launch = stream.launch_builder(function);
+    launch
+        .arg(args.src.data)
+        .arg(&lens[0])
+        .arg(args.weight)
+        .arg(&lens[1])
+        .arg(args.bias)
+        .arg(&lens[2])
+        .arg(res.data)
+        .arg(&lens[3])
+        .arg(&mut *dst)
+        .arg(&lens[4]);
+    for word in words {
+        launch.arg(word);
+    }
+    // SAFETY: the kernels are `conv_nhwc_f32` and `conv_dw_f32` of `ABI`: five slices, each a
+    // pointer then a `u64` length (pushed above), then the `u32` scalars in the order of their
+    // signature, which the callers build. The callers' checks make every source, weight, bias,
+    // residual and destination element a thread computes lie inside its slice; one thread per
+    // output element, each writing only its own.
+    unsafe { launch.launch(grid) }?;
+    Ok(())
+}
+
+/// The residual operand to push (the bias view stands in, never read, when there is none) and the
+/// kernel's `has_res` flag; a residual must cover the output.
+fn residual_of<'a>(
+    context: &'static str,
+    args: &ConvArgs<'a>,
+    (oh, ow): (usize, usize),
+) -> Result<(Operand<'a>, usize), Error> {
+    match args.residual {
+        Some(r) => {
+            let s = &args.shape;
+            check_holds(
+                context,
+                view_len(r.layout, s.batch, oh * ow, s.c_out),
+                r.data.len(),
+            )?;
+            Ok((r, 1))
+        }
+        None => Ok((
+            Operand {
+                data: args.bias,
+                layout: Layout { pix: 0, img: 0 },
+            },
+            0,
+        )),
+    }
+}
+
+/// `scalars` as 32-bit launch arguments.
+pub(super) fn scalars_of(context: &'static str, scalars: &[usize]) -> Result<Vec<u32>, Error> {
+    scalars.iter().map(|v| u32_of(context, *v)).collect()
+}

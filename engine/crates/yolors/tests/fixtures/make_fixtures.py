@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Writes the committed synthetic fixtures of the `yolors` crate: a tiny YOLO26 model, per-block cases
+and decode goldens, all from Ultralytics' own modules with random weights (never real weights).
+
+    .venv/bin/python make_fixtures.py [--out DIR]
+
+Outputs, next to this script by default:
+
+- ``tiny_detect/model.safetensors`` and ``model.json``: a YOLO26 detect model of scale ``t`` (width
+  0.03125), 3 classes, batch norm folded, the one-to-one head kept (``Detect.fuse`` after
+  ``end2end = True``), tensor names the fused state dict's (``model.2.cv1.conv.weight``).
+- ``tiny_detect/golden.safetensors``: the uint8 input ``small`` (2 x 3 x 64 x 64), the output of every
+  layer for it (``small/layer.N``, NCHW float32), the head's raw boxes and class logits and the final
+  ``[2, 84, 6]`` rows; ``big`` (1 x 3 x 160 x 160) with its heads and its ``[1, 300, 6]`` rows.
+- ``blocks.safetensors`` and ``blocks.json``: one case per block type, weights ``<case>/<name>``, input
+  ``<case>/@input`` and output ``<case>/@output``; ``blocks.json`` holds each case's constructor
+  arguments.
+- ``decode.safetensors``: raw heads and the rows the module's own ``Detect.postprocess`` returns.
+
+Docs read: Ultralytics 8.4.220 ``nn/modules/{conv,block,head}.py``, ``nn/tasks.py`` ``parse_model`` and
+``utils/torch_utils.py`` ``fuse_conv_and_bn``; safetensors 0.8.0 ``safetensors.torch.save_file``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+import ultralytics
+import yaml
+from safetensors.torch import save_file
+from torch import nn
+from ultralytics.nn.modules import C2PSA, SPPF, Bottleneck, C2f, C3k2, Conv, Detect, DWConv
+from ultralytics.nn.modules.block import Attention, C3k, PSABlock
+from ultralytics.nn.tasks import DetectionModel
+from ultralytics.utils.tal import dist2bbox, make_anchors
+from ultralytics.utils.torch_utils import fuse_conv_and_bn
+
+
+SEED = 20261208
+NC = 3
+SCALE = [0.5, 0.03125, 1024]
+
+
+def randomise(module: nn.Module, gen: torch.Generator) -> None:
+    """Random weights and batch-norm statistics, so no tensor is a trivial value."""
+    for m in module.modules():
+        if isinstance(m, nn.Conv2d):
+            fan = m.weight[0].numel()
+            m.weight.data = torch.randn(m.weight.shape, generator=gen) * (1.5 / fan) ** 0.5
+            if m.bias is not None:
+                m.bias.data = torch.randn(m.bias.shape, generator=gen) * 0.2
+        elif isinstance(m, nn.BatchNorm2d):
+            n = m.weight.shape
+            m.weight.data = 0.7 + 0.6 * torch.rand(n, generator=gen)
+            m.bias.data = torch.randn(n, generator=gen) * 0.2
+            m.running_mean.data = torch.randn(n, generator=gen) * 0.2
+            m.running_var.data = 0.5 + torch.rand(n, generator=gen)
+
+
+def fuse(module: nn.Module) -> nn.Module:
+    """What ``Model.fuse`` does to every ``Conv``: fold the batch norm into the convolution."""
+    for m in module.modules():
+        if isinstance(m, Conv) and hasattr(m, 'bn'):
+            m.conv = fuse_conv_and_bn(m.conv, m.bn)
+            delattr(m, 'bn')
+            m.forward = m.forward_fuse
+    return module.train(False)
+
+
+def tensors_of(module: nn.Module, prefix: str = '') -> dict[str, torch.Tensor]:
+    return {
+        prefix + k: v.detach().clone().float().contiguous() for k, v in module.state_dict().items()
+    }
+
+
+def tiny_model(gen: torch.Generator) -> DetectionModel:
+    path = Path(ultralytics.__file__).parent / 'cfg/models/26/yolo26.yaml'
+    with path.open() as handle:
+        cfg = yaml.safe_load(handle)
+    cfg['scales']['t'] = SCALE
+    cfg['scale'] = 't'
+    cfg['nc'] = NC
+    model = DetectionModel(copy.deepcopy(cfg), ch=3, nc=NC, verbose=False)
+    randomise(model, gen)
+    head = model.model[-1]
+    head.end2end = True
+    model.train(False)
+    unfused = {k: rows_of(model, img) for k, img in golden_inputs().items()}
+    model.fuse()
+    model.unfused_rows = unfused
+    return model
+
+
+def golden_inputs() -> dict[str, torch.Tensor]:
+    g = torch.Generator().manual_seed(SEED + 1)
+    return {
+        'small': torch.randint(0, 256, (2, 3, 64, 64), generator=g, dtype=torch.uint8),
+        'big': torch.randint(0, 256, (1, 3, 160, 160), generator=g, dtype=torch.uint8),
+    }
+
+
+def rows_of(model: DetectionModel, image: torch.Tensor) -> torch.Tensor:
+    with torch.no_grad():
+        return model(image.float() / 255.0)[0]
+
+
+def run_model(model: DetectionModel, image: torch.Tensor) -> dict[str, torch.Tensor]:
+    cuts: dict[str, torch.Tensor] = {}
+    hooks = []
+    for i, layer in enumerate(model.model[:-1]):
+        hooks.append(
+            layer.register_forward_hook(
+                lambda _m, _i, out, i=i: cuts.__setitem__(f'layer.{i}', out.detach())
+            )
+        )
+    x = image.float() / 255.0
+    with torch.no_grad():
+        y, preds = model(x)
+    for h in hooks:
+        h.remove()
+    one = preds['one2one']
+    cuts['rows'] = y
+    cuts['head.boxes'] = one['boxes']
+    cuts['head.logits'] = one['scores']
+    return cuts
+
+
+def write_model(out: Path, model: DetectionModel) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    tensors = tensors_of(model.model.train(False), 'model.')
+    save_file(tensors, str(out / 'model.safetensors'))
+    images = golden_inputs()
+    golden: dict[str, torch.Tensor] = {f'{n}/input': img.float() for n, img in images.items()}
+    for name, image in images.items():
+        for key, value in run_model(model, image).items():
+            if name == 'big' and key.startswith('layer.'):
+                continue
+            golden[f'{name}/{key}'] = value.float().contiguous()
+    save_file(golden, str(out / 'golden.safetensors'))
+    head = model.model[-1]
+    meta = {
+        'architecture': 'yolo26',
+        'scale': 't',
+        'task': 'detect',
+        'reg_max': head.reg_max,
+        'end2end': True,
+        'strides': [float(s) for s in head.stride],
+        'nc': NC,
+        'tensors': {k: list(v.shape) for k, v in tensors.items()},
+        'layers': [type(m).__name__ for m in model.model],
+    }
+    (out / 'meta.json').write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
+    write_manifest(out, model, tensors, golden)
+
+
+def sha256_of(t: torch.Tensor) -> str:
+    return hashlib.sha256(t.detach().contiguous().numpy().astype('<f4').tobytes()).hexdigest()
+
+
+def write_manifest(
+    out: Path, model: DetectionModel, tensors: dict[str, torch.Tensor], golden
+) -> None:
+    """A ``model.json`` in the shape of ``contracts/json/model_manifest_v1.json`` plus the ``task`` key.
+
+    ``verification`` records what was measured here: the largest relative difference between the
+    unfused model and the fused one on the two golden inputs (the batch-norm fold), not a
+    conversion check against a real checkpoint.
+    """
+    errors = {}
+    for name, before in model.unfused_rows.items():
+        after = golden[f'{name}/rows']
+        errors[name] = float((before - after).abs().max() / max(1.0, float(before.abs().max())))
+    path = out / 'model.safetensors'
+    manifest = {
+        'schema_version': 1,
+        'name': 'tiny_detect',
+        'version': 1,
+        'architecture': 'yolo26',
+        'scale': 't',
+        'task': 'detect',
+        'input_shape': [1, 3, 64, 64],
+        'class_names': [f'class_{i}' for i in range(NC)],
+        'num_classes': NC,
+        'file': {
+            'name': 'model.safetensors',
+            'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            'bytes': path.stat().st_size,
+        },
+        'tensors': {
+            n: {'shape': list(t.shape), 'precision': 'fp32', 'sha256': sha256_of(t)}
+            for n, t in sorted(tensors.items())
+        },
+        'source': {
+            'name': 'synthetic fixture, random weights',
+            'url': 'https://example.invalid/none',
+            'sha256': '0' * 64,
+        },
+        'converter': {
+            'name': 'make_fixtures.py',
+            'version': '1',
+            'tools': {'torch': torch.__version__, 'ultralytics': ultralytics.__version__},
+        },
+        'verification': {
+            'passed': True,
+            'structure': True,
+            'rtol': 1e-4,
+            'modules': {'model.23': max(errors.values())},
+            'outputs': errors,
+        },
+    }
+    (out / 'model.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+
+
+def case(name, module, inputs, params, store, meta):
+    module = fuse(module)
+    store.update(tensors_of(module, f'{name}/'))
+    with torch.no_grad():
+        out = module(*inputs)
+    store[f'{name}/@output'] = out.detach().float().contiguous()
+    for i, x in enumerate(inputs):
+        store[f'{name}/@input{i}' if len(inputs) > 1 else f'{name}/@input'] = x.float().contiguous()
+    meta[name] = params
+
+
+def blocks(gen: torch.Generator) -> tuple[dict[str, torch.Tensor], dict]:
+    store: dict[str, torch.Tensor] = {}
+    meta: dict = {}
+
+    def build(module):
+        randomise(module, gen)
+        return module.train(False)
+
+    def rnd(*shape):
+        return torch.randn(*shape, generator=gen)
+
+    case(
+        'conv_s2',
+        build(Conv(5, 12, 3, 2)),
+        [rnd(2, 5, 9, 11)],
+        {'kind': 'conv', 'k': 3, 's': 2, 'act': 'silu'},
+        store,
+        meta,
+    )
+    case(
+        'conv_1x1_noact',
+        build(Conv(6, 10, 1, 1, act=False)),
+        [rnd(2, 6, 5, 7)],
+        {'kind': 'conv', 'k': 1, 's': 1, 'act': 'none'},
+        store,
+        meta,
+    )
+    case(
+        'dwconv',
+        build(DWConv(8, 8, 3)),
+        [rnd(2, 8, 6, 7)],
+        {'kind': 'conv', 'k': 3, 's': 1, 'act': 'silu', 'groups': 8},
+        store,
+        meta,
+    )
+    case(
+        'bottleneck_add',
+        build(Bottleneck(8, 8, True)),
+        [rnd(2, 8, 6, 6)],
+        {'kind': 'bottleneck', 'add': True},
+        store,
+        meta,
+    )
+    case(
+        'bottleneck_plain',
+        build(Bottleneck(8, 12, True)),
+        [rnd(2, 8, 6, 6)],
+        {'kind': 'bottleneck', 'add': False},
+        store,
+        meta,
+    )
+    case(
+        'c2f',
+        build(C2f(8, 16, 2, True)),
+        [rnd(2, 8, 7, 5)],
+        {'kind': 'c2f', 'n': 2, 'c': 8},
+        store,
+        meta,
+    )
+    case(
+        'c3k',
+        build(C3k(8, 8, 2, True)),
+        [rnd(2, 8, 6, 6)],
+        {'kind': 'c3k', 'n': 2},
+        store,
+        meta,
+    )
+    case(
+        'c3k2_bottleneck',
+        build(C3k2(16, 16, 2, c3k=False, e=0.25)),
+        [rnd(2, 16, 6, 6)],
+        {'kind': 'c3k2', 'n': 2, 'mode': 'bottleneck'},
+        store,
+        meta,
+    )
+    case(
+        'c3k2_c3k',
+        build(C3k2(16, 16, 1, c3k=True)),
+        [rnd(2, 16, 6, 6)],
+        {'kind': 'c3k2', 'n': 1, 'mode': 'c3k'},
+        store,
+        meta,
+    )
+    case(
+        'c3k2_attn',
+        build(C3k2(16, 16, 1, c3k=True, e=0.5, attn=True)),
+        [rnd(2, 16, 6, 6)],
+        {'kind': 'c3k2', 'n': 1, 'mode': 'attn', 'heads': 1},
+        store,
+        meta,
+    )
+    case(
+        'sppf_add',
+        build(SPPF(16, 16, 5, 3, True)),
+        [rnd(2, 16, 7, 6)],
+        {'kind': 'sppf', 'add': True},
+        store,
+        meta,
+    )
+    case(
+        'sppf_plain',
+        build(SPPF(16, 24, 5, 3, False)),
+        [rnd(2, 16, 7, 6)],
+        {'kind': 'sppf', 'add': False},
+        store,
+        meta,
+    )
+    case(
+        'attention_2heads',
+        build(Attention(16, num_heads=2, attn_ratio=0.5)),
+        [rnd(2, 16, 5, 6)],
+        {'kind': 'attention', 'heads': 2},
+        store,
+        meta,
+    )
+    case(
+        'psablock',
+        build(PSABlock(16, attn_ratio=0.5, num_heads=2)),
+        [rnd(2, 16, 5, 6)],
+        {'kind': 'psablock', 'heads': 2},
+        store,
+        meta,
+    )
+    case(
+        'c2psa',
+        build(C2PSA(16, 16, 1)),
+        [rnd(2, 16, 5, 6)],
+        {'kind': 'c2psa', 'n': 1, 'heads': 1},
+        store,
+        meta,
+    )
+    return store, meta
+
+
+def decode_cases(gen: torch.Generator) -> dict[str, torch.Tensor]:
+    """Raw heads (distances and class probabilities) and the rows `Detect.postprocess` gives them."""
+    out: dict[str, torch.Tensor] = {}
+    for name, size, nc, ties in (
+        ('a', (64, 64), 3, False),
+        ('b', (160, 160), 3, False),
+        ('ties', (128, 128), 5, True),
+    ):
+        h, w = size
+        shapes = [(h // 8, w // 8), (h // 16, w // 16), (h // 32, w // 32)]
+        strides = [8.0, 16.0, 32.0]
+        feats = [torch.zeros(2, 1, sh, sw) for sh, sw in shapes]
+        anchors, stride_t = make_anchors(feats, strides, 0.5)
+        total = anchors.shape[0]
+        boxes = torch.rand(2, 4, total, generator=gen) * 3.0
+        scores = torch.rand(2, nc, total, generator=gen)
+        if ties:
+            scores = (
+                torch.round(scores * 8) / 8
+            )  # many equal probabilities across anchors and classes
+        det = Detect(nc=nc, reg_max=1, end2end=True, ch=(8, 8, 8))
+        det.stride = torch.tensor(strides)
+        dbox = dist2bbox(
+            boxes, anchors.transpose(0, 1).unsqueeze(0), xywh=False, dim=1
+        ) * stride_t.transpose(0, 1)
+        y = torch.cat((dbox, scores), 1)
+        rows = det.postprocess(y.permute(0, 2, 1))
+        out[f'{name}/boxes'] = boxes.contiguous()
+        out[f'{name}/scores'] = scores.contiguous()
+        out[f'{name}/rows'] = rows.contiguous().float()
+        out[f'{name}/levels'] = torch.tensor(
+            [[float(sh), float(sw), s] for (sh, sw), s in zip(shapes, strides, strict=True)]
+        )
+    return out
+
+
+def ranked_rows(
+    boxes: np.ndarray, scores: np.ndarray, levels: np.ndarray, k: int = 300
+) -> np.ndarray:
+    """The rows of the end-to-end decode with ties to the lower index (ONNX TopK order), in numpy."""
+    batch, nc, total = scores.shape
+    result = []
+    for n in range(batch):
+        best = scores[n].max(axis=0)
+        first = np.lexsort((np.arange(total), -best))[: min(k, total)]
+        cand = scores[n][:, first].T.reshape(-1)
+        second = np.lexsort((np.arange(cand.size), -cand))[: min(k, total)]
+        rows = []
+        for f in second:
+            a = first[f // nc]
+            sizes = [int(lv[0] * lv[1]) for lv in levels]
+            offsets = [0, sizes[0], sizes[0] + sizes[1]]
+            level = 2 if a >= offsets[2] else (1 if a >= offsets[1] else 0)
+            local = a - offsets[level]
+            x, y = local % int(levels[level][1]), local // int(levels[level][1])
+            ax, ay = np.float32(x) + np.float32(0.5), np.float32(y) + np.float32(0.5)
+            s = np.float32(levels[level][2])
+            b = boxes[n][:, a]
+            rows.append(
+                [
+                    (ax - b[0]) * s,
+                    (ay - b[1]) * s,
+                    (ax + b[2]) * s,
+                    (ay + b[3]) * s,
+                    cand[f],
+                    float(f % nc),
+                ]
+            )
+        result.append(rows)
+    return np.array(result, dtype=np.float32)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument('--out', type=Path, default=Path(__file__).resolve().parent)
+    args = ap.parse_args()
+    torch.manual_seed(SEED)
+    gen = torch.Generator().manual_seed(SEED)
+    model = tiny_model(gen)
+    write_model(args.out / 'tiny_detect', model)
+    store, meta = blocks(gen)
+    save_file(store, str(args.out / 'blocks.safetensors'))
+    (args.out / 'blocks.json').write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
+    dec = decode_cases(gen)
+    # The module's own topk agrees with the lower-index rule wherever the input has no ties.
+    for name in ('a', 'b'):
+        want = ranked_rows(
+            dec[f'{name}/boxes'].numpy(),
+            dec[f'{name}/scores'].numpy(),
+            dec[f'{name}/levels'].numpy(),
+        )
+        got = dec[f'{name}/rows'].numpy()
+        assert got.shape == want.shape, f'torch and numpy shapes differ on case {name}'
+        assert np.array_equal(got, want), f'torch and numpy disagree on case {name}'
+    dec['ties/rows'] = torch.from_numpy(
+        ranked_rows(
+            dec['ties/boxes'].numpy(), dec['ties/scores'].numpy(), dec['ties/levels'].numpy()
+        )
+    )
+    save_file(dec, str(args.out / 'decode.safetensors'))
+
+
+if __name__ == '__main__':
+    main()

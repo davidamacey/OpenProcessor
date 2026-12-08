@@ -1,0 +1,75 @@
+{
+  "attention_2heads": {
+    "heads": 2,
+    "kind": "attention"
+  },
+  "bottleneck_add": {
+    "add": true,
+    "kind": "bottleneck"
+  },
+  "bottleneck_plain": {
+    "add": false,
+    "kind": "bottleneck"
+  },
+  "c2f": {
+    "c": 8,
+    "kind": "c2f",
+    "n": 2
+  },
+  "c2psa": {
+    "heads": 1,
+    "kind": "c2psa",
+    "n": 1
+  },
+  "c3k": {
+    "kind": "c3k",
+    "n": 2
+  },
+  "c3k2_attn": {
+    "heads": 1,
+    "kind": "c3k2",
+    "mode": "attn",
+    "n": 1
+  },
+  "c3k2_bottleneck": {
+    "kind": "c3k2",
+    "mode": "bottleneck",
+    "n": 2
+  },
+  "c3k2_c3k": {
+    "kind": "c3k2",
+    "mode": "c3k",
+    "n": 1
+  },
+  "conv_1x1_noact": {
+    "act": "none",
+    "k": 1,
+    "kind": "conv",
+    "s": 1
+  },
+  "conv_s2": {
+    "act": "silu",
+    "k": 3,
+    "kind": "conv",
+    "s": 2
+  },
+  "dwconv": {
+    "act": "silu",
+    "groups": 8,
+    "k": 3,
+    "kind": "conv",
+    "s": 1
+  },
+  "psablock": {
+    "heads": 2,
+    "kind": "psablock"
+  },
+  "sppf_add": {
+    "add": true,
+    "kind": "sppf"
+  },
+  "sppf_plain": {
+    "add": false,
+    "kind": "sppf"
+  }
+}

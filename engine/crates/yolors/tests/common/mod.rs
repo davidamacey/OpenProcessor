@@ -1,0 +1,89 @@
+//! Helpers of the integration tests: the committed synthetic fixtures and tolerance checks.
+
+#![allow(
+    dead_code,
+    reason = "each integration test uses a different subset of the helpers"
+)]
+
+use std::path::PathBuf;
+
+use yolors::arch::{Spec, Template};
+use yolors::manifest::Manifest;
+use yolors::reference::{Tensor, Weights};
+
+/// The folder of the committed fixtures.
+pub fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// The tiny model's folder.
+pub fn tiny_dir() -> PathBuf {
+    fixtures().join("tiny_detect")
+}
+
+/// The tiny YOLO26 model: its manifest and its architecture (scale `t` is the fixture's own).
+pub fn tiny() -> (Manifest, Spec) {
+    let manifest = Manifest::read(&tiny_dir()).expect("the fixture's model.json");
+    let template = Template::builtin("yolo26")
+        .expect("the yolo26 template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    let spec = Spec::from_template(&template, &manifest).expect("the fixture's spec");
+    (manifest, spec)
+}
+
+/// The goldens `PyTorch` wrote for the tiny model.
+pub fn golden() -> Weights {
+    Weights::read(&tiny_dir().join("golden.safetensors")).expect("golden.safetensors")
+}
+
+/// The planar `uint8` bytes of an NCHW float image of 0 to 255.
+pub fn bytes(image: &Tensor) -> Vec<u8> {
+    image.data.iter().map(|v| *v as u8).collect()
+}
+
+/// Asserts `got` is within `1e-5 + rtol * |want|` of `want`, element by element.
+pub fn assert_close(what: &str, got: &[f32], want: &[f32], rtol: f32) {
+    assert_eq!(got.len(), want.len(), "{what}: length");
+    let worst = got
+        .iter()
+        .zip(want)
+        .map(|(g, w)| ((g - w).abs() - 1e-5 - rtol * w.abs(), *g, *w))
+        .fold(
+            (f32::NEG_INFINITY, 0.0, 0.0),
+            |a, b| if b.0 > a.0 { b } else { a },
+        );
+    assert!(
+        worst.0 <= 0.0,
+        "{what}: {} against {} (excess {})",
+        worst.1,
+        worst.2,
+        worst.0
+    );
+}
+
+/// Asserts the rows `[x1, y1, x2, y2, score, class]` of `got` and `want` are the same set, each row
+/// matched by class and by coordinates within `1e-3 + 1e-4 * |value|`, and that `got` is ordered by
+/// score. Two scores that `PyTorch`'s f32 and this crate's f64 sums leave equal or a rounding apart may
+/// swap places, which is why the order is not compared.
+pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
+    assert_eq!(got.len(), want.len(), "{what}: length");
+    let rows = |v: &[f32]| v.chunks(6).map(<[f32]>::to_vec).collect::<Vec<_>>();
+    let (got, want) = (rows(got), rows(want));
+    assert!(
+        got.windows(2).all(|w| w[0][4] >= w[1][4] - 1e-6),
+        "{what}: scores are not in order"
+    );
+    let mut free: Vec<bool> = vec![true; got.len()];
+    for w in &want {
+        let at = got.iter().enumerate().position(|(i, g)| {
+            free[i]
+                && g[5].to_bits() == w[5].to_bits()
+                && g.iter()
+                    .zip(w)
+                    .take(5)
+                    .all(|(a, b)| (a - b).abs() <= 1e-3 + 1e-4 * b.abs())
+        });
+        let i = at.unwrap_or_else(|| panic!("{what}: no row matches {w:?}"));
+        free[i] = false;
+    }
+}

@@ -25,3 +25,13 @@ pub(crate) const fn gelu() -> AreaPtx {
 pub(crate) const fn norm() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `conv` area (source-only: embeds nothing).
+pub(crate) const fn conv() -> AreaPtx {
+    AreaPtx::EMPTY
+}
+
+/// The embedded variants of the `yolo` area (source-only: embeds nothing).
+pub(crate) const fn yolo() -> AreaPtx {
+    AreaPtx::EMPTY
+}

@@ -23,6 +23,8 @@
 
 pub mod common;
 
+#[cfg(feature = "conv")]
+pub mod conv;
 #[cfg(feature = "elementwise")]
 pub mod elementwise;
 #[cfg(feature = "gelu")]
@@ -31,3 +33,5 @@ pub mod gelu;
 pub mod ncopy;
 #[cfg(feature = "norm")]
 pub mod norm;
+#[cfg(feature = "yolo")]
+pub mod yolo;

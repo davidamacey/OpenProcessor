@@ -1,0 +1,517 @@
+//! The types of a [`Program`] and its validation.
+
+use crate::shape::{Activation, Levels};
+
+/// A buffer of a program: an index into [`Program::buffers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BufferId(pub u32);
+
+/// A weight tensor of a program: an index into [`Program::weights`], and into the weight list a
+/// runner is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WeightId(pub u32);
+
+/// What a buffer holds per image: `rows` pixels of `c` FP32 channels (four-byte words: the
+/// decode's index buffers hold `u32` words in the same space).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BufferDesc {
+    /// Pixel rows per image.
+    pub rows: usize,
+    /// Channels, the pixel stride.
+    pub c: usize,
+}
+
+/// A channel range and row range of one buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View {
+    /// The buffer.
+    pub buf: BufferId,
+    /// First channel.
+    pub c_off: usize,
+    /// Channels in the view.
+    pub c: usize,
+    /// First pixel row.
+    pub row_off: usize,
+}
+
+/// A weight tensor's size, for validation: elements of the host list entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeightDesc {
+    /// Elements the tensor must have.
+    pub len: usize,
+}
+
+/// Which convolution kernel a [`Conv`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConvKind {
+    /// `conv_nhwc_f32`: weights `[oc][ky][kx][wc]`.
+    Dense,
+    /// `conv_dw_f32`: weights `[ky * k + kx][wc]`, one filter per channel.
+    Depthwise,
+}
+
+/// A convolution of a view into a view, with the epilogue `act(sum + bias) + residual`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Conv {
+    /// Dense or depthwise.
+    pub kind: ConvKind,
+    /// The input, `in_hw` pixels of `src.c` channels.
+    pub src: View,
+    /// The output, `out_hw` pixels of `dst.c` channels.
+    pub dst: View,
+    /// A view of the output's size added after the activation.
+    pub residual: Option<View>,
+    /// The weights, `[oc][ky][kx][wc]` or `[ky * k + kx][wc]`.
+    pub weight: WeightId,
+    /// The bias, `dst.c` values.
+    pub bias: WeightId,
+    /// The weights' input-channel stride.
+    pub wc: usize,
+    /// Kernel side.
+    pub k: usize,
+    /// Stride.
+    pub stride: usize,
+    /// Padding.
+    pub pad: usize,
+    /// The activation.
+    pub act: Activation,
+    /// Input height and width.
+    pub in_hw: (usize, usize),
+}
+
+/// The first convolution, reading the `uint8` input planes (`conv_first_u8_f32`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstConv {
+    /// The output.
+    pub dst: View,
+    /// The weights `[oc][ky][kx][wc]` over 3 channels.
+    pub weight: WeightId,
+    /// The bias.
+    pub bias: WeightId,
+    /// The weights' channel stride.
+    pub wc: usize,
+    /// Kernel side.
+    pub k: usize,
+    /// Stride.
+    pub stride: usize,
+    /// Padding.
+    pub pad: usize,
+    /// The activation.
+    pub act: Activation,
+    /// Input height and width.
+    pub in_hw: (usize, usize),
+}
+
+/// A max pool 5x5 or an upsample by 2 of a view into a view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pool {
+    /// The input, `in_hw` pixels.
+    pub src: View,
+    /// The output: the same size for the pool, twice for the upsample.
+    pub dst: View,
+    /// Input height and width.
+    pub in_hw: (usize, usize),
+}
+
+/// Attention over the tokens of a map (`yolo_attn_f32`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Attn {
+    /// The fused `qkv` output, `heads * (2 * key_dim + head_dim)` channels.
+    pub qkv: View,
+    /// The context, `heads * head_dim` channels.
+    pub ctx: View,
+    /// The value channels in head-major order, `heads * head_dim` channels.
+    pub v_out: View,
+    /// Map height and width.
+    pub hw: (usize, usize),
+    /// Heads.
+    pub heads: usize,
+    /// Query and key channels per head.
+    pub key_dim: usize,
+    /// Value channels per head.
+    pub head_dim: usize,
+    /// The query scale.
+    pub scale: f32,
+}
+
+/// The buffers of the end-to-end decode besides its two inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeBuffers {
+    /// Per-anchor best class probability, `[anchors][1]`.
+    pub best: BufferId,
+    /// First selection, `(id, bits)` words, `[2k][1]` per image.
+    pub sel1: BufferId,
+    /// Candidate probabilities `[k * nc][1]`.
+    pub cand: BufferId,
+    /// Second selection, `[2k][1]`.
+    pub sel2: BufferId,
+    /// The rows `[k][6]`.
+    pub rows: BufferId,
+    /// Scratch of the two selections (device runner): `u64` keys as word pairs.
+    pub scratch: BufferId,
+}
+
+/// The end-to-end decode of the detection head: class probabilities `cls` `[anchors][nc]` and
+/// distances `boxes` `[anchors][4]` to rows `[x1, y1, x2, y2, score, class]`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Decode {
+    /// The class probabilities, anchors level by level.
+    pub cls: BufferId,
+    /// The box distances.
+    pub boxes: BufferId,
+    /// Classes.
+    pub nc: usize,
+    /// Anchors per image.
+    pub anchors: usize,
+    /// Rows kept, `min(300, anchors)`.
+    pub k: usize,
+    /// The three levels.
+    pub levels: Levels,
+    /// The decode's own buffers.
+    pub buffers: DecodeBuffers,
+}
+
+/// One launch of a forward pass.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    /// The first layer from the input planes.
+    First(FirstConv),
+    /// A dense or depthwise convolution.
+    Conv(Conv),
+    /// The 5x5 max pool.
+    MaxPool5(Pool),
+    /// The upsample by 2.
+    Upsample2(Pool),
+    /// Attention.
+    Attn(Attn),
+    /// The end-to-end decode.
+    Decode(Decode),
+}
+
+/// Why a program is not runnable.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ProgramError {
+    /// A view reaches outside its buffer.
+    #[error("step {step}: a view of buffer {buffer} reaches past its {what}")]
+    ViewOutside {
+        /// The step index.
+        step: usize,
+        /// The buffer index.
+        buffer: u32,
+        /// `channels` or `rows`.
+        what: &'static str,
+    },
+    /// A step names a buffer or weight the program does not have.
+    #[error("step {step}: unknown {what} {index}")]
+    Unknown {
+        /// The step index.
+        step: usize,
+        /// `buffer` or `weight`.
+        what: &'static str,
+        /// The index.
+        index: u32,
+    },
+    /// A weight has the wrong number of elements for its step.
+    #[error("step {step}: weight {index} must have {want} elements, the program declares {have}")]
+    WeightLength {
+        /// The step index.
+        step: usize,
+        /// The weight index.
+        index: u32,
+        /// Elements the step reads.
+        want: usize,
+        /// Elements declared.
+        have: usize,
+    },
+    /// A step's geometry is degenerate or its views disagree.
+    #[error("step {step}: {reason}")]
+    Geometry {
+        /// The step index.
+        step: usize,
+        /// What is wrong.
+        reason: &'static str,
+    },
+}
+
+/// A forward pass: buffers, weights and steps in launch order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    /// The buffers, indexed by [`BufferId`].
+    pub buffers: Vec<BufferDesc>,
+    /// The weights' sizes, indexed by [`WeightId`].
+    pub weights: Vec<WeightDesc>,
+    /// The steps in launch order.
+    pub steps: Vec<Step>,
+    /// The network input height and width (planar `uint8` `[batch][3][h][w]`).
+    pub input_hw: (usize, usize),
+    /// The buffer holding the answer.
+    pub output: BufferId,
+}
+
+impl Program {
+    /// Checks every step against the buffers and weights.
+    ///
+    /// # Errors
+    ///
+    /// The first [`ProgramError`] found.
+    pub fn validate(&self) -> Result<(), ProgramError> {
+        for (index, step) in self.steps.iter().enumerate() {
+            self.check_step(index, step)?;
+        }
+        Ok(())
+    }
+
+    fn buffer(&self, step: usize, id: BufferId) -> Result<&BufferDesc, ProgramError> {
+        self.buffers
+            .get(id.0 as usize)
+            .ok_or(ProgramError::Unknown {
+                step,
+                what: "buffer",
+                index: id.0,
+            })
+    }
+
+    /// Fails unless `view` holds `pixels` rows of `view.c` channels inside its buffer.
+    fn check_view(&self, step: usize, view: View, pixels: usize) -> Result<(), ProgramError> {
+        let b = self.buffer(step, view.buf)?;
+        let outside = |what| ProgramError::ViewOutside {
+            step,
+            buffer: view.buf.0,
+            what,
+        };
+        if view.c == 0 || view.c_off + view.c > b.c {
+            return Err(outside("channels"));
+        }
+        if view.row_off + pixels > b.rows {
+            return Err(outside("rows"));
+        }
+        Ok(())
+    }
+
+    fn check_weight(&self, step: usize, id: WeightId, want: usize) -> Result<(), ProgramError> {
+        let have = self
+            .weights
+            .get(id.0 as usize)
+            .ok_or(ProgramError::Unknown {
+                step,
+                what: "weight",
+                index: id.0,
+            })?
+            .len;
+        if have != want {
+            return Err(ProgramError::WeightLength {
+                step,
+                index: id.0,
+                want,
+                have,
+            });
+        }
+        Ok(())
+    }
+
+    fn check_step(&self, step: usize, s: &Step) -> Result<(), ProgramError> {
+        match s {
+            Step::First(f) => self.check_first(step, f),
+            Step::Conv(c) => self.check_conv(step, c),
+            Step::MaxPool5(p) | Step::Upsample2(p) => {
+                let up = matches!(s, Step::Upsample2(_));
+                self.check_pool(step, p, up)
+            }
+            Step::Attn(a) => self.check_attn(step, a),
+            Step::Decode(d) => self.check_decode(step, d),
+        }
+    }
+
+    fn check_first(&self, step: usize, f: &FirstConv) -> Result<(), ProgramError> {
+        let (oh, ow) = conv_out(f.in_hw, f.k, f.stride, f.pad, step)?;
+        self.check_view(step, f.dst, oh * ow)?;
+        self.check_weight(step, f.weight, f.dst.c * f.k * f.k * f.wc)?;
+        self.check_weight(step, f.bias, f.dst.c)?;
+        if f.wc < 3 {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the first layer reads 3 planes",
+            });
+        }
+        Ok(())
+    }
+
+    fn check_conv(&self, step: usize, c: &Conv) -> Result<(), ProgramError> {
+        let (oh, ow) = conv_out(c.in_hw, c.k, c.stride, c.pad, step)?;
+        self.check_view(step, c.src, c.in_hw.0 * c.in_hw.1)?;
+        self.check_view(step, c.dst, oh * ow)?;
+        if let Some(r) = c.residual {
+            self.check_view(step, r, oh * ow)?;
+            if r.c != c.dst.c {
+                return Err(ProgramError::Geometry {
+                    step,
+                    reason: "the residual has other channels",
+                });
+            }
+        }
+        let weights = match c.kind {
+            ConvKind::Dense => c.dst.c * c.k * c.k * c.wc,
+            ConvKind::Depthwise => {
+                if c.src.c != c.dst.c {
+                    return Err(ProgramError::Geometry {
+                        step,
+                        reason: "a depthwise convolution keeps its channels",
+                    });
+                }
+                c.k * c.k * c.wc
+            }
+        };
+        if c.wc < c.src.c {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the weight stride is below the input channels",
+            });
+        }
+        self.check_weight(step, c.weight, weights)?;
+        self.check_weight(step, c.bias, c.dst.c)
+    }
+
+    fn check_pool(&self, step: usize, p: &Pool, up: bool) -> Result<(), ProgramError> {
+        let (h, w) = p.in_hw;
+        let out = if up { 4 * h * w } else { h * w };
+        self.check_view(step, p.src, h * w)?;
+        self.check_view(step, p.dst, out)?;
+        if p.src.c != p.dst.c {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "a pool keeps its channels",
+            });
+        }
+        Ok(())
+    }
+
+    fn check_attn(&self, step: usize, a: &Attn) -> Result<(), ProgramError> {
+        let tokens = a.hw.0 * a.hw.1;
+        let out_c = a.heads * a.head_dim;
+        self.check_view(step, a.qkv, tokens)?;
+        self.check_view(step, a.ctx, tokens)?;
+        self.check_view(step, a.v_out, tokens)?;
+        if a.qkv.c != a.heads * (2 * a.key_dim + a.head_dim)
+            || a.ctx.c != out_c
+            || a.v_out.c != out_c
+        {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "attention channel counts disagree with the heads",
+            });
+        }
+        Ok(())
+    }
+
+    fn check_decode(&self, step: usize, d: &Decode) -> Result<(), ProgramError> {
+        let cls = self.buffer(step, d.cls)?;
+        let boxes = self.buffer(step, d.boxes)?;
+        if cls.rows != d.anchors || cls.c != d.nc || boxes.rows != d.anchors || boxes.c != 4 {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the decode's inputs disagree with its sizes",
+            });
+        }
+        let last = d.levels.offsets[2];
+        if d.k == 0 || d.k > d.anchors || last >= d.anchors {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "the decode's rows or levels do not fit its anchors",
+            });
+        }
+        let b = &d.buffers;
+        for (id, rows, c) in [
+            (b.best, d.anchors, 1),
+            (b.sel1, 2 * d.k, 1),
+            (b.cand, d.k * d.nc, 1),
+            (b.sel2, 2 * d.k, 1),
+            (b.rows, d.k, 6),
+        ] {
+            let have = self.buffer(step, id)?;
+            if have.rows != rows || have.c != c {
+                return Err(ProgramError::Geometry {
+                    step,
+                    reason: "a decode buffer has the wrong size",
+                });
+            }
+        }
+        self.buffer(step, b.scratch)?;
+        Ok(())
+    }
+}
+
+/// The output size of a convolution of `in_hw`, or a geometry error.
+fn conv_out(
+    in_hw: (usize, usize),
+    k: usize,
+    stride: usize,
+    pad: usize,
+    step: usize,
+) -> Result<(usize, usize), ProgramError> {
+    let bad = ProgramError::Geometry {
+        step,
+        reason: "a degenerate convolution geometry",
+    };
+    if k == 0 || stride == 0 || in_hw.0 == 0 || in_hw.1 == 0 {
+        return Err(bad);
+    }
+    let along = |size: usize| (size + 2 * pad).checked_sub(k).map(|v| v / stride + 1);
+    match (along(in_hw.0), along(in_hw.1)) {
+        (Some(h), Some(w)) => Ok((h, w)),
+        _ => Err(bad),
+    }
+}
+
+impl Program {
+    /// The size in bytes of buffer `id` for `batch` images.
+    #[must_use]
+    pub fn buffer_bytes(&self, id: BufferId, batch: usize) -> u64 {
+        self.buffers
+            .get(id.0 as usize)
+            .map_or(0, |b| (batch * b.rows * b.c * 4) as u64)
+    }
+
+    /// For each buffer the first and last step that touch it (`None` for a buffer no step
+    /// touches), the lifetimes a memory plan packs by. The output buffer lives to the end.
+    #[must_use]
+    pub fn lifetimes(&self) -> Vec<Option<(u32, u32)>> {
+        let mut spans: Vec<Option<(u32, u32)>> = vec![None; self.buffers.len()];
+        let mut touch = |id: BufferId, step: usize| {
+            let at = u32::try_from(step).unwrap_or(u32::MAX);
+            if let Some(slot) = spans.get_mut(id.0 as usize) {
+                *slot = Some(slot.map_or((at, at), |(first, last)| (first.min(at), last.max(at))));
+            }
+        };
+        for (index, step) in self.steps.iter().enumerate() {
+            for id in step.buffers() {
+                touch(id, index);
+            }
+        }
+        let end = self.steps.len().saturating_sub(1);
+        touch(self.output, end);
+        spans
+    }
+}
+
+impl Step {
+    /// Every buffer the step reads or writes.
+    #[must_use]
+    pub fn buffers(&self) -> Vec<BufferId> {
+        match self {
+            Self::First(f) => vec![f.dst.buf],
+            Self::Conv(c) => [Some(c.src.buf), Some(c.dst.buf), c.residual.map(|r| r.buf)]
+                .into_iter()
+                .flatten()
+                .collect(),
+            Self::MaxPool5(p) | Self::Upsample2(p) => vec![p.src.buf, p.dst.buf],
+            Self::Attn(a) => vec![a.qkv.buf, a.ctx.buf, a.v_out.buf],
+            Self::Decode(d) => {
+                let b = &d.buffers;
+                vec![
+                    d.cls, d.boxes, b.best, b.sel1, b.cand, b.sel2, b.rows, b.scratch,
+                ]
+            }
+        }
+    }
+}

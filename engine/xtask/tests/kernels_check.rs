@@ -17,10 +17,12 @@ use common::{Fixture, kernel_source, stderr};
 
 /// The areas of the real project besides `ncopy`, which the tests build: each stays source-only
 /// with one entry point, because the check requires the manifest to list every declared area.
-const OTHER_AREAS: [(&str, &str); 3] = [
+const OTHER_AREAS: [(&str, &str); 5] = [
     ("elementwise", "elementwise_relu_f16"),
     ("gelu", "gelu_erf_f16"),
     ("norm", "norm_layernorm_f16"),
+    ("conv", "conv_nhwc_f32"),
+    ("yolo", "yolo_maxpool5_f32"),
 ];
 
 fn manifest() -> String {
@@ -76,12 +78,12 @@ fn engine(host_default: &[&str]) -> Fixture {
     fixture.write("kernels/tolerances.toml", &tolerances());
     fixture.write(
         "kernels/op-nn-kernels/Cargo.toml",
-        "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\nelementwise = []\ngelu = []\nnorm = []\ntier-sm80 = []\n",
+        "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\nelementwise = []\ngelu = []\nnorm = []\nconv = []\nyolo = []\ntier-sm80 = []\n",
     );
     fixture.write("kernels/op-nn-kernels/Cargo.lock", "version = 4\n");
     fixture.write(
         "kernels/op-nn-kernels/src/lib.rs",
-        "#[cfg(feature = \"ncopy\")]\npub mod ncopy;\n#[cfg(feature = \"elementwise\")]\npub mod elementwise;\n#[cfg(feature = \"gelu\")]\npub mod gelu;\n#[cfg(feature = \"norm\")]\npub mod norm;\n",
+        "#[cfg(feature = \"ncopy\")]\npub mod ncopy;\n#[cfg(feature = \"elementwise\")]\npub mod elementwise;\n#[cfg(feature = \"gelu\")]\npub mod gelu;\n#[cfg(feature = \"norm\")]\npub mod norm;\n#[cfg(feature = \"conv\")]\npub mod conv;\n#[cfg(feature = \"yolo\")]\npub mod yolo;\n",
     );
     fixture.write(KERNEL_SOURCE, &kernel_source(ENTRIES));
     for (name, entry) in OTHER_AREAS {

@@ -64,3 +64,26 @@ entry_points = [
     "norm_topk_chunks",
     "norm_topk_merge",
 ]
+
+[[area]]
+project = "op-nn"
+name = "conv"
+state = "source-only"
+entry_points = [
+    "conv_nhwc_f32",
+    "conv_first_u8_f32",
+    "conv_dw_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "yolo"
+state = "source-only"
+entry_points = [
+    "yolo_maxpool5_f32",
+    "yolo_upsample2_f32",
+    "yolo_attn_f32",
+    "yolo_dfl_f32",
+    "yolo_gather_scores_f32",
+    "yolo_decode_rows_f32",
+]

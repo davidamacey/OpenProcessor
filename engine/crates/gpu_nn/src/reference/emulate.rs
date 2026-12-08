@@ -56,7 +56,7 @@ pub fn block_sum(values: &[f32]) -> f32 {
 
 /// Each of [`ROW_THREADS`] threads' sum of `term(i)` over `i = t, t + ROW_THREADS, ...` below `d`,
 /// in that order.
-fn strided_sums(d: usize, term: impl Fn(usize) -> f32) -> Vec<f32> {
+pub(crate) fn strided_sums(d: usize, term: impl Fn(usize) -> f32) -> Vec<f32> {
     (0..ROW_THREADS)
         .map(|thread| {
             let mut sum = 0.0f32;
