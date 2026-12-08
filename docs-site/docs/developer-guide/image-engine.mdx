@@ -95,7 +95,7 @@ Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain in
 ## Next: standalone Rust GPU crates
 
 The engine today is the two crates above plus TensorRT plans in Triton. The next direction is
-[`docs/design/rust_gpu_crates_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/rust_gpu_crates_plan.md):
+[`docs/design/v080_rust/00_plan.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md):
 the image engine as **standalone Rust crates with our own GPU kernels**, one crate per model family
 (`yolors`, `faces_rs`, `vit_rs`, `ppocr_rs`) over a generic scheduler, a model runtime on cuBLASLt and a
 parity-test crate, with TensorRT kept only as the measuring stick until each family passes its speed and
