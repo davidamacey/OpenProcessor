@@ -302,9 +302,15 @@ jobs:
       # libjpeg-turbo, built from turbojpeg-sys's source for the crop JPEGs, requires its SIMD
       # code, which nasm assembles (plan 17 section 3, "Host JPEG").
       # libheif-dev: libheif-sys (HEIC and HEIF photos, native/frame_engine/src/host/heic.rs) links the
-      # system libheif through pkg-config (>= 1.17; the runner image ships 1.17).
-      - name: Install nasm and libheif-dev
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm libheif-dev
+      # system libheif through pkg-config (>= 1.17; ubuntu-latest ships 1.21).
+      # libheif-plugin-libde265 and libheif-plugin-dav1d: Ubuntu splits libheif's codecs into plugin
+      # packages, and without libde265 every HEIC decodes to the "decoder" fault ("No decoding plugin
+      # installed for this compression format"). The same two plugins the frame-engine image installs
+      # (docker/frame-engine/Dockerfile), so the golden HEIC and AVIF tests exercise what ships.
+      - name: Install nasm and libheif-dev with its decoder plugins
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          nasm libheif-dev libheif-plugin-libde265 libheif-plugin-dav1d
 
       - uses: actions/setup-python@v7
         with:
