@@ -12,7 +12,8 @@
 # Differences from Immich, and why:
 # * The package depends on the distribution's postgresql-18-pgvector, which this base does not register
 #   (the pgvector image builds pgvector from source), so its files are unpacked with `dpkg-deb -x` rather
-#   than installed with apt: no apt run, no network tool and no second pgvector build land in the image.
+#   than installed with apt: no second pgvector build lands in the image. The final stage runs only
+#   `apt-get upgrade` (below), for the Debian security fixes the pinned base predates.
 # * The download is checked against the SHA-256 the release publishes
 #   (postgresql-18-vchord_1.5.0-1_amd64.deb.sha256) with `sha256sum -c`, which works with BuildKit and with
 #   the classic builder the test fixture's Docker SDK build uses (`ADD --checksum` needs BuildKit).
@@ -68,6 +69,13 @@ RUN echo "${GOSU_SHA256}  /tmp/gosu.tar.gz" | sha256sum -c - \
 
 FROM ${BASE}
 ARG VCHORD_VERSION=1.5.0
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
 COPY --from=gosu /out/gosu /usr/local/bin/gosu
 COPY --from=vchord /out/usr/lib/postgresql/18/lib/ /usr/lib/postgresql/18/lib/
 COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql/18/extension/
