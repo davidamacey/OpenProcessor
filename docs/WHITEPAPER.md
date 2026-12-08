@@ -1,10 +1,14 @@
-# OpenProcessor 0.7.0: a systems whitepaper
+# OpenProcessor: a systems whitepaper
 
-Status: draft, written 2026-10-31 from the 0.7.0 measurement log, research notes and review documents, after the
-0.7.0 release candidate was merged (#408, #409). Issue #412. Release 0.6.0 is the latest published release; the
-"0.7.0" work described here is on `main` and in `[Unreleased]` in the changelog, and 0.7.0 is tagged only after the
-program in [design/v070_rebuild/reference/decision_register.md.md](design/v070_rebuild/reference/decision_register.md) is implemented and tested. This paper reports nothing new: every number
-below is copied from the document cited next to it, which holds the method, the raw data and the caveats.
+Status: draft, written 2026-10-31 from the measurement log, research notes and review documents of the
+build that became 0.7.0 (#408, #409, issue #412), and revised for the 0.7.0 release. **Every measurement
+here was taken on the 0.6 architecture, where OpenSearch was both the k-NN store and the curation datastore
+and decode ran in the Python API.** Release 0.7.0 replaces OpenSearch with PostgreSQL 18 (pgvector and
+VectorChord) and moves decode to a native Rust frame engine, so the stage splits, the datastore and the
+isolation mechanism described below are history; the shipped architecture is in
+[ARCHITECTURE.md](ARCHITECTURE.md). The research findings (the embedding choice, the clustering program, the
+auto-label loop) do not depend on the datastore. This paper reports nothing new: every number below is
+copied from the document cited next to it, which holds the method, the raw data and the caveats.
 Where the source and this paper disagree, the source is right.
 
 **Data rule.** Every figure quoted here was measured on public data: COCO, Open Images V7, the pinned
@@ -51,8 +55,8 @@ The models run as TensorRT engines in Triton with dynamic batching:
 - curation embeddings: the PE-Core image encoder, plus a CPU text encoder.
 
 Each process shares one gRPC client pool, because opening a connection per request defeats Triton's
-dynamic batching ([ARCHITECTURE.md](ARCHITECTURE.md), "Inference path"). OpenSearch is both the k-NN store
-and the curation datastore.
+dynamic batching ([ARCHITECTURE.md](ARCHITECTURE.md), "Inference path"). In the measured build OpenSearch was both the k-NN store
+and the curation datastore; 0.7.0 keeps both in PostgreSQL.
 
 ### 1.2 Curation subsystem
 
@@ -61,8 +65,8 @@ a class registry, a region profile, a prompt pack and a VLM endpoint, each store
 The pipeline runs ingest, primary detection, a region stage (zero, one or many boxes per item), embedding
 and clustering, human and AI review, import of labelled datasets, export, YOLO26 training, bake-off and
 promotion back into serving ([VISION_AND_GOALS.md](VISION_AND_GOALS.md)). Long work runs in workers under
-the `curation` compose profile. The 0.7.0 work adds a dedicated `curation-assist-loop-worker` for the
-auto-label loop ([../CHANGELOG.md](../CHANGELOG.md), Unreleased).
+the `curation` compose profile. 0.7.0 adds a dedicated `curation-assist-loop-worker` for the
+auto-label loop ([../CHANGELOG.md](../CHANGELOG.md)).
 
 ### 1.3 Cropwright
 
@@ -179,7 +183,7 @@ CPU was flat when nothing fell back. A third instance added nothing (log SP0.7.8
    instances and answered on the profile. On the profile, the first call cost 2.3 s for `/embed/text` and
    17.8 s for `/analyze` (five models) (log SPF.3).
 3. The `full` installer profile ships one `gpu_image_prep` instance. Two instances are documented as an
-   option together with the ingest profile ([reviews/rc_summary.md](reviews/rc_summary.md), "Owner
+   option together with the ingest profile (the 0.7.0 release-candidate summary (removed at the 0.7.0 release; in git history), "Owner
    decisions applied").
 4. `/health` and `/ready` answer 503 when a required Triton model failed to load (#391). Before this fix, a
    missing PE engine left `/health` at `ready`.
@@ -199,7 +203,7 @@ embedding minimum cosine was 0.9885 (one against one) and 0.9905 (one against tw
 covers the ingest profile with two instances, the default list with one instance, and the 24 GiB card
 emulation. [PERFORMANCE.md](PERFORMANCE.md) shows those rows labelled as private; this paper does not
 repeat them. The public set A and set B rows were not re-run after the memory budget
-([reviews/rc_summary.md](reviews/rc_summary.md), "What was NOT verified live").
+(the 0.7.0 release-candidate summary (removed at the 0.7.0 release; in git history), "What was NOT verified live").
 
 ### 2.4 The embed reprocess pass and vector consistency
 
@@ -395,7 +399,7 @@ GPU runs reached only 20k synthetic points, and 1M was not run.
 
 Sources: [design/auto_label_loop_plan.md](design/auto_label_loop_plan.md),
 [../docs-site/docs/guides/auto-label-loop.mdx](../docs-site/docs/guides/auto-label-loop.mdx),
-[reviews/l1_review.md](reviews/l1_review.md), [research/visual_judge_e0.md](research/visual_judge_e0.md).
+the L1 review (removed at the 0.7.0 release; in git history), [research/visual_judge_e0.md](research/visual_judge_e0.md).
 
 ### 5.1 What the loop does (#286)
 
@@ -447,14 +451,14 @@ the Wilson lower bound of agreement drops below a floor (default 0.85) (plan, se
 - A running loop holds the cluster retrain: `409 assist_loop_running`
   ([../CHANGELOG.md](../CHANGELOG.md), Unreleased).
 
-The live test drove the harness with a fake VLM ([reviews/l1_review.md](reviews/l1_review.md)). Budgets
+The live test drove the harness with a fake VLM (the L1 review (removed at the 0.7.0 release; in git history)). Budgets
 held. Locked and held-out items stayed unchanged through the loop and the rollback. In one case a person
 edited a propagated item before rollback, and rollback restored 14 items and kept the edited one. A cluster
 whose answers dissented was split and then left for review. These are behaviour checks: the fake answers
 by rule.
 
 **Not measured.** The loop has not run with a real VLM on a real project, so the precision, coverage and
-cost of its propagated labels are unknown ([reviews/rc_summary.md](reviews/rc_summary.md), "What was NOT
+cost of its propagated labels are unknown (the 0.7.0 release-candidate summary (removed at the 0.7.0 release; in git history), "What was NOT
 verified live").
 
 ### 5.4 Visual judges on contact sheets
@@ -486,14 +490,14 @@ that model still needs a rerun. The 5 percent human re-judge has not been done (
 Sources: [ARCHITECTURE.md](ARCHITECTURE.md) ("Projects and isolation", "Concurrency and the lock rule"),
 [VISION_AND_GOALS.md](VISION_AND_GOALS.md), [../CHANGELOG.md](../CHANGELOG.md).
 
-**Projects and the guard.** A project owns its OpenSearch indexes (`{prefix}{slug}__{role}`), its
+**Projects and the guard (as measured; 0.7.0 isolates projects with PostgreSQL row-level security instead).** A project owned its OpenSearch indexes (`{prefix}{slug}__{role}`), its
 directories, its class registry, its MLflow experiment and its promoted models. Names are computed when the
 project is created and stored in its record, so a later env change never remaps a live project. A
 transport-level guard (`src/services/projects/guard.py`) wraps every OpenSearch client. It allows only the
 request shapes the code sends, aimed at the bound project's indexes. Wildcards, `_all`, aliases,
 `_reindex`, index-less searches and any request that names another project's index raise
 `CrossProjectAccess`. The loop's unit and route tests include cross-project isolation tests
-([reviews/rc_summary.md](reviews/rc_summary.md)).
+(the 0.7.0 release-candidate summary (removed at the 0.7.0 release; in git history)).
 
 **The lock rule.** Ingest, the workers, auto-label, clustering, import, reprocess and the new loop all write
 through optimistic concurrency: read with the sequence number, write conditionally, re-merge on conflict.
@@ -502,7 +506,7 @@ test holdout, or a box a human created, judged or transcribed (`src/clients/occ_
 label-operation undo (`POST /curation/projects/{project}/label_ops/{op_id}/undo`) obeys the same rule. It
 is a dry run by default, it undoes item by item, and an item that changed later, was excluded, or sits in
 the holdout is kept ([design/cq3_label_operations.md](design/cq3_label_operations.md);
-[reviews/cq3_review.md](reviews/cq3_review.md)).
+the CQ3 review (removed at the 0.7.0 release; in git history)).
 
 **Class identity by name.** Classes cross every boundary by name, never by raw index: import, combine,
 export, train, promotion and model sharing. A dataset's class order is never trusted
@@ -536,7 +540,7 @@ authentication and must not be exposed ([../SECURITY.md](../SECURITY.md)).
   [research/cluster_program_outcome.md](research/cluster_program_outcome.md), section 10).
 - **One card type.** Ingest numbers come from one RTX A6000. The 24 GiB case was emulated with a memory
   ballast, not run on a real 24 GiB card. CUDA MPS and batched kernels were not measured
-  ([reviews/rc_summary.md](reviews/rc_summary.md)).
+  (the 0.7.0 release-candidate summary (removed at the 0.7.0 release; in git history)).
 - **Public throughput after the fix.** Set A and set B were not re-run with the memory budget and the load
   profile (rc summary).
 - **The auto-label loop.** Label quality with a real VLM is unmeasured. The Cropwright loop panel was

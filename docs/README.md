@@ -28,11 +28,11 @@ Build the site with `make docs-build`.
 
 | Document | What it covers |
 |---|---|
-| [VISION_AND_GOALS.md](VISION_AND_GOALS.md) | What the project is for, the v0.6.0 scope, what comes next and the standards the code is held to (canonical) |
+| [VISION_AND_GOALS.md](VISION_AND_GOALS.md) | What the project is for, the release scope, what comes next and the standards the code is held to (canonical) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Services, project isolation, data model, the multi-box region cascade, config store, workers |
 | [../docs-site/docs/architecture/frame-engine-and-ingest.mdx](../docs-site/docs/architecture/frame-engine-and-ingest.mdx) | The frame engine, the per-photo ingest flow, failure table, tests and the rules a change keeps |
 | [design/v070_rebuild/14_roadmap.md](design/v070_rebuild/14_roadmap.md) | The roadmap of the rebuild after this release (plans, not current behaviour); with plans [13](design/v070_rebuild/13_backend_speed_plan.md), [13a](design/v070_rebuild/13a_ingest_on_engine_plan.md) and [15](design/v070_rebuild/15_storage_plan.md) |
-| [WHITEPAPER.md](WHITEPAPER.md) | Public systems whitepaper draft: GPU image prep, embedding and clustering research, auto-label loop, isolation; public-data numbers only |
+| [WHITEPAPER.md](WHITEPAPER.md) | Public systems whitepaper draft: GPU image prep, embedding and clustering research, auto-label loop, isolation; public-data numbers only, measured on the 0.6 architecture |
 | [design/curation_api_contract.md](design/curation_api_contract.md) | Route table and wire models for `/curation` |
 | [design/curation_design_rationale.md](design/curation_design_rationale.md) | Why the subsystem is built the way it is |
 | [../contracts/README.md](../contracts/README.md) | Generated OpenAPI and TypeScript contracts, the source of truth for routes |

@@ -111,7 +111,7 @@ it has not run on a cluster yet: [Kubernetes](../deployment/kubernetes.mdx).
 ## Local development
 
 ```bash
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'   # offline suite
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
 make up            # core stack (Triton + API + PostgreSQL + the workers)
 make restart-api   # route changes need an API restart; src/ is mounted, most edits are live
 make dev-restart   # the code-mounting containers

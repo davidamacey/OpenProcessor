@@ -14,7 +14,7 @@ The format, lint and type rules are on [Code quality gates](./code-quality.md).
 
 | Tier | Needs | Command | What it proves |
 |---|---|---|---|
-| Offline | Python only | `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'` (also `make test`) | Services, domain rules, routers over fakes (`tests/_curation_app.py`, `_fake_*`, `tests/fakes/`), the claim and fold logic, contracts, installer shell scripts under shims (`tests/installer/`), compose policy (`tests/compose/`), docs tests |
+| Offline | Python only | `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'` (also `make test`) | Services, domain rules, routers over fakes (`tests/_curation_app.py`, `_fake_*`, `tests/fakes/`), the claim and fold logic, contracts, installer shell scripts under shims (`tests/installer/`), compose policy (`tests/compose/`), docs tests |
 | Database | Docker for a PostgreSQL container (the product's image), no GPU | `make test-db` (`pytest -m db -n 12 --dist loadfile`) | Migrations, row-level security, repositories and their query plans, job claim and reaper, accounts and sharing rules, backup plans. Plan tests run as the application role (`tests/db/_app_plan.py`) because policies and role settings change plans |
 | Native | Rust toolchain | `cd native && cargo test --workspace`; `pytest -m native` for the release binary | The engine's geometry, budget, wire and golden pixels, the front, `op_db`, `op_jobs`, the phone core |
 | Families | Official model weights, CPU | `pytest -m families` (CI job `families`) | The detector families against the official Ultralytics weights |
