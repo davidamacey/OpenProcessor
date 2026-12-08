@@ -40,7 +40,7 @@ def randomise(model: nn.Module, seed: int) -> None:
         if 'layer_scale' in name:
             p.data = 0.5 + 0.2 * _noise(p.shape, gen)
         elif p.ndim == 1:
-            p.data = 0.1 * _noise(p.shape, gen)
+            p.data = 0.02 * _noise(p.shape, gen)  # small, so the input still decides the embedding
         elif name.endswith('proj') and p.ndim == 2:
             p.data = _noise(p.shape, gen) * p.shape[0] ** -0.5
         elif p.ndim >= 2:

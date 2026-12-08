@@ -16,6 +16,8 @@ later.
 | `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
 | `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets |
 | `reference` | the FP32 forward of every block and of the model as PyTorch states it (interleaved rotary pairs, the checkpoint's layouts), the oracle of the tests |
+| `mobileclip` | the MobileCLIP2-S2 image tower (card P4.4): `MciSpec`, the tensor table, and the FP32 reference forward of the converted, folded tower |
+| `text` | the CLIP-style text towers of MobileCLIP2-S2 and PE-Core (card P4.4): `TextSpec`, the tensor table, the FP32 reference forward from token ids |
 
 The crate names no driver and no kernel. `gpu_nn` owns the kernels (areas `attn`, `norm`, `gelu`),
 their launchers and the host runner; this crate owns what is specific to the family.
@@ -80,3 +82,35 @@ wiring (card P2.4), the GPU gate of the card (rung 3 cosine 0.99999, batch invar
 retrieval recall, the speed row), the FP16 path, the tensor-core attention kernel, the comparison of
 the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
 `docs/design/v080_rust/01_lane_cards.md`, phase 3.
+
+## The CLIP family (card P4.4, CPU tiers)
+
+`export/weights/mobileclip.py` and `pe_text.py` convert the MobileCLIP2-S2 image tower and the two text
+towers (architectures `mobileclip` and `clip_text` in `model.json`). The image tower is converted *folded*:
+the structural reparameterisation is the library's own `reparameterize()` (as `export/utils.py` calls it), and
+the batch norms and layer scales are folded into neighbouring convolutions and products, so what the engine
+reads is a plain network of convolutions (dense, depthwise, depthwise with doubled channels), linear layers,
+exact GELU, squeeze-excite gates and attention (head width 32 over the 8x8 map's 64 pixels). Both text towers
+share one canonical tensor set (PE's names): token embedding, learned positions, pre-norm blocks, final norm,
+the row of the largest id (end of text), a bias-free projection; MobileCLIP's is non-causal at a fixed 77
+tokens, PE's causal and variable up to 32. The tokenizer stays in Python; the tower takes ids.
+
+`tests/clip_goldens.rs` judges the reference against PyTorch at every stage on `tests/fixtures/tiny_mci`,
+`tiny_mc_text` and `tiny_pe_text` (`make_clip_fixtures.py`: the real source classes at a small size, random
+weights; goldens are the *unfolded* source model, so agreement proves the folds exact). `clip_refusals.rs` holds
+the typed refusals.
+
+**Not lowered yet.** These towers have no `gpu_nn::net::Program` lowering, so no host or device session and no
+registry builder. The steps `gpu_nn` lacks (all new kernels, in areas the card does not list) are:
+
+- the squeeze-excite gate: a mean over a map's pixels, a ReLU, and a per-channel multiply of a map by a vector
+  (with the sigmoid already available as a convolution activation);
+- the mean over pixels of the head (before the projection);
+- a depthwise convolution with a channel multiplier of 2 (every downsampling and the head), or a channel-duplicating
+  step in front of the existing depthwise one;
+- for the text towers: an input of token ids (a gather from the embedding table; `Program` input is `uint8` planes
+  only), a causal flag on `Sdpa` (PE), and a pooling of the row at the largest id.
+
+Everything else is an existing step: the first stem convolution (`First`), dense and depthwise `Conv`, `Linear`
+(1x1 convolutions and attention projections, layer scales folded into them), `Gelu`, `Sdpa` (head width 32 and
+64), `LayerNorm`, `AddRows`, `L2Norm`.
