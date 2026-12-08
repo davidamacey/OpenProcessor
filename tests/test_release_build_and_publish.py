@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -309,7 +310,7 @@ def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) ->
     _write_shim(fake_bin / 'trivy', 'exit 10')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
-    assert 'CRITICAL finding' in result.stderr
+    assert 'CRITICAL,HIGH finding' in result.stderr
     assert not (sandbox / 'images.lock').exists()
 
 
@@ -320,7 +321,7 @@ def test_trivy_scanner_error_is_reported_as_error_not_a_finding(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'scan ERROR' in result.stderr
-    assert 'CRITICAL finding' not in result.stderr
+    assert 'CRITICAL,HIGH finding' not in result.stderr
 
 
 def test_trivy_gets_timeout_and_vuln_only_scanners(sandbox: Path, fake_bin: Path) -> None:
@@ -671,13 +672,32 @@ def test_report_dir_writes_a_critical_and_high_json_report_per_image(
     reports = [c for c in calls if '--format json' in c]
     assert len(gate) == 2
     assert len(reports) == 2
-    assert all('--severity CRITICAL ' in c or c.endswith('--severity CRITICAL') for c in gate)
+    assert all('--severity CRITICAL,HIGH ' in c for c in gate)
     # Like the CI scan, the gate blocks what has a fix; unfixed findings stay in the report.
     assert all('--ignore-unfixed' in c for c in gate)
     assert not any('--ignore-unfixed' in c for c in reports)
     assert all('--severity CRITICAL,HIGH' in c and '--exit-code' not in c for c in reports)
     assert (report / 'openprocessor-export.json').parent.is_dir()
     assert any('-o ' + str(report / 'openprocessor-export.json') in c for c in reports)
+
+
+def test_release_gate_matches_the_ci_image_scan() -> None:
+    # The release gate must not be laxer than CI's image scan: a HIGH finding that fails CI after a
+    # publish (postgres 0.7.0) has to fail the release first. Same severity, --ignore-unfixed, allowlist.
+    workflow = (REPO_ROOT / '.github' / 'workflows' / 'security-scan.yml').read_text()
+    image_scan = workflow.split('Trivy image scan', 1)[1]
+    ci_severity = re.search(r'severity: (\S+)', image_scan)
+    assert ci_severity
+    assert 'ignore-unfixed: true' in image_scan
+    ci_allowlist = re.search(r'trivyignores: (\S+)', image_scan)
+    script = SCRIPT.read_text()
+    default = re.search(r'^SCAN_SEVERITY="([^"]+)"', script, re.M)
+    assert default
+    assert default.group(1) == ci_severity.group(1)
+    assert ci_allowlist
+    assert ci_allowlist.group(1) == 'scripts/release/trivy-allowlist.txt'
+    assert 'trivy-allowlist.txt' in script
+    assert '--ignore-unfixed' in script
 
 
 def test_scan_severity_changes_the_gate(sandbox: Path, fake_bin: Path, tmp_path: Path) -> None:

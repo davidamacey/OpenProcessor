@@ -93,7 +93,7 @@ target that does not exist.
 
 There is no CI image build. `scripts/release/build_and_publish.sh` (run by hand, or `make release`) builds every
 published image (`api`, `triton`, `trainer`, `segmenter`, `cropwright`, plus the Rust `server`, `frame-engine`,
-`postgres`, `export`, `ml` and `library-render` images) with the Docker build cache, gates on a **Trivy CRITICAL
+`postgres`, `export`, `ml` and `library-render` images) with the Docker build cache, gates on a **Trivy CRITICAL,HIGH
 scan**, and only with `--push` pushes digest-pinned tags and writes `images.lock` and its checksum for the
 installer to verify. `--dry-run` builds and scans and pushes nothing; `make release-verify` dry-runs the installer
 on the built bundle. Image file audits (`audit_image_files.py`, `image_budgets.tsv`) catch an untracked model or
