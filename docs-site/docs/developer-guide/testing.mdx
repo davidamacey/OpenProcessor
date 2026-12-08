@@ -1,0 +1,82 @@
+---
+sidebar_position: 10
+title: Testing and gates
+---
+
+# Testing and gates
+
+What proves a change, which tier runs where, and the commands. Run from the repository root and call the venv
+binaries directly (`.venv/bin/python`, `.venv/bin/pre-commit`); never `source` the environment. In a git
+worktree use the main checkout's `.venv` and `node_modules` by link and never install anything inside it.
+The format, lint and type rules are on [Code quality gates](./code-quality.md).
+
+## The tiers
+
+| Tier | Needs | Command | What it proves |
+|---|---|---|---|
+| Offline | Python only | `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families'` (also `make test`) | Services, domain rules, routers over fakes (`tests/_curation_app.py`, `_fake_*`, `tests/fakes/`), the claim and fold logic, contracts, installer shell scripts under shims (`tests/installer/`), compose policy (`tests/compose/`), docs tests |
+| Database | Docker for a PostgreSQL container (the product's image), no GPU | `make test-db` (`pytest -m db -n 12 --dist loadfile`) | Migrations, row-level security, repositories and their query plans, job claim and reaper, accounts and sharing rules, backup plans. Plan tests run as the application role (`tests/db/_app_plan.py`) because policies and role settings change plans |
+| Native | Rust toolchain | `cd native && cargo test --workspace`; `pytest -m native` for the release binary | The engine's geometry, budget, wire and golden pixels, the front, `op_db`, `op_jobs`, the phone core |
+| Families | Official model weights, CPU | `pytest -m families` (CI job `families`) | The detector families against the official Ultralytics weights |
+| Live | The isolated harness stack (`docker/test/compose.yml`), no GPU | `docker compose -p op-live-verify -f docker/test/compose.yml up -d --wait`, then `pytest tests/live -q --no-cov -m 'live and not live_serial' -n 3 --dist loadfile` and `-m 'live and live_serial'` | The write path against a real PostgreSQL, the Rust front, a fake Triton, a stub engine and a fake VLM: wiring, env, queries, jobs, restore |
+| GPU | A running Triton and engine on real cards | `.venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu` with `OP_TEST_TRITON_GRPC` and `OP_TEST_FRAME_ENGINE_GRPC` | Decode parity, colour, faces, crop encoder against real models |
+| Differential | Two stacks (`OP_DIFF_REFERENCE_URL`, `OP_DIFF_CANDIDATE_URL`) | `pytest tests/differential/test_stacks.py -m differential` | A candidate stack answers every operation like the reference |
+| Frontend | Node | in `frontend/`: `npm run check`, `npm run lint`, `npx knip`, `npm test` (vitest), `npm run build`; `npm run test:e2e` (Playwright over a stubbed backend); `npm run test:live` (read-only, against a real backend) | Cropwright types, lint, unused code, components, and the browser flows; the UX audit scripts are in `frontend/e2e/audit/` |
+| Phone | Mac (iOS), JDK and NDK (Android) | `phone/ios/scripts/test.sh`, `phone/android/scripts/test.sh` | See [Phone apps](./phone-dev.mdx) |
+| Docs site | Node | `npm run build` in `docs-site/` and `.venv/bin/python scripts/docs/check_docs_vs_code.py` | Every internal link resolves; every route, `OP_*` variable, CLI command and `make` target a doc names exists |
+
+Markers are declared and strict (`pyproject.toml`: `integration`, `gpu`, `live`, `live_serial`, `families`, `db`,
+`native`, `differential`, `slow`, `real_auth`, `unbound`, `events_server`). The default `addopts` deselects
+`live`, `families`, `db`, `native` and `differential`; timeout is 400 s per test with a thread dump at 300 s.
+An autouse fixture of `tests/conftest.py` binds the `default` project for every test; a test that needs none is
+marked `unbound`, and a sign-in test is marked `real_auth` (the autouse owner principal is not installed).
+
+## Writing a test that counts
+
+- Watch it fail before the fix: a test never seen red is not evidence.
+- A route has a test of its **access class** (`tests/auth/test_route_access.py` walks the table), and a route with
+  a wire change has its contract regenerated in the same commit.
+- A repository query has an index and a query-plan test; a new table has its row-level-security test.
+- A job has a test of cancel, pause, resume and lease loss against the fakes, and a database-tier test for the
+  claim (`tests/jobs/`, `tests/job_conformance/`).
+- Never disable, skip or relax an assertion to go green; a skip must be on `scripts/dev/gate_skips.txt` with a
+  reason, and that list only shrinks.
+- Public data only: COCO or Open Images for tests, docs and screenshots, never a real library or a private project.
+
+## Commit gates
+
+`.venv/bin/pre-commit install` once; `.venv/bin/pre-commit run --all-files` runs every hook.
+They are scoped by language so a Python-only commit pays nothing for Rust. The ones beyond format and lint:
+
+| Guard | Script | Rule |
+|---|---|---|
+| Layering | `scripts/codegen/check_layering.py` | Import direction between `src/` layers and between Rust crates; no baseline |
+| Ratchets | `check_file_size.py`, `check_ruff_ratchet.py`, `check_noqa_ratchet.py`, `check_vulture.py`, `check_file_locks.py`, `check_process_ids.py`, `check_process_state.py`, `check_frontend_complexity.py` | Baselines in `scripts/codegen/baselines/` only shrink; a file over the size guide needs a written `cohesive:` reason |
+| Row-level security | `check_rls_leakproof.py` | Policies use leak-proof functions only |
+| Contracts | `generate_contracts.py --check` and the `*-drift` hooks | A stale file under `contracts/` fails the commit |
+| Naming | `check_naming_leaks.py`, `check_us_spelling.py` | No private product or domain names in the tracked tree; US spelling in user-visible text |
+| Docs | `check_docs_vs_code.py`, `check_cited_paths.py` | Docs only name what exists |
+
+## The gate
+
+`make gate` (`scripts/dev/gate.sh all`) is the local sweep: installs first and alone, then two tracks in parallel.
+The **py** track runs pre-commit on all files, collects the test ids, runs pytest (`GATE_XDIST` workers, default
+8) with junit and skip reasons, `make contracts-check` and the docs check. The **fe** track runs `npm run check`,
+`lint`, `knip`, `test`, `build` and `test:e2e` in `frontend/` and the docs-site build. Every step writes a log and
+a line to a summary; `scripts/dev/gate_verdict.py` judges them last and exits **4 (not measured)** when a tier ran
+zero tests, a skip is not on the list or a collected test never ran: a green that measured nothing is worse than a
+red. It runs under `nice`/`ionice` and holds a step while the host load is above `GATE_MAX_LOAD`.
+
+CI (`.github/workflows/ci.yml`) classifies the change first, then runs: the offline suite in four shards, the
+database tier, a coverage floor, `families`, the `native` Rust gates and binary tests, pre-commit on all files, and
+the CHANGELOG-entry check; `docs.yml`, `docs-links.yml`, `frontend.yml`, `frontend-mutation.yml`,
+`security-scan.yml` and the two phone workflows are path-filtered. Release acceptance is
+[Release acceptance](../operations/release-acceptance.mdx).
+
+## How a wave is run
+
+Lanes write code and run only light checks: unit and contract tests, lint, format, types and hooks on the files they
+touched. No database, compose, integration, e2e, soak or GPU run belongs in a lane. The coordinator merges finished
+lanes and runs **one** sweep on the merged tree (the gate, the database tier, the live harness, GPU parity). Parallel
+store-backed suites saturate the host and cause false failures, so only the sweep runs them. Check `uptime` before a
+heavy run, and give every stack of your own a project name (`docker compose -p <name>`).
