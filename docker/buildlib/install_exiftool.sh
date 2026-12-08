@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build-time helper: install the one pinned ExifTool (docker/buildlib/exiftool.pin).
 #
-#   install_exiftool.sh [PREFIX]    unpack the pinned release into PREFIX (default /opt/exiftool)
+#   install_exiftool.sh [PREFIX]    unpack the pinned release's script and lib/ into PREFIX (default /opt/exiftool)
 #                                   and link PREFIX/exiftool as /usr/local/bin/exiftool
 #
 # EXIFTOOL_BIN_DIR names another folder for the link (tests/test_exiftool_pin.py installs into a
@@ -30,7 +30,11 @@ echo "${EXIFTOOL_SHA256}  $work/exiftool.tar.gz" | sha256sum --check --quiet
 
 rm -rf "$prefix"
 mkdir -p "$prefix"
-tar -xzf "$work/exiftool.tar.gz" -C "$prefix" --strip-components=1
+# Run time needs only the script and lib/ (README "INSTALLATION": the script finds Image::ExifTool
+# and File::RandomAccess in lib/ beside it; lib/ also holds the optional Geolocation.dat). The
+# release's html/, t/ (tests), Changes, config_files/, arg_files/, fmt_files/ and build_geolocation
+# are 13 MB of docs and samples that the image does not use.
+tar -xzf "$work/exiftool.tar.gz" -C "$prefix" --strip-components=1 --wildcards '*/exiftool' '*/lib'
 ln -sf "$prefix/exiftool" "$bin_dir/exiftool"
 
 got="$("$bin_dir/exiftool" -ver)"

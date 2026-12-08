@@ -138,7 +138,6 @@ VIDEO_TIME_TOL_S = 1.0
 FIX_TIME_TOL_S = 0.001  # ExifTool prints a fix time to the millisecond or finer
 EXIFTOOL_TIMEOUT_S = 600
 GPX_FMT_DIRS = (
-    Path('/opt/exiftool/fmt_files'),  # the pinned release the images install
     Path('/usr/share/doc/libimage-exiftool-perl/fmt_files'),
     Path('/usr/share/doc/exiftool/fmt_files'),
 )
@@ -511,7 +510,9 @@ def find_gpx_fmt(explicit: Path | None) -> Path:
     for cand in [explicit] if explicit else [d / 'gpx.fmt' for d in GPX_FMT_DIRS]:
         if cand and cand.is_file():
             return cand
-    raise ParityError('gpx.fmt not found: pass --gpx-fmt (ships with ExifTool, fmt_files/gpx.fmt)')
+    raise ParityError(
+        'gpx.fmt not found: pass --gpx-fmt (the pinned release tarball has fmt_files/gpx.fmt; the images install only the script and lib/)'
+    )
 
 
 def parse_gpx(text: str) -> list[dict[str, Any]]:
