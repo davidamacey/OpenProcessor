@@ -98,6 +98,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
     page.get_by_test_id('bulk-more').click()
     expect(page.get_by_role('menuitem')).to_have_text(
         [
+            'Add to album',
             'Remove from favorites',
             'Mark as pick',
             'Mark as reject',
