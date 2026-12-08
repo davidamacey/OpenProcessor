@@ -7,4 +7,4 @@
 state = "source-only"
 nvrtc = "13.2"
 options = ["-ftz=true", "-arch=sm_{arch}", "--device-as-default-execution-space"]
-arches = [75, 80, 86, 89, 90, 120]
+arches = [75, 80, 86, 89, 90, 100, 120, 121]

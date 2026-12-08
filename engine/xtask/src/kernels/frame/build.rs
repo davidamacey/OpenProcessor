@@ -406,6 +406,15 @@ mod tests {
         )
         .unwrap();
         assert!(String::from_utf8(cubin).unwrap().contains("-arch=sm_120"));
+        // The two cards the run-time compile served beyond the op-nn list: GB10 and B200.
+        for arch in [100, 121] {
+            let path = dir
+                .path()
+                .join(CRATE_DIR)
+                .join(format!("cubins/sm_{arch}/prep.cubin"));
+            let cubin = String::from_utf8(std::fs::read(path).unwrap()).unwrap();
+            assert!(cubin.contains(&format!("-arch=sm_{arch}")), "{cubin}");
+        }
         assert_eq!(problems(dir.path(), None), Vec::<String>::new());
         let lib = std::fs::read_to_string(dir.path().join(CRATE_DIR).join("src/lib.rs")).unwrap();
         assert_eq!(lib, render_embed(true));

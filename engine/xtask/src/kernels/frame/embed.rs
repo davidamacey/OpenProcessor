@@ -50,6 +50,7 @@ pub(crate) fn render(built: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::render;
+    use crate::kernels::frame::{ARCHES, PROGRAMS};
 
     #[test]
     fn a_source_only_crate_embeds_nothing() {
@@ -65,7 +66,10 @@ mod tests {
     #[test]
     fn a_built_crate_embeds_every_program_for_every_arch() {
         let text = render(true);
-        assert_eq!(text.matches("include_bytes!").count(), 7 * 6);
+        assert_eq!(
+            text.matches("include_bytes!").count(),
+            PROGRAMS.len() * ARCHES.len()
+        );
         assert!(
             text.contains("(86, &include_bytes!(\"../cubins/sm_86/ocr_warp.cubin\")[..]),"),
             "{text}"

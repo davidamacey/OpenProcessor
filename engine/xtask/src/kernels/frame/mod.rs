@@ -53,10 +53,13 @@ pub(crate) const PROGRAMS: [&str; 7] = [
     "faces_warp",
 ];
 
-/// The architectures with an exact cubin: Turing through consumer Blackwell, `sm_86` (the cards the
-/// engine is tuned on) included. They equal `CUBIN_ARCHES` of the `op-nn` project, and each is
-/// below NVRTC 13.2's highest target (121), so CuPy's cap never lowers one.
-pub(crate) const ARCHES: [u32; 6] = [75, 80, 86, 89, 90, 120];
+/// The architectures with an exact cubin: Turing through Blackwell, `sm_86` (the cards the engine
+/// is tuned on) included, and every architecture the run-time compile served that NVRTC 13.2
+/// targets (`sm_100`, the data-centre Blackwell, and `sm_121`, GB10). All are in NVRTC 13.2's
+/// `--gpu-architecture` list (<https://docs.nvidia.com/cuda/archive/13.2.0/nvrtc/index.html>) and
+/// at or below its highest target (121), so CuPy's cap never lowers one. The op-nn kernels'
+/// `CUBIN_ARCHES` are a subset (they have no exact `sm_100` or `sm_121` cubin).
+pub(crate) const ARCHES: [u32; 8] = [75, 80, 86, 89, 90, 100, 120, 121];
 
 /// The NVRTC (major, minor) the cubins are built with: the wheel the engine image carried
 /// (`nvidia-cuda-nvrtc==13.2.86`, `docker/frame-engine/cuda-pins.txt` before it was dropped) and

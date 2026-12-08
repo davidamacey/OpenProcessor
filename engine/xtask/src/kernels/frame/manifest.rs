@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_built_manifest_missing_an_arch_hash_is_refused() {
-        let text = render(&built()).replace("sm_120", "sm_121");
+        let text = render(&built()).replace("sm_120", "sm_122");
         let error = Manifest::parse(&text).unwrap_err().to_string();
         assert!(error.contains("`sm_120`"), "{error}");
     }

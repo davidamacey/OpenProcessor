@@ -69,7 +69,8 @@ checked with `ptxas -arch=sm_75`, stands in for the built artifact in the CPU-on
 The seven files of `crates/frame_engine/kernels/*.cu` are not cuda-oxide kernels: NVRTC compiles them
 offline, once, with the options CuPy 14.2.0 passes (`-ftz=true`, `-arch=sm_<arch>`,
 `--device-as-default-execution-space`; `engine/xtask/src/kernels/frame/mod.rs`), into one exact cubin
-per file and architecture (75, 80, 86, 89, 90, 120). The engine no longer loads NVRTC: `gpu_frame`'s
+per file and architecture (75, 80, 86, 89, 90, 100, 120, 121: every architecture NVRTC 13.2 lists in
+`--gpu-architecture` that the engine served at run time). The engine no longer loads NVRTC: `gpu_frame`'s
 `Kernels::load` picks the device's cubin from the tables of `frame_engine_cubins` and refuses a card the
 build has no cubin for with `KernelError::Architecture` (no PTX, no JIT).
 
