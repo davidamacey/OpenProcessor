@@ -276,3 +276,68 @@ def test_every_row_names_a_product_the_attribution_file_credits(pub) -> None:
     for asset in pub.ASSETS:
         product = asset.origin.split()[0].lower()
         assert product in attribution, f'{asset.name}: {asset.origin} is not in ATTRIBUTION.md'
+
+
+def _converted(pub, source: Path, name: str, *, verified: bool = True) -> Path:
+    """A converter's output folder for ``name`` under the source tree: tiny, real safetensors."""
+    import numpy as np
+
+    sys.path.insert(0, str(ROOT / 'export'))
+    from weights import common, reference
+
+    tensors = {'w': np.arange(6, dtype=np.float32).reshape(2, 3)}
+    spec = common.ModelSpec(
+        name=name,
+        version=1,
+        architecture='mlp',
+        scale='n',
+        input_shape=(1, 3),
+        class_names=('a', 'b'),
+        num_classes=2,
+        tensor_shapes={'w': (2, 3)},
+    )
+    folder = source / pub.WEIGHTS_DIR / name
+    common.write_model(
+        folder,
+        tensors,
+        spec,
+        common.SourceEntry(name='x.pt', url='https://example.test/x.pt', sha256='b' * 64),
+        common.ConverterEntry(name='tiny', version='1'),
+    )
+    if verified:
+        errors = reference.compare_modules({'m': tensors['w']}, {'m': tensors['w']})
+        outputs = reference.compare_final_outputs(
+            {'i1': tensors['w'], 'i2': tensors['w']}, {'i1': tensors['w'], 'i2': tensors['w']}
+        )
+        common.verify_model(folder, spec, module_errors=errors, output_errors=outputs)
+    return folder
+
+
+def test_verified_weights_are_published_next_to_the_onnx(pub, source: Path, tmp_path: Path) -> None:
+    _converted(pub, source, 'scrfd_10g_bnkps')
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['scrfd_10g_bnkps'])
+    assert {'scrfd_10g_bnkps.safetensors', 'scrfd_10g_bnkps.model.json'} <= {
+        p.name for p in out.iterdir()
+    }
+    row = json.loads((out / 'manifest.json').read_text())['models'][0]
+    assert row['weights']['sha256'] == sha256(out / 'scrfd_10g_bnkps.safetensors')
+    assert pub.verify(out, only=['scrfd_10g_bnkps']) == []
+
+
+def test_unverified_weights_are_refused(pub, source: Path, tmp_path: Path) -> None:
+    _converted(pub, source, 'scrfd_10g_bnkps', verified=False)
+    with pytest.raises(pub.PublishError, match='not publishable'):
+        pub.publish(source, tmp_path / 'out', release='9.9.9', only=['scrfd_10g_bnkps'])
+    assert not (tmp_path / 'out').exists()
+
+
+def test_verify_names_weights_that_differ_from_their_model_json(
+    pub, source: Path, tmp_path: Path
+) -> None:
+    _converted(pub, source, 'scrfd_10g_bnkps')
+    out = tmp_path / 'out'
+    pub.publish(source, out, release='9.9.9', only=['scrfd_10g_bnkps'])
+    (out / 'scrfd_10g_bnkps.safetensors').write_bytes(b'tampered')
+    problems = pub.verify(out, only=['scrfd_10g_bnkps'])
+    assert any('scrfd_10g_bnkps.safetensors' in p for p in problems)
