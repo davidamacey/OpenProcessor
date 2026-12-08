@@ -1,7 +1,7 @@
 # OpenProcessor: Vision and Goals
 
 This document is the canonical statement of what OpenProcessor is for, what
-each release delivers (v0.6.0 is published; the next release is in progress), and the
+each release delivers (v0.7.0 is the current release; v0.8.0 is planned), and the
 standards the codebase is held to.
 It exists so that anyone — human or AI agent — working in this repository
 can orient quickly: `CLAUDE.md` and `README.md` both link here rather than
@@ -52,7 +52,10 @@ forking the code per domain.
 **Explicit owner scope decision:** the full feature set below was
 deliberately *not* trimmed to ship faster. Nothing here is a stretch goal.
 
-## What "done" means for v0.6.0
+## What "done" means
+
+The scope below was set for 0.6.0 and still holds; v0.7.0 added the photo library and moved the record
+to PostgreSQL (see "What 0.7.0 delivered").
 
 - **Multiple isolated projects.** Each project is its own dataset
   workspace — its own indexes, its own directories, its own class
@@ -125,45 +128,49 @@ release.
   touching data integrity, isolation, or security — an independent review
   before it lands, not batched into one release-day merge.
 
-## The next release: where it stands (2026-11-15)
+## What 0.7.0 delivered
 
-v0.6.0 is the latest published release; `VERSION` stays 0.6.0 until release prep. The work for
-the next release (0.7.0) is on the integration branch `int/b4-stateless`, not yet on `main`;
-`CHANGELOG.md` `[Unreleased]` lists it. The single map of what remains is
-[`docs/design/v070_rebuild/14_roadmap.md`](design/v070_rebuild/14_roadmap.md).
+v0.7.0 turns OpenProcessor into a photo library and a curation workspace on one engine.
+`CHANGELOG.md` has the full list and the upgrade notes; the release notes are
+[`releases/v0.7.0.md`](releases/v0.7.0.md).
 
-Done on the integration branch:
+- **Foundation.** PostgreSQL 18 (pgvector and VectorChord) is the record: projects, classes, items,
+  vectors, recognised text, configs, jobs and events. Every long job runs on Celery and Valkey. The
+  API is a stateless Rust front on port 4603 in front of the FastAPI app, and runs as N replicas.
+  OpenSearch is gone.
+- **One engine.** A native Rust frame engine decodes each photo once on the GPU and runs detection,
+  faces, OCR and embeddings from that frame.
+- **The photo library in Cropwright.** Timeline, albums, map, people, memories, search by meaning,
+  video, print products, sharing, accounts and backup, beside the labelling workflow: one Workspace
+  over one shared filter, served next steps, label operations with undo, the image editor,
+  near-duplicates and training cohorts.
+- **The detector's class as a machine label** at ingest, so items are named and still clustered
+  and reviewed.
 
-- **Foundation.** PostgreSQL for control data, every long job on Celery and
-  Valkey (the 0.7.0 rebuild moves jobs to a Rust runner on PostgreSQL), one Ultralytics version, a stateless API that runs as N replicas.
-- **The labelling workflow in Cropwright.** One Workspace over one shared filter; served
-  next steps; label operations with undo; the image editor; near-duplicates;
-  training cohorts.
-- **The detector's class as a machine label** at ingest, so items are named and still
-  clustered and reviewed.
+Decided by the owner for this release:
 
-Decided by the owner on 2026-11-15:
-
-- **No 0.7.0 tag until the whole programme is done:** the backend rewrite (native Rust engine,
-  PostgreSQL as the record, the API in Rust), the frontend updated for it with the
-  gallery mode, and the roadmap's features. Pushes after green sweeps continue; a tag does not.
-- **No in-place upgrade from 0.6.0.** 0.7.0 is a new build for speed; a 0.6.0 installation
-  moves its work by exporting and importing labelled datasets.
+- **No in-place upgrade from 0.6.x.** 0.7.0 is a new build; a 0.6.0 installation moves its work by
+  exporting and importing labelled datasets, and the installer refuses to upgrade it.
 - **Accounts and sign-in, no internet hardening.** The API asks who is calling on every route
   but the public ones. It still stays unpublished beyond loopback, a LAN or a private network.
 - **A trained model is kept when a photo of its training set is erased later,** and so is
   the copy of that photo the model saw; the erase dialog says how many stay and in which
-  projects (owner decision of 17 November, replacing the earlier "record the missing photo").
+  projects.
 
-Still not shipped in any release:
+## The next release: v0.8.0
 
-- **The full zero-copy GPU pipeline** (#40). v0.6.0 ships the measured steps
-  (decode once, uint8 inputs to Triton, an FP16 PE image encoder, GPU decode
-  for large photos, data-parallel PE encoding, coalesced ingest writes).
+v0.8.0 moves the media path to native Rust for images and video: our own GPU kernels, no Triton, no
+TensorRT, no DeepStream and no PyTorch in a serving image. v0.7.0 is the reference output every
+parity gate compares against. The plan is [`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md);
+nothing in it is built yet, and its scope may change after measurement.
+
+Not shipped in any release:
+
 - **The 1M-image scale step.** The scale ladder is a goal, not a claim.
-- Slimmer images (#41); smaller-GPU engine builds (#42) are in `[Unreleased]`.
-- A technical white paper and additional domain showcases beyond the
-  car-to-wheel example. The white paper draft is [`WHITEPAPER.md`](WHITEPAPER.md).
+- **The iPhone and Android apps.** They are in development; the server side of phone backup shipped
+  in 0.7.0.
+- A technical white paper and additional domain showcases beyond the car-to-wheel example. The white
+  paper draft is [`WHITEPAPER.md`](WHITEPAPER.md); its measurements are from the 0.6 architecture.
 
 ## Where to look for more detail
 

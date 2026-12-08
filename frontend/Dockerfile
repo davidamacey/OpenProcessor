@@ -57,7 +57,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 
 # Build identity last: VERSION and REVISION change per release or commit, and an ARG above a RUN
 # invalidates that RUN's cache.
-ARG VERSION=0.6.0
+ARG VERSION=0.7.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Cropwright" \
       org.opencontainers.image.description="From raw images to a trained detector, without labeling one box at a time. Labeling frontend for OpenProcessor." \

@@ -182,6 +182,27 @@ What is real and what is a stand-in, so nobody reads a number off these images:
 The older state slots are listed in
 [Cropwright screenshots, UI states](../cropwright/developer-guide/screenshots.md).
 
+## Signed-in app screenshots (the user pages)
+
+The user pages of the photo library, sharing, accounts, the workspace and settings use WebP captures of the
+signed-in app, written to `docs-site/static/img/screenshots/app/` by
+`frontend/scripts/capture_user_screenshots.py`. It signs in as a demo account (never the install owner: the
+script refuses an owner session) on an install you prepared for the purpose, with one library of public
+photos and one workspace with COCO photos. Each shot is a name, a path template and optional steps; a shot with
+`phone: true` is also taken at 430 px wide. The script writes 1440 px WebP files.
+
+```bash
+# The capture venv is the one `cd frontend && npm run test:e2e` creates (frontend/e2e/.venv).
+frontend/e2e/.venv/bin/python frontend/scripts/capture_user_screenshots.py \
+  --base-url https://<host>:<cropwright-port> --email <demo-email> --password-file <path> \
+  --library <library-slug> --workspace <workspace-slug> \
+  --out docs-site/static/img/screenshots/app [--only photos search ...] [--insecure]
+```
+
+Open every file before you commit it: look for names in the switchers, lists and the administrator user
+list that are not demo data. The older route and state captures of the sections above are separate from
+these.
+
 ## Backend screenshots
 
 The "See the backend in action" gallery on the landing page, and the

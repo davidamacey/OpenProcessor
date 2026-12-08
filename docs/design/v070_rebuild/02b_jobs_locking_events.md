@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | plan, not started |
-| Part of | [02_control_plane_database.md](02_control_plane_database.md); tables in [02a_postgres_schema.md](02a_postgres_schema.md) section 5 |
+| Part of | `02_control_plane_database.md`; tables in [02a_postgres_schema.md](02a_postgres_schema.md) section 5 |
 | Built by | B2 stage 1 (Celery app, queues, producer), stage 3 (job runtime, reaper, events), used by stages 4-6 |
 | Replaces | the shared contract of the former `03_b2_overview.md` section 9 (job files + OpenSearch lease + queued marker), B1's lease documents and heartbeat, the JSONL event hub |
 | Research seams | folded 2026-11-04 (approved by the owner 2026-11-04, RD-1 of [00d](reference/owner_questions.md)): the job-control changes of the auto-label plan (gaps G-1, G-2: `retry_count`, `pause_reason`, pausable kinds, time slices), the research job kinds, the `cluster` and `text_read` queues, the GPU-affinity field, the per-job performance summary and the resolved processing plan. Tables in [02d](02d_research_seam_schema.md) |
@@ -249,7 +249,7 @@ leases go with the OpenSearch lease.
 8. **Worker shutdown**: the soft-shutdown cancel raises `SystemExit` in the child; the wrapper
    writes `interrupted` fenced (`auto_resume` from the kind table), the attempt outcome
    `interrupted`, and re-raises so Celery requeues the message (billiard behaviour verified in spike
-   S1, [03a](03a_stage1_foundation.md)). The requeued message then finds `interrupted` and acks; the
+   S1, `03a`). The requeued message then finds `interrupted` and acks; the
    reaper is what re-queues a resumable job (rule b), so recovery does not depend on the requeue.
 9. `finally`: stop the heartbeat thread, dispose the per-task engine.
 
@@ -282,7 +282,7 @@ One statement does it:
 ('queued','paused','interrupted') THEN 'cancelled' ELSE 'cancelling' END, finished_at = CASE WHEN
 status IN ('queued','paused','interrupted') THEN now() END WHERE id = :id AND status IN
 ('queued','running','paused','interrupted','cancelling') RETURNING status`.
-Cancel never calls Celery `revoke` (D-71): the Celery workers guide says revoked ids are kept in worker memory ("if all workers restart the list of revoked ids will also vanish"; [revoking tasks](https://docs.celeryq.dev/en/stable/userguide/workers.html#revoking-tasks), [persistent revokes](https://docs.celeryq.dev/en/stable/userguide/workers.html#persistent-revokes)), so a revoke is a hint that can be lost, while the row's status is the truth. The claim checks `status = 'queued'` and acks a message whose row is `cancelled`, `paused` or any terminal state, so the stale message needs no revoke, and one mechanism (the claim) covers cancel, pause and every restart. `tests/test_no_revoke_terminate.py` ([03a](03a_stage1_foundation.md) 1B-7) is widened to fail on any `revoke` call.
+Cancel never calls Celery `revoke` (D-71): the Celery workers guide says revoked ids are kept in worker memory ("if all workers restart the list of revoked ids will also vanish"; [revoking tasks](https://docs.celeryq.dev/en/stable/userguide/workers.html#revoking-tasks), [persistent revokes](https://docs.celeryq.dev/en/stable/userguide/workers.html#persistent-revokes)), so a revoke is a hint that can be lost, while the row's status is the truth. The claim checks `status = 'queued'` and acks a message whose row is `cancelled`, `paused` or any terminal state, so the stale message needs no revoke, and one mechanism (the claim) covers cancel, pause and every restart. `tests/test_no_revoke_terminate.py` (`03a` 1B-7) is widened to fail on any `revoke` call.
 
 Pause (pausable kinds only, else 409 `job_not_pausable`): `queued` -> `paused` at once, with
 **no revoke** (review RR-1; the claim acks the stale message); `running` -> `pause_requested_at = now()`, `pause_reason = 'user'` (or the
@@ -465,11 +465,11 @@ after a dump and restore into a new cluster the counter restarts and old cursors
 The `events` rows are only the 24-hour UI feed (the tables of the topics are the record), so
 `openprocessor db restore` and the 0.6.0 upgrade both `TRUNCATE events`, and a client holding an old
 `Last-Event-ID` gets the explicit `reset` event below and reloads its state
-([02c](02c_migration_ops_tests.md) tests: restore into a second cluster, then resume).
+(`02c` tests: restore into a second cluster, then resume).
 Every transaction below the snapshot's `xmin` has finished, so no later row can sort before the
 cursor ([transaction ID and snapshot functions](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-PG-SNAPSHOT)).
 The cost: a long write transaction anywhere delays the feed until it ends, which rule 4 of
-[02](02_control_plane_database.md) section 2 forbids anyway (trap register T-14).
+`02` section 2 forbids anyway (trap register T-14).
 
 Each API process subscribes (redis-py async pub/sub, on its existing Valkey connection settings)
 to `op:events:<project>` for every project that has subscribers in this process, plus

@@ -9,8 +9,8 @@ decisions.
 
 Read first: [`CLAUDE.md`](../../CLAUDE.md) (lock rule, OCC helpers, class identity by name, wire
 contract, fail closed), [`../VISION_AND_GOALS.md`](../VISION_AND_GOALS.md), the CQ1 and CQ2 review
-packages ([`../reviews/cq1_review.md`](../reviews/cq1_review.md),
-[`../reviews/cq2_review.md`](../reviews/cq2_review.md)) for the conventions this wave follows.
+packages (`../reviews/cq1_review.md`,
+`../reviews/cq2_review.md`) for the conventions this wave follows.
 
 Planned routes are written `{P}/...` (with `{P}` = `/curation/projects/{project}`), method in
 brackets after the path, as the docs checker requires.

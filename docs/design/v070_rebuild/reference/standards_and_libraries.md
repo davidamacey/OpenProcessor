@@ -4,12 +4,12 @@ Status: plan, not started. Nothing in this file has been implemented.
 Depends on: [decision_register.md](decision_register.md) and the batch files: B0 [b0_close_out_done.md](b0_close_out_done.md);
 B1 tracks 1A B1 1A (merged; see [ARCHITECTURE](../../../ARCHITECTURE.md)), 1B B1 1B (merged; see [ARCHITECTURE](../../../ARCHITECTURE.md)),
 1C B1 1C (merged; see [CHANGELOG](../../../../CHANGELOG.md)), 1D B1 1D (merged; see [CHANGELOG](../../../../CHANGELOG.md)),
-1E B1 1E (merged; see [CHANGELOG](../../../../CHANGELOG.md)); B2 [03_b2_overview.md](../03_b2_overview.md)
-(W1 [03a_stage1_foundation.md](../03a_stage1_foundation.md), W2 [03d_stage4_job_families.md](../03d_stage4_job_families.md),
-W3 [03f_stage6_scheduler_scaleout.md](../03f_stage6_scheduler_scaleout.md)); B3
-[04_b3_ultralytics_one_version.md](../04_b3_ultralytics_one_version.md); B4 [05_b4_stateless_api.md](../05_b4_stateless_api.md);
-R-final [07_release_acceptance.md](../07_release_acceptance.md); B5 [06_b5_overview.md](../06_b5_overview.md)
-(5b [06b_b5_decode_once.md](../06b_b5_decode_once.md)); [github_actions.md](github_actions.md).
+1E B1 1E (merged; see [CHANGELOG](../../../../CHANGELOG.md)); B2 `03_b2_overview.md`
+(W1 `03a_stage1_foundation.md`, W2 `03d_stage4_job_families.md`,
+W3 `03f_stage6_scheduler_scaleout.md`); B3
+`04_b3_ultralytics_one_version.md`; B4 `05_b4_stateless_api.md`;
+R-final `07_release_acceptance.md`; B5 [06_b5_overview.md](../06_b5_overview.md)
+(5b `06b_b5_decode_once.md`); [github_actions.md](github_actions.md).
 Companion: [environment_and_setup.md](environment_and_setup.md) (ENV-n findings).
 Source IDs: CC-1, CC-5, CC-7, CC-9, CC-10, CC-11, BA-3, BA-8, GPU-3b, GPU-8, GPU-12, OS-7
 (`codebase_audit_plan.md`, including Appendix B "negative results", C "refuted" and D "cut as
@@ -21,7 +21,7 @@ churn"); Q-Phase 2..7, Q-J7 (`task_queue_plan.md`); U-Step 3, U-Step 5, U-Step 6
 Verified against `fix/411-r2-round` at `af62c947` on 2026-11-03 (read only; the later pin commit
 `d1c6bab0` touches no file cited here).
 Consolidated 2026-11-03. Updated 2026-11-04 for the PostgreSQL control plane
-([02_control_plane_database.md](../02_control_plane_database.md)): rules 7, 9 and 20, the ratchets of
+(`02_control_plane_database.md`): rules 7, 9 and 20, the ratchets of
 section 2.2 and the register rows of section 3 that the owner decisions of that day changed.
 
 What to keep after merge: sections 1 and 2 (the rules and the ratchets) move into
@@ -53,7 +53,7 @@ described in [decision_register.md](decision_register.md) "Plan lifecycle".
 | 4 | **Retired settings are refused at startup**, naming the replacement; no alias is read | CLAUDE.md; `src/config/retired_env.py`; `scripts/lib/retired_env.sh`; engineering_standards 5.18 | entry-point calls (ENV-6 adds a test) |
 | 5 | **Class identity is the name**, never a raw index, at every boundary (import, combine, export, train, promote, sharing) | VISION; CLAUDE.md | per-boundary tests; U-C10 in B1-1E |
 | 6 | **Docs and maintained libraries before hand-rolling**: find the documented pattern or library, cite it, justify custom code against it | owner rule (2026-11-03); global agent instructions | section 3 register; STD-6 PR checkbox; review asks "is there a library for this?" |
-| 7 | **No in-process or file locks for cross-process state**: control state uses PostgreSQL transactions, unique and partial unique constraints, conditional `UPDATE` claims with a fencing token, `SKIP LOCKED` scans, transaction advisory locks and idempotency keys; item documents keep OpenSearch OCC and the lock rule | owner rules (2026-11-03, 2026-11-04); [02](../02_control_plane_database.md) section 2 | `tests/test_no_module_level_async_locks.py`; the file-lock ratchet (zero after B2); the `db` race tests; review |
+| 7 | **No in-process or file locks for cross-process state**: control state uses PostgreSQL transactions, unique and partial unique constraints, conditional `UPDATE` claims with a fencing token, `SKIP LOCKED` scans, transaction advisory locks and idempotency keys; item documents keep OpenSearch OCC and the lock rule | owner rules (2026-11-03, 2026-11-04); `02` section 2 | `tests/test_no_module_level_async_locks.py`; the file-lock ratchet (zero after B2); the `db` race tests; review |
 | 8 | **No asyncio fan-out in request handlers**; where concurrency is truly needed, `asyncio.TaskGroup` with kept task references, bounded by a `Semaphore`; asyncio primitives never shared across loops | owner rule; Python docs (TaskGroup cancels siblings on failure, `gather` does not) | review; Q-J7 exemption documented in engineering_standards (B4-4A); `create_task` ratchet (B4-4B, new) |
 | 9 | **Every long job runs on Celery** (from B2), training, model export and the bake-off included, through one `start_job` and the `JobTask` wrapper; FastAPI `BackgroundTasks` only for small same-process work | owner rules; [02b](../02b_jobs_locking_events.md) | B2 done-when; `tests/test_jobs_single_entry.py` |
 | 10 | **Environment through `src/config/env.py`**; a malformed value refuses startup naming the variable | CONTRIBUTING (`TID251` row); engineering_standards 2.1 | ruff `TID251`; `tests/test_env_surface.py`; ENV-1, ENV-5 extend it |
@@ -66,7 +66,7 @@ described in [decision_register.md](decision_register.md) "Plan lifecycle".
 | 17 | **Wire contract**: one serializer; `make contracts` in the same commit as any route or model change | CLAUDE.md | `api-contracts-drift`, `region-status-ts-drift` hooks |
 | 18 | **Comments say non-obvious why**; no wave, round or work-package ids, no history names | engineering_standards 1.4 | `check_process_ids.py` |
 | 19 | **Split by concern, never trim to fit** (700 lines; CLAUDE.md files 400) | engineering_standards 1.2 | `check_file_size.py` |
-| 20 | **Layering**: routers -> services -> clients and `db`; `domain`, `config`, `utils`, `schemas` import neither services, clients nor `db`; `db` imports no services, clients, routers or FastAPI; only routers (and `src/core`) import FastAPI; a `tasks` layer that imports services and nothing imports; `src/tasks/runtime/` imports only `db`, `config`, `domain`, `utils` | CONTRIBUTING; [02](../02_control_plane_database.md) section 6 | `check_layering.py` (B2 stage 1 registers `db` and `tasks`) |
+| 20 | **Layering**: routers -> services -> clients and `db`; `domain`, `config`, `utils`, `schemas` import neither services, clients nor `db`; `db` imports no services, clients, routers or FastAPI; only routers (and `src/core`) import FastAPI; a `tasks` layer that imports services and nothing imports; `src/tasks/runtime/` imports only `db`, `config`, `domain`, `utils` | CONTRIBUTING; `02` section 6 | `check_layering.py` (B2 stage 1 registers `db` and `tasks`) |
 | 21 | **Baselines only shrink**; fix and `--tighten`, never add a line to hide a finding | CONTRIBUTING; engineering_standards 3.1 | every ratchet's stale/loosened checks |
 | 22 | **Public tree**: no private names, machine paths or secrets; public data (COCO, Open Images) in tests and docs; security findings as neutral one-liners | CONTRIBUTING; CLAUDE.md | `check_naming_leaks.py`; gitleaks; review |
 | 23 | **Review depth follows risk**: isolation, locking, concurrency and security get characterization tests and an independent review | VISION; engineering_standards 1.8 | review |
@@ -189,9 +189,9 @@ EXIF, NMS/IoU, `pyclipper`/contours, `while True` + `sleep` loops, `text/event-s
 |---|---|---|---|---|---|
 | STD-1 | Compatibility shim: `src/services/detection/cascade_detect/preprocess.py::_letterbox` is a "thin wrapper over `geometry.letterbox_to_square` ... kept here so call sites in this module don't need to change"; its caller is `cascade_detect/region_detector.py` | call `letterbox_to_square` directly and delete the wrapper (engineering_standards 1.5) | B3 (U-Step 6 rewrites `region_detector.py`; editing it in B1 would be churn) | XS | vulture finds no `_letterbox`; region tests unchanged |
 | STD-2 | Three scalar IoU helpers in `src`: `services/detection/geometry.py::iou`, `services/curation/dataset_import/regions.py::iou`, `services/curation/region_eval_geometry.py::iou`. They differ on degenerate boxes (the last does not clamp a negative width or height in the union) | one pure helper in `src/domain/` (domain imports only `config` and `utils`, so every caller may use it); `torchvision.ops.box_iou` is for tensors and would pull torch into pure code, so it is not the answer here | B1-1C | S | parametrized test on normal, touching, disjoint and degenerate boxes against the old three; the three callers' tests pass |
-| STD-3 | The B4 `create_task` ratchet (Q-Phase 7) looks like audit Appendix D's cut item "a `spawn(coro, registry)` helper plus a `create_task` ratchet". The cut reason was "it would cement jobs in API workers"; after B2 no job runs in an API worker, so the reason no longer applies | state this in the ratchet's docstring and in [05_b4_stateless_api.md](../05_b4_stateless_api.md) so review does not flag it as redoing a cut item; take its baseline only after B2 merges | B4-4B | XS | the ratchet's plant-a-violation proof |
+| STD-3 | The B4 `create_task` ratchet (Q-Phase 7) looks like audit Appendix D's cut item "a `spawn(coro, registry)` helper plus a `create_task` ratchet". The cut reason was "it would cement jobs in API workers"; after B2 no job runs in an API worker, so the reason no longer applies | state this in the ratchet's docstring and in `05_b4_stateless_api.md` so review does not flag it as redoing a cut item; take its baseline only after B2 merges | B4-4B | XS | the ratchet's plant-a-violation proof |
 | STD-4 | Counts in plans go stale: the file-lock count is 19 files / 55 lines today, the former master plan said 18 / 51 | every new ratchet's first baseline is generated by running the guard on the tree, with a reason written per line by a person; a count quoted in a plan is never copied into a baseline | B1-1A | XS | the guard's own tests |
-| STD-5 | The module-level asyncio guard allows `open_vocab_ingest.py::_PASS_LOCK` | delete the lock and the allowlist line together | covered by **B2 lane 4C** ([03d_stage4_job_families.md](../03d_stage4_job_families.md)) | XS | the guard with an empty allowlist |
+| STD-5 | The module-level asyncio guard allows `open_vocab_ingest.py::_PASS_LOCK` | delete the lock and the allowlist line together | covered by **B2 lane 4C** (`03d_stage4_job_families.md`) | XS | the guard with an empty allowlist |
 | STD-6 | Owner rule 6 (library first) is enforced by nothing but review; `.github/PULL_REQUEST_TEMPLATE.md` has no item for it | add a checklist line: "A new mechanism uses a maintained library or a documented pattern; the doc is cited in the PR; any custom code says why the library does not fit" | B1 (with [github_actions.md](github_actions.md)) | XS | n/a (template) |
 | STD-7 | Stale guard reference: the PR template and CONTRIBUTING's intro name a region-field ratchet (`scripts/codegen/check_no_literal_region_fields.py`, `PORTED_PATHS`) that does not exist (`ls scripts/codegen`; the only remaining mention outside docs is the naming-leak allowlist) | delete both mentions (same commit as ENV-9) | B1-1D | XS | `tests/test_doc_links.py`; `rg check_no_literal_region_fields` finds only history |
 

@@ -1,7 +1,7 @@
 # OpenProcessor
 
-**A backend for computer-vision dataset curation and training, with a fast
-inference API underneath.** Ingest images, detect and crop regions, label them
+**A self-hosted photo library and a backend for computer-vision dataset curation
+and training, with a fast inference API underneath.** Ingest images, detect and crop regions, label them
 with people and a vision-language model, import and combine datasets, export,
 train and promote models. It works for any image domain, not one built-in use
 case.
@@ -27,6 +27,19 @@ README is the overview, the install and a first result.
 ---
 
 ## What you get
+
+**Photo library** (Cropwright, signed in)
+
+- **A self-hosted photo library.** A timeline with a zoom, albums and smart albums, events and trips,
+  stacks of near-copies, a map with places, people and pets, memories and a calendar, and search by
+  meaning in six languages. Every photo is decoded once on the GPU and everything is stored in your
+  PostgreSQL.
+- **Video, prints and sharing.** Videos play with captions and are searchable by what is said or shown;
+  photo books, calendars, prints and collages export as PDF; share an album with people or a public link.
+- **Accounts and backup.** Passwords, passkeys, single sign-on and API keys; every route needs sign-in.
+  Backups (restic) go to a folder, a NAS or S3 and are checked by restoring and counting.
+- Install only the library with `--tiers core,cropwright,render`; see
+  [Library, projects, or both](INSTALLATION.md#library-projects-or-both). A phone app is in development.
 
 **Inference API** (port 4603, `/v1` twin for the core routes)
 
@@ -80,6 +93,9 @@ guides are under [`docs-site/docs/guides/`](docs-site/docs/guides/).
 ```bash
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh | bash
 ```
+
+**Upgrading:** 0.6.x cannot be upgraded in place to 0.7.0; the installer refuses it. Export your
+labelled datasets and import them into a new install ([INSTALLATION.md](INSTALLATION.md#one-line-installer)).
 
 This installs the latest published release into `./openprocessor/`: no git
 clone, no local image build, no host Python. The script you pipe in resolves

@@ -109,7 +109,7 @@ __op_define() {
     OP_IMAGE_NAMESPACE="${OP_IMAGE_NAMESPACE:-davidamacey}"
     OP_DOCS_URL="${OP_DOCS_URL:-https://davidamacey.github.io/OpenProcessor/}"
 
-    SCRIPT_VERSION="0.6.0"
+    SCRIPT_VERSION="0.7.0"
 
     EXIT_USAGE=2
     EXIT_COLLISION=3
@@ -3350,7 +3350,7 @@ Usage: setup-openprocessor.sh [options]
                           your own certificate and its key for the LAN address (both; copied to secrets/tls,
                           HSTS on). Without them one is made, signed by a local authority you trust once
   --yes                   confirm destructive steps (uninstall, rollback, upgrade) without a prompt
-  --cpu
+  --cpu                   no GPU: refused (there is no CPU inference path)
   --adopt-moved-install   take over an install directory that was moved (mv, rsync): checks everything first,
                           rewrites the old path in .env and the generated overlays, then state.json; changes
                           nothing when anything is unclear

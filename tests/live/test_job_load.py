@@ -1,4 +1,4 @@
-"""The 1,000-job load check (plan 03_b2_overview step 24, owner decision D-83).
+"""The 1,000-job load check (the job-queue plan step 24, owner decision D-83).
 
 ``VERIFY_LOAD_JOBS`` sets the job count (default 1000; use 50 for a smoke run of the same path).
 It queues that many ``vlm_label_batch`` jobs (empty crop list) over 10 projects against 4 ``jobs-worker`` processes (2 replicas, concurrency 2)

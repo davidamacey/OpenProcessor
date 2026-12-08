@@ -52,7 +52,7 @@ x-home-split: &home-split
 
 x-home-worker: &home-worker
   init: true
-  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
+  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
   logging: *home-logging
   security_opt:
     - no-new-privileges:true

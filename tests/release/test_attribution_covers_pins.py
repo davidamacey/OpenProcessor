@@ -15,7 +15,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / 'scripts' / 'codegen' / 'baselines' / 'attribution_unlisted.txt'
-PIN = re.compile(r'^([A-Za-z0-9][A-Za-z0-9_.\-]*)(?:\[[^\]]*\])?==', re.MULTILINE)
+PIN = re.compile(r'^([A-Za-z0-9][A-Za-z0-9_.\-]*)(?:\[[^\]]*\])?==([^\s;#]+)', re.MULTILINE)
+# A table row whose first cell is "<name> <version>" or "`<name>` (Python|Rust) | <version>": the version must be the pin.
+ROW_INLINE = re.compile(r'^\|\s*`?(?P<name>[A-Za-z0-9][\w.\-]*)`?\s+v?(?P<version>\d[\w.]*)')
+ROW_CELL = re.compile(
+    r'^\|\s*`(?P<name>[A-Za-z0-9][\w.\-]*)` \((?:Python|Rust)\)\s*\|\s*(?P<version>[\w.]+)\s*\|'
+)
 
 
 def _norm(name: str) -> str:
@@ -39,6 +44,35 @@ def unlisted() -> set[str]:
     return {name for name in pinned_names() if not attributed(name, text)}
 
 
+def pinned_versions() -> dict[str, str]:
+    python = {
+        _norm(m.group(1)): m.group(2) for m in PIN.finditer((ROOT / 'requirements.txt').read_text())
+    }
+    cargo = tomllib.loads((ROOT / 'native' / 'Cargo.toml').read_text())['workspace'].get(
+        'dependencies', {}
+    )
+    rust = {
+        _norm(name): (spec if isinstance(spec, str) else spec.get('version', '')).lstrip('=')
+        for name, spec in cargo.items()
+    }
+    return {**rust, **python}
+
+
+def stale_versions() -> list[str]:
+    pins = pinned_versions()
+    stale = []
+    for line in (ROOT / 'ATTRIBUTION.md').read_text().splitlines():
+        match = ROW_CELL.match(line) or ROW_INLINE.match(line)
+        if not match:
+            continue
+        name = _norm(match.group('name'))
+        if name in pins and pins[name] and match.group('version') != pins[name]:
+            stale.append(
+                f'{name}: ATTRIBUTION.md says {match.group("version")}, the pin is {pins[name]}'
+            )
+    return stale
+
+
 def baseline() -> set[str]:
     return {
         line.strip()
@@ -57,3 +91,7 @@ def test_the_baseline_only_shrinks():
     assert not stale, (
         f'ATTRIBUTION.md names these now (or the pin is gone): remove them from {BASELINE.name}: {stale}'
     )
+
+
+def test_a_version_named_in_a_table_row_is_the_pin():
+    assert stale_versions() == []

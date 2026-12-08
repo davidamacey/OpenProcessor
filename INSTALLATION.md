@@ -463,7 +463,7 @@ from `OP_SECRETS_DIR` (default `./secrets`); set it to share one secrets folder 
 400). The deployment's total is every API process (`API_WORKERS * OP_API_REPLICAS`, each taking
 its share of `OP_DB_API_CONNECTIONS_TOTAL`, see [API worker count](#api-worker-count)) plus every
 Celery child process of every worker replica plus the beat and the migrate step. Size the
-setting above that sum; when raising it is not wanted, add the PgBouncer overlay:
+setting above that sum; when raising it is not wanted, add the PgBouncer overlay (in a source checkout; the install bundle does not ship it, and it pulls a third-party image that `images.lock` does not pin):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d

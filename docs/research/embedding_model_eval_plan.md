@@ -576,10 +576,10 @@ other users, and the CPU load average was 8 to 33 during earlier measurement ses
 2. **Every GPU-0 job runs under the lock**, so jobs from different agents never overlap:
 
 ```bash
-flock /mnt/nvm/scratch/locks/gpu0.lock bash $S/measured_run.sh <run_id> <command...>
+flock "$LOCKDIR/gpu0.lock" bash $S/measured_run.sh <run_id> <command...>
 ```
 
-   The lock directory exists (`/mnt/nvm/scratch/locks`). Hold the lock per job, not per session: no
+   The lock directory exists (`$LOCKDIR`, the shared host lock folder). Hold the lock per job, not per session: no
    interactive shells, no downloads, no waiting for input while holding it. Add `-w <seconds>` to give up
    cleanly rather than queue forever, and log the wait time in the run's `notes`. This covers engine builds
    (a build times kernels and is sensitive to a busy GPU), the VLM caption pass, latency runs and encodes.
@@ -668,7 +668,7 @@ fields use the metrics of 3.4 and the bootstrap intervals of 3.6. The schema is 
 ## 8. Results ledger
 
 Gitignored directory `artifacts_local/embedding_eval/` in the main checkout
-(`/mnt/nvm/repos/OpenProcessor/artifacts_local/embedding_eval/`, already covered by `.gitignore`). All
+(`artifacts_local/embedding_eval/`, already covered by `.gitignore`). All
 worktrees and agents write to this one path (`LEDGER` below) so results do not scatter. Append only; never
 bulk-delete (the same rule as the bake-off outputs).
 

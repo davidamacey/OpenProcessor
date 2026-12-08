@@ -21,7 +21,7 @@ few that deliberately stay below the newest release are listed with the reason a
 
 | Held back | Pin | Newest | Why (hard constraint) |
 |---|---|---|---|
-| Ultralytics | the current pin in `requirements.txt` (`8.4.197` at the survey) | 8.4.203 | The program pins it; B3 re-picks the newest at its start ([04](04_b3_ultralytics_one_version.md)). Part A never touches it |
+| Ultralytics | the current pin in `requirements.txt` (`8.4.197` at the survey) | 8.4.203 | The program pins it; B3 re-picks the newest at its start (`04`). Part A never touches it |
 | Ultralytics (YOLO11 export venv) | `8.3.253` | 8.4.203 (8.3.253 is the last 8.3.x) | The vendored end2end patch targets the 8.3 exporter. Void once B3-A2 deletes `requirements-export-y11.txt`: every y11 row below then disappears with the file |
 | TensorRT (`tensorrt-cu13`) | `11.1.0.106` | 11.4.0.106 | Must equal the Triton image TensorRT; `Dockerfile.triton` asserts `TRT_VERSION`. Moves only with the Triton base (ENV-12) |
 | `onnx` | `1.21.0` | 1.23.2 | `nvidia-modelopt` 0.48.0 requires `onnx~=1.21.0` on Linux |
@@ -469,7 +469,7 @@ therefore cut in two lanes, keeping the order above inside each:
 | Part | Wave and lane | Commits | Why there |
 |---|---|---|---|
 | A | **W2.0, its own PR to `main` before W2.1** (owner decision 2026-11-04 after review R-16), lane `deps/pins-part-a` | 1, 2, 3, 4 without `pillow`, 5 | nothing here decodes images or computes model inputs; one CPU offline sweep closes it, so a dependency regression never blocks or muddies the B2 PR |
-| B | W3, lane `deps/pins-part-b` (B3 track `deps`, first, before `stagea`) | 6, 7 with `pillow` and `simplejpeg` added, 8, 9, 10, 11, then 12 and 13 | 6, 7, 9, 10 and 11 are the owner's list (numpy and pandas with the numeric stack, OpenCV 5, torch, the onnx set, the image pins with CuPy 14); Pillow and simplejpeg decode images, so by the same rule they join commit 7 (owner decision MQ-4, 2026-11-04: Pillow, simplejpeg, the Hugging Face stack and MLflow are members of part B); 8 (Hugging Face stack) sits inside that run and 12 (MLflow) and 13 (Dependabot, docs) after it in the bisect order; the GPU gate of [04](04_b3_ultralytics_one_version.md) section 6 (step G11) checks them |
+| B | W3, lane `deps/pins-part-b` (B3 track `deps`, first, before `stagea`) | 6, 7 with `pillow` and `simplejpeg` added, 8, 9, 10, 11, then 12 and 13 | 6, 7, 9, 10 and 11 are the owner's list (numpy and pandas with the numeric stack, OpenCV 5, torch, the onnx set, the image pins with CuPy 14); Pillow and simplejpeg decode images, so by the same rule they join commit 7 (owner decision MQ-4, 2026-11-04: Pillow, simplejpeg, the Hugging Face stack and MLflow are members of part B); 8 (Hugging Face stack) sits inside that run and 12 (MLflow) and 13 (Dependabot, docs) after it in the bisect order; the GPU gate of `04` section 6 (step G11) checks them |
 
 Adjustments the split needs (each in the commit named):
 - Commit 1 (part A) adds the "no floor, no unpinned runtime line" check with a **shrink-only allowlist**

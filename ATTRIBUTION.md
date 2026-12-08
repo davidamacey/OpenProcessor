@@ -179,7 +179,7 @@ Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through
 
 ### Repository Information
 
-- **Package:** `@lucide/svelte` 1.72.0 (npm dependency, one deep import per icon)
+- **Package:** `@lucide/svelte` 1.83.0 (npm dependency, one deep import per icon)
 - **Repository:** https://github.com/lucide-icons/lucide
 - **License:** ISC. The icons Lucide derives from the Feather project are MIT (Copyright (c)
   2013-present Cole Bemis); the package's `LICENSE` file carries both texts.
@@ -259,7 +259,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Repository Information
 
-- **Packages:** `@videojs/html` 10.6.0 and `@videojs/hlsjs-video` 10.6.0 (npm dependencies, exact pins); `hls.js` 1.7.4
+- **Packages:** `@videojs/html` 10.7.0 and `@videojs/hlsjs-video` 10.7.0 (npm dependencies, exact pins); `hls.js` 1.7.4
   comes pinned exactly by `@videojs/hlsjs-video`
 - **Sources:** https://github.com/videojs/video.js and https://github.com/video-dev/hls.js
 - **License:** Apache License 2.0, for both. Each package's `LICENSE` file carries the text.
@@ -814,6 +814,23 @@ Special thanks to:
 
 ---
 
+## MapLibre GL JS and OpenStreetMap (the map of Cropwright)
+
+The Map page (`frontend/`) draws a raster basemap with `maplibre-gl` 6.20.0 (BSD-3-Clause,
+<https://github.com/maplibre/maplibre-gl-js>), bundled into the `cropwright` image unmodified.
+
+The tiles come from the server named by `OP_MAP_TILE_URL`. Its default is the OpenStreetMap standard tile
+server (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`), with the credit "© OpenStreetMap contributors"
+(`OP_MAP_TILE_ATTRIBUTION`) shown on the map. The map data is © OpenStreetMap contributors, available under the
+Open Database License 1.0 (<https://www.openstreetmap.org/copyright>). The installer does not set
+`OP_MAP_TILE_URL`, so a stock install uses that default: the browser asks the OpenStreetMap server for the tiles of
+the area on screen, which tells it that area. The [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+allows light, interactive use only and no bulk download; an install with more than a few people, or one that wants to
+keep locations on its network, sets `OP_MAP_TILE_URL` to its own tile server or a commercial provider
+(`docs-site/docs/guides/privacy-and-location.mdx`).
+
+---
+
 ## License Compliance
 
 ### This Project
@@ -844,24 +861,27 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | VectorChord 1.5.0, the maintained fork pgsty/vchord (the `vchordrq` index of every vector table, in the `openprocessor-postgres` image built from `docker/postgres/Dockerfile`; unmodified; source <https://github.com/pgsty/vchord/tree/1.5.0>) | AGPL-3.0-only (the fork's [LICENSE](https://github.com/pgsty/vchord/blob/main/LICENSE)); TensorChord's upstream VectorChord offers AGPLv3 or the Elastic License 2.0 at the user's choice, and where its code applies we elect AGPLv3. It combines with this AGPL-3.0-or-later work under AGPL-3.0; the image conveys it with this source offer | ✓ Yes |
 | gosu 1.20 (privilege drop of the postgres entrypoint, built from the release tag in `docker/postgres/Dockerfile` with a current Go toolchain; unmodified; source <https://github.com/tianon/gosu/tree/1.20>) | Apache 2.0 ([LICENSE](https://github.com/tianon/gosu/blob/master/LICENSE)) | ✓ Yes |
 | Valkey 9 (task broker, `valkey` image) | BSD 3-Clause | ✓ Yes |
-| SQLAlchemy 2.1.8 | MIT (installed wheel metadata) | ✓ Yes |
+| SQLAlchemy 2.1.9 | MIT (installed wheel metadata) | ✓ Yes |
 | Alembic 1.20.1 | MIT (installed wheel metadata) | ✓ Yes |
-| psycopg 3.3.8 | LGPL-3.0-only (installed wheel metadata; used as an unmodified dynamically linked library) | ✓ Yes |
+| psycopg 3.3.9 | LGPL-3.0-only (installed wheel metadata; used as an unmodified dynamically linked library) | ✓ Yes |
 | Celery 5.7.0, kombu 5.7.0 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | billiard 4.3.2 | BSD (installed wheel metadata) | ✓ Yes |
-| redis-py 8.1.0 (the Valkey client) | MIT (installed wheel metadata) | ✓ Yes |
+| redis-py 8.2.0 (the Valkey client) | MIT (installed wheel metadata) | ✓ Yes |
 | Flower 2.2.0 (`flower` service, monitoring profile) | BSD 3-Clause (upstream licence; not installed in the offline test environment) | ✓ Yes |
 | asgi-correlation-id 5.0.1 | MIT (installed wheel metadata) | ✓ Yes |
 | py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
 | ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
-| jellyfin-ffmpeg 8.1.3-2 (`ffmpeg` binary of the `openprocessor-media` image; source <https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2>, build recipe in its `builder/` folder) | GPL-3.0-or-later (portable GPL build); a separate program run as a child process by the media workers, never linked: no ffmpeg binding (PyAV or similar) is in `src/` or the requirements; the licence text is in the image at `/usr/share/doc/media/` | ✓ Yes |
+| jellyfin-ffmpeg 8.1.3-2 (`ffmpeg` binary of the `openprocessor` and `openprocessor-library-render` images; source <https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2>, build recipe in its `builder/` folder) | GPL-3.0-or-later (portable GPL build); a separate program run as a child process by the media workers, never linked: no ffmpeg binding (PyAV or similar) is in `src/` or the requirements; the licence text is in the image at `/usr/share/doc/media/` | ✓ Yes |
 | PyExifTool 0.5.6 | GPL-3.0-or-later or BSD (dual; the BSD terms are used) | ✓ Yes |
 | nvidia-ml-py (NVML GPU inventory in the export worker, `requirements-export.txt`) | BSD 3-Clause (NVIDIA) | ✓ Yes |
 | Meta SAM 3 (code) | SAM License (custom; not Apache 2.0) | ✓ Yes, with the license attached (this file + `docker/segmenter/NOTICE`) |
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes (this file + `docker/segmenter/NOTICE`) |
-| Lucide icons (`@lucide/svelte` 1.72.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
+| Lucide icons (`@lucide/svelte` 1.83.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
+| MapLibre GL JS (`maplibre-gl` 6.20.0, the map of Cropwright's Map page) | BSD-3-Clause | ✓ Yes (this file) |
+| Photo layout and UI helpers (`justified-layout` 4.1.0, `qrcode` 1.5.4, `svelte-dnd-action` 0.9.x, `thumbhash` 0.1.1, `virtua` 0.56.0; Cropwright frontend) | MIT | ✓ Yes (this file) |
+| OpenStreetMap tiles (the default basemap of the Map page) | Data ODbL 1.0 (© OpenStreetMap contributors); the tile server's usage policy applies | ✓ Yes (this file) |
 | Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |
 | SimpleWebAuthn browser package (`@simplewebauthn/browser` 14.0.0, Cropwright frontend) | MIT | ✓ Yes (this file) |
 | Inter and JetBrains Mono (`@fontsource-variable/*` 5.3.0, Cropwright frontend) | OFL-1.1 | ✓ Yes (this file) |
@@ -869,6 +889,106 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | COCO 2017 (images) | Per-image Flickr license, filtered to BY/BY-SA/no-known/US-Gov | ✓ Yes (`ATTRIBUTION.csv` written alongside the fetched sample) |
 | Open Images V7 (annotations) | CC BY 4.0 (Google LLC) | ✓ Yes (this file) |
 | Open Images V7 (images) | Listed CC BY 2.0, verified per image | ✓ Yes (`ATTRIBUTION.csv` written alongside the fetched sample) |
+
+### Other direct dependencies
+
+Every other direct pin of `requirements.txt` and every entry of `native/Cargo.toml` `[workspace.dependencies]`. All are used
+unmodified, as installed packages or compiled crates, and all licences are compatible with AGPL-3.0-or-later. The versions are the
+pins; `tests/release/test_attribution_covers_pins.py` fails when a row here differs from its pin.
+
+| Package | Pin | License | Use |
+|---|---|---|---|
+| `aiohttp` (Python) | 3.14.5 | Apache-2.0 AND MIT | async HTTP client of the VLM and OpenTranscribe calls |
+| `anyio` (Python) | 4.15.1 | MIT | async primitives under Starlette and httpx |
+| `boto3` (Python) | 1.44.13 | Apache-2.0 | S3 storage and bucket sources |
+| `botocore` (Python) | 1.44.13 | Apache-2.0 | boto3 core |
+| `cryptography` (Python) | 50.0.2 | Apache-2.0 OR BSD-3-Clause | encryption of stored secrets, TLS and WebAuthn primitives |
+| `dateparser` (Python) | 1.5.1 | BSD-3-Clause | dates typed in search words |
+| `faiss-cpu` (Python) | 1.16.0 | MIT | in-memory nearest-neighbour search in research and bench tools |
+| `fastapi` (Python) | 0.165.0 | MIT | the Python API framework |
+| `ftfy` (Python) | 6.3.1 | Apache-2.0 | repair of broken text read from metadata |
+| `google-auth` (Python) | 2.63.1 | Apache-2.0 | Google Calendar sign-in |
+| `google-auth-oauthlib` (Python) | 1.5.0 | Apache-2.0 | Google Calendar OAuth flow |
+| `gpxpy` (Python) | 1.6.2 | Apache-2.0 | GPS track files |
+| `grpcio` (Python) | 1.84.0 | Apache-2.0 | the Triton and video-engine gRPC clients |
+| `httpcore` (Python) | 1.0.9 | BSD-3-Clause | transport under httpx |
+| `httpx` (Python) | 0.29.0 | BSD-3-Clause | HTTP client |
+| `huggingface-hub` (Python) | 2.5.0 | Apache-2.0 | model downloads when a model is chosen |
+| `imohash` (Python) | 1.1.0 | MIT | content keys of large files |
+| `joblib` (Python) | 1.6.0 | BSD-3-Clause | parallel and cached numeric work |
+| `lingua-language-detector` (Python) | 2.2.0 | Apache-2.0 | language of a search sentence |
+| `oauthlib` (Python) | 4.0.1 | BSD-3-Clause | OAuth flows of single sign-on and Google Calendar |
+| `orjson` (Python) | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | fast JSON, used unmodified |
+| `prometheus-client` (Python) | 0.26.0 | Apache-2.0 AND BSD-2-Clause | metrics endpoint |
+| `protobuf` (Python) | 6.33.6 | BSD-3-Clause | the Triton and video-engine messages |
+| `psutil` (Python) | 7.2.2 | BSD-3-Clause | host memory and CPU readings for sizing |
+| `pydantic-settings` (Python) | 2.16.3 | MIT | typed environment settings |
+| `python-multipart` (Python) | 0.0.34 | Apache-2.0 | multipart upload parsing |
+| `pytz` (Python) | 2026.6 | MIT | time zones |
+| `pyyaml` (Python) | 6.0.4 | MIT | YAML configuration files |
+| `rapidfuzz` (Python) | 3.14.6 | MIT | fuzzy text matching for plate and place text |
+| `redis` (Python) | 8.2.0 | MIT | the Valkey client (Celery, leases, events) |
+| `regex` (Python) | 2026.11.25 | Apache-2.0 AND CNRI-Python | text patterns beyond the standard library |
+| `scikit-learn` (Python) | 1.9.1 | BSD-3-Clause | clustering and metrics |
+| `starlette` (Python) | 1.10.0 | BSD-3-Clause | the ASGI toolkit under FastAPI |
+| `structlog` (Python) | 26.1.0 | MIT OR Apache-2.0 | structured logs |
+| `tenacity` (Python) | 9.2.1 | Apache-2.0 | retries |
+| `tqdm` (Python) | 4.70.1 | MPL-2.0 AND MIT | progress bars of the command-line tools, used unmodified |
+| `transformers` (Python) | 5.24.1 | Apache-2.0 | tokenizers and model loading in the ML image |
+| `tritonclient` (Python) | 2.75.0 | BSD-3-Clause | the Triton client |
+| `tzlocal` (Python) | 5.4.5 | MIT | the host time zone |
+| `umap-learn` (Python) | 0.6.0 | BSD-3-Clause | 2-D embedding maps of the workspace |
+| `uvicorn` (Python) | 0.55.0 | BSD-3-Clause | the ASGI server |
+| `axum` (Rust) | 0.8.9 | MIT | HTTP server of the Rust front |
+| `base64` (Rust) | 0.23.1 | MIT OR Apache-2.0 | base64 text |
+| `clap` (Rust) | 4.6.10 | MIT OR Apache-2.0 | command lines of the Rust tools |
+| `crc32fast` (Rust) | 1.5.6 | MIT OR Apache-2.0 | checksums |
+| `crossbeam-channel` (Rust) | 0.5.17 | MIT OR Apache-2.0 | channels between engine threads |
+| `deadpool-postgres` (Rust) | 0.14.2 | MIT OR Apache-2.0 | the Rust front's database pool |
+| `fastrand` (Rust) | 2.5.0 | Apache-2.0 OR MIT | jitter |
+| `futures-util` (Rust) | 0.3.34 | MIT OR Apache-2.0 | async streams |
+| `http-body-util` (Rust) | 0.1.5 | MIT | HTTP bodies |
+| `hyper` (Rust) | 1.13.0 | MIT | HTTP implementation under axum and reqwest |
+| `hyper-util` (Rust) | 0.1.21 | MIT | hyper helpers |
+| `ipnet` (Rust) | 2.12.2 | MIT OR Apache-2.0 | trusted address ranges |
+| `jni` (Rust) | 0.22.4 | MIT OR Apache-2.0 | Java calls of the Android core |
+| `libtest-mimic` (Rust) | 0.8.2 | MIT/Apache-2.0 | test harness of the parity tests |
+| `murmur3` (Rust) | 0.5.2 | MIT/Apache-2.0 | hash of the near-duplicate keys |
+| `nvml-wrapper` (Rust) | 0.13.0 | MIT OR Apache-2.0 | GPU memory readings |
+| `object-store` (Rust) | 0.14.2 | MIT/Apache-2.0 | S3 and local object storage |
+| `png` (Rust) | 0.18.1 | MIT OR Apache-2.0 | PNG decode and encode |
+| `proptest` (Rust) | 1.12.0 | MIT OR Apache-2.0 | property tests |
+| `prost` (Rust) | 0.14.6 | Apache-2.0 | protobuf messages |
+| `protox` (Rust) | 0.10.0 | MIT OR Apache-2.0 | protobuf compiler for the build |
+| `rcgen` (Rust) | 0.14.10 | MIT OR Apache-2.0 | test certificates |
+| `reqwest` (Rust) | 0.13.5 | MIT OR Apache-2.0 | HTTP client |
+| `rustix` (Rust) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | system calls |
+| `schemars` (Rust) | 1.2.3 | MIT | JSON schemas of the wire contracts |
+| `serde` (Rust) | 1.0.229 | MIT OR Apache-2.0 | serialisation |
+| `serde-json` (Rust) | 1.0.157 | MIT OR Apache-2.0 | JSON |
+| `sha2` (Rust) | 0.11.3 | MIT OR Apache-2.0 | SHA-256 digests |
+| `tempfile` (Rust) | 3.27.0 | MIT OR Apache-2.0 | temporary files |
+| `testcontainers-modules` (Rust) | 0.15.0 | MIT | database containers in tests only |
+| `thiserror` (Rust) | 2.0.21 | MIT OR Apache-2.0 | error types |
+| `thumbhash` (Rust) | 0.1.0 | MIT | the image placeholder hash |
+| `tiff` (Rust) | 0.11.3 | MIT | TIFF decode |
+| `tokio` (Rust) | 1.54.1 | MIT | async runtime |
+| `tokio-postgres` (Rust) | 0.7.18 | MIT OR Apache-2.0 | PostgreSQL client |
+| `tokio-postgres-rustls` (Rust) | 0.14.0 | MIT | TLS for the PostgreSQL client |
+| `tokio-rustls` (Rust) | 0.26.6 | MIT OR Apache-2.0 | TLS streams |
+| `tokio-stream` (Rust) | 0.1.19 | MIT | async streams |
+| `tokio-util` (Rust) | 0.7.20 | MIT | async helpers |
+| `tonic` (Rust) | 0.14.9 | MIT | gRPC |
+| `tonic-prost` (Rust) | 0.14.9 | MIT | gRPC messages |
+| `tonic-prost-build` (Rust) | 0.14.9 | MIT | gRPC code generation for the build |
+| `tower` (Rust) | 0.5.3 | MIT | service layers |
+| `tower-http` (Rust) | 0.7.1 | MIT | HTTP middleware |
+| `tracing` (Rust) | 0.1.44 | MIT | structured logs |
+| `tracing-subscriber` (Rust) | 0.3.23 | MIT | log output |
+| `unicode-general-category` (Rust) | 1.1.0 | Apache-2.0 | character classes of text normalisation |
+| `uuid` (Rust) | 1.29.3 | Apache-2.0 OR MIT | public ids |
+| `x509-cert` (Rust) | 0.2.5 | Apache-2.0 OR MIT | certificate reading |
+| `zune-jpeg` (Rust) | 0.5.15 | MIT OR Apache-2.0 OR Zlib | JPEG decode |
 
 ### Per-model weight-license summary (redistributable vs. user-fetched)
 
@@ -953,19 +1073,6 @@ built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled
 
 ---
 
-## Contact and Questions
-
-For questions about attribution or licensing:
-
-1. Consult the original repository licenses linked above
-2. For fork-specific questions, contact the fork maintainer: https://github.com/levipereira
-
----
-
-**Last Updated:** November 2026
-
----
-
 ## JNA (Java Native Access)
 
 The Android app loads the phone core's shared library through **JNA** (https://github.com/java-native-access/jna),
@@ -1028,3 +1135,16 @@ The phone apps are released with **fastlane 2.242.0** (https://github.com/fastla
 ### Usage in This Project
 
 - `src/domain/webvtt.py` reads an SRT or WebVTT caption file with `WebVTT.from_buffer` and writes WebVTT; this project adds only the size and cue bounds and the refusals. It is not vendored or modified.
+
+---
+
+## Contact and Questions
+
+For questions about attribution or licensing:
+
+1. Consult the original repository licenses linked above
+2. For fork-specific questions, contact the fork maintainer: https://github.com/levipereira
+
+---
+
+**Last Updated:** December 2026

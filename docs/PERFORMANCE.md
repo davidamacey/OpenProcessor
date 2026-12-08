@@ -2,12 +2,14 @@
 
 Complete guide for optimizing FastAPI and Triton Inference Server performance.
 
-> **Status (v0.6.0):** this guide covers the API-layer tuning, the measured results of the GPU and
+> **Status:** the measurements in this guide were taken on 0.6.0 and earlier builds, and on 0.7.0 development builds,
+> while OpenSearch was the datastore (0.7.0 uses PostgreSQL, so an OpenSearch figure below is history, kept for the
+> record). This guide covers the API-layer tuning, the measured results of the GPU and
 > Triton pipeline optimization milestone (summary table below; plan in
 > [`design/triton_pipeline_optimization_plan.md`](design/triton_pipeline_optimization_plan.md)),
 > and the benchmark protocol. The scale ladder at 10k and 100k images is in
 > [Scale ladder: 10k and 100k](#scale-ladder-10k-and-100k); the 1M step is a goal, not a result.
-> Later measurements (the 0.7.0 work, unreleased) are in sections further down and in
+> Later measurements (the 0.7.0 work) are in sections further down and in
 > [research/v070_measurement_log.md](research/v070_measurement_log.md).
 
 ---

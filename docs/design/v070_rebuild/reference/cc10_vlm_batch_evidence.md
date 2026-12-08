@@ -1,7 +1,7 @@
 # CC-10 evidence: in-flight upstream requests of the VLM batch routes (4A-0)
 
 Status: written from code reading on the `freeze/w23a` head; no live run, no stub run in this lane.
-Task 4A-0 of [05_b4_stateless_api.md](../05_b4_stateless_api.md) asked for this record; B2 lane 4D-8
+Task 4A-0 of `05_b4_stateless_api.md` asked for this record; B2 lane 4D-8
 (D-29a, D-84) already moved the two routes to jobs and bounded the fan-out, so this file records the
 before and after numbers and where the executable evidence lives.
 

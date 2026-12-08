@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | plan, revision 1 (2026-11-15), brought in step on 2026-11-16 with decisions 14 to 20 and what stage 0 built (the "Built" lines of section 5), companion of [18](18_backend_rust_port_plan.md) (decisions, order, windows, storage design, measurements, cloud benchmark) and [18b](18b_backend_rust_port_later_slices.md) (the slices after the record exists, the plan 15c mapping, traceability) |
+| Status | plan, revision 1 (2026-11-15), brought in step on 2026-11-16 with decisions 14 to 20 and what stage 0 built (the "Built" lines of section 5), companion of [18](18_backend_rust_port_plan.md) (decisions, order, windows, storage design, measurements, cloud benchmark) and `18b` (the slices after the record exists, the plan 15c mapping, traceability) |
 | What a lane takes from here | section 1 (the template and lane rules), section 2 (the workspace, its crates and who owns each shared file), section 3 (tests and parity), section 4 (fail-closed rules), and its own slice in section 5, plus the gates of 18 section 7 |
 | Reads with | [17](17_native_engine_plan.md) sections 1.1 and 3.1 (the engine protocol and the Rust gates); plan 15c on `int/storage` (the storage design each record slice builds) |
 

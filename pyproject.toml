@@ -3,7 +3,7 @@
 
 [project]
 name = "openprocessor"
-version = "0.6.0"
+version = "0.7.0"
 description = "Self-hosted AI-powered visual processing engine with object detection, face recognition, CLIP embeddings, OCR, and vector search"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -108,6 +108,11 @@ dependencies = [
     "lingua-language-detector==2.2.0",
     "webvtt-py==0.8.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/davidamacey/OpenProcessor"
+Documentation = "https://davidamacey.github.io/OpenProcessor/"
+Issues = "https://github.com/davidamacey/OpenProcessor/issues"
 
 [project.optional-dependencies]
 # The engine-build toolchain: image-only (requirements-export.txt), installed on top of the

@@ -41,10 +41,10 @@ binary path.
 
 ```bash
 # The Docker-free tier: everything except the `live`, `families`, `db` and `native` markers (no Docker, no GPU)
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native'
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'
 
 # With coverage (also run in CI)
-.venv/bin/python -m pytest tests/ -q -m 'not live and not families and not db and not native' --cov=src --cov=scripts \
+.venv/bin/python -m pytest tests/ -q -m 'not live and not families and not db and not native and not differential' --cov=src --cov=scripts \
     --cov-report=term-missing:skip-covered
 
 # Import sanity — the loudest, cheapest check; run this first when debugging

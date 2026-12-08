@@ -1359,7 +1359,7 @@ checksum = "795cbfc56d419a7ce47ccbb7504dd9a5b7c484c083c356e797de08bd988d9629"
 
 [[package]]
 name = "frame_engine"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1409,7 +1409,7 @@ dependencies = [
 
 [[package]]
 name = "frame_engine_loadgen"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "clap",
@@ -1645,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "gpu_frame"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "crossbeam-channel",
@@ -3155,7 +3155,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "op_api"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -3187,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "op_config"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "rustls",
  "serde",
@@ -3196,7 +3196,7 @@ dependencies = [
 
 [[package]]
 name = "op_db"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "deadpool-postgres",
  "op_config",
@@ -3216,7 +3216,7 @@ dependencies = [
 
 [[package]]
 name = "op_engine_client"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3240,7 +3240,7 @@ dependencies = [
 
 [[package]]
 name = "op_ingest"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "bytes",
@@ -3263,7 +3263,7 @@ dependencies = [
 
 [[package]]
 name = "op_jobs"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "op_config",
  "op_db",
@@ -3277,7 +3277,7 @@ dependencies = [
 
 [[package]]
 name = "op_local_file"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "murmur3",
  "tempfile",
@@ -3285,7 +3285,7 @@ dependencies = [
 
 [[package]]
 name = "op_media"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "mp4-atom",
@@ -3300,7 +3300,7 @@ dependencies = [
 
 [[package]]
 name = "op_phone_core"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "op_phone_ffi"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "jni",
  "op_phone_core",
@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "op_print"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "clap",
@@ -3358,7 +3358,7 @@ dependencies = [
 
 [[package]]
 name = "op_server"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "clap",
  "libtest-mimic",
@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "op_storage"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3391,7 +3391,7 @@ dependencies = [
 
 [[package]]
 name = "op_upload_loadgen"
-version = "0.1.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "bytes",

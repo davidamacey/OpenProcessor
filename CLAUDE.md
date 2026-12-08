@@ -11,9 +11,9 @@ serves (an existing detector finds the objects; the user labels them in their ow
 classes, cluster by cluster, then trains a model), the release scope and where
 the next release stands, and the standards the code is held to (no dead code, no
 compatibility shims, fail-closed isolation, class identity by name never index,
-review depth matched to real risk). For the work still to do, in order, read
-[`docs/design/v070_rebuild/00_master_plan.md`](docs/design/v070_rebuild/00_master_plan.md)
-section 1.
+review depth matched to real risk). For the work still to do, read the plan of
+the next release,
+[`docs/design/v080_rust/00_plan.md`](docs/design/v080_rust/00_plan.md).
 
 ## IMPORTANT: Python Environment
 
@@ -33,7 +33,7 @@ section 1.
 Create the venv with `python3 -m venv .venv`, then install CPU torch and
 `requirements-test.txt` exactly as CONTRIBUTING.md shows. Do not add
 `requirements.txt` (its `faiss-gpu-cu12` breaks `faiss-cpu`). The offline suite needs no Docker
-and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not native'`.
+and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'`.
 
 ## Project overview
 
@@ -153,7 +153,7 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`,
 `health`, `models [status|install [--only GROUP]|repair]`, `export`,
 `download`, `profile`, `test`, `curation [up|down|logs|status]`, `network [status|lan [--address IPV4] [--url URL]|local]`, `backup init|now|list|verify|restore|target|recovery-sheet|maintenance`, `faces purge [--dry-run|--yes]`,
-`ocr purge [--dry-run|--yes]`, `user service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
+`ocr purge [--dry-run|--yes]`, `user list|disable|enable|setup-link|reset-link|service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
 `vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`, `quarantine on|off|status`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`
 and `setup` need a checkout. Benchmarks run through the `make bench-*`
@@ -282,7 +282,7 @@ are still checked.
 ## Testing
 
 ```bash
-.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not native'   # offline suite
+.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
 .venv/bin/python -m pytest tests/native/ -q --no-cov -m native   # needs the built native engine binary (no GPU)
 .venv/bin/python tests/test_full_system.py                     # needs the running stack
 .venv/bin/python tests/validate_visual_results.py              # annotated images in test_results/
@@ -309,8 +309,10 @@ the open internet: do not expose the API. See [SECURITY.md](SECURITY.md).
 
 - [README.md](README.md), [INSTALLATION.md](INSTALLATION.md)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data model, topology
-- [docs/design/v070_rebuild/14_roadmap.md](docs/design/v070_rebuild/14_roadmap.md): the single map of all remaining backend work, its order and open gaps (plans, not current behaviour)
-- [docs/design/v070_rebuild/00_master_plan.md](docs/design/v070_rebuild/00_master_plan.md): the backend rebuild plans for the next release, in order (start here; plans, not current behaviour)
+- [docs/VISION_AND_GOALS.md](docs/VISION_AND_GOALS.md): what the project is for, what 0.7.0 delivered, the standards
+- [docs/design/v080_rust/00_plan.md](docs/design/v080_rust/00_plan.md): the plan of the next release, the native Rust media backend (plans, not current behaviour)
+- [docs/design/README.md](docs/design/README.md): index of the design docs; the 0.7.0 rebuild plans are in `docs/design/v070_rebuild/`
+- [docs/releases/RELEASE_CHECKLIST.md](docs/releases/RELEASE_CHECKLIST.md): how a release is cut, with the local CI parity commands
 - [docs/CURATION.md](docs/CURATION.md): curation user guide
 - [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md): routes and wire models
 - [contracts/README.md](contracts/README.md): generated contracts
