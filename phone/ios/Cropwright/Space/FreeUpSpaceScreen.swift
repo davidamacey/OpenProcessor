@@ -5,8 +5,6 @@ import SwiftUI
 /// and in the system's own question. Its states: checking, nothing to free, ready, deleting, done, failed.
 struct FreeUpSpaceScreen: View {
   let controller: SpaceController
-  // periphery:ignore - read through its projected value (`$confirming`), which the index does not count
-  @State private var confirming = false
 
   var body: some View {
     content
@@ -48,7 +46,7 @@ struct FreeUpSpaceScreen: View {
           .accessibilityIdentifier("space.again")
       }
     case .ready(let offer):
-      OfferList(controller: controller, offer: offer, confirming: $confirming)
+      OfferList(controller: controller, offer: offer)
     case .deleting:
       VStack(spacing: 12) {
         ProgressView()
@@ -96,7 +94,7 @@ enum SpaceWords {
 private struct OfferList: View {
   let controller: SpaceController
   let offer: SpaceOffer
-  @Binding var confirming: Bool
+  @State private var confirming = false
 
   var body: some View {
     List {
