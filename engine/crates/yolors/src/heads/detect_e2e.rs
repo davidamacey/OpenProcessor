@@ -25,7 +25,8 @@ pub const MAX_DET: usize = 300;
 ///
 /// # Errors
 ///
-/// [`SpecError::NotBuilt`] for a head that does not read three levels or uses a DFL.
+/// [`SpecError::NotBuilt`] for a head that does not read three levels or uses a DFL;
+/// [`SpecError::Live`] when the manifest's strides are not the ones the layers give.
 pub fn lower(
     mut lw: Lowering,
     spec: &Spec,
@@ -39,6 +40,14 @@ pub fn lower(
             levels.len()
         )));
     };
+    let net = lw.input_size();
+    let derived = [p3, p4, p5].map(|m| net.0 / m.hw.0);
+    if !spec.strides.is_empty() && spec.strides != derived {
+        return Err(SpecError::Live(format!(
+            "the head's strides are {:?} but the layers give {derived:?} at input {}x{}",
+            spec.strides, net.0, net.1
+        )));
+    }
     if spec.reg_max != 1 {
         return Err(SpecError::NotBuilt(
             "a detection head with a DFL (reg_max > 1)".to_owned(),

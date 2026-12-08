@@ -7,7 +7,7 @@ reference of every block. YOLO26 **detect** is built; every other task is refuse
 | Module | What it does |
 |---|---|
 | `manifest` | the part of `model.json` this crate reads (architecture, scale, **task**, input shape, class names, tensor table, verification) |
-| `arch::spec` | `Spec` from the manifest: the family's built-in template (`templates/yolo26.json`, the Ultralytics yaml) resolved the way `parse_model` does; `Task` is an enum; an unknown module, family, scale or task is a `SpecError` |
+| `arch::live`, `arch::spec` | `Spec` from the manifest's `spec` (the live graph the P2.1 converter read); the family's built-in template (`templates/yolo26.json`, the Ultralytics yaml, resolved the way `parse_model` does) only checks it, and a difference is `SpecError::Disagrees`; `Task` is an enum; an unknown module, family, scale or task is a `SpecError` |
 | `arch::graph`, `arch::blocks` | lowering to a `gpu_nn::net::Program`: one launch per convolution, pool, upsample or attention; residuals fused into the convolution, concatenations and splits as channel views |
 | `heads` | `detect_e2e` (the one-to-one head, decode to `[rows, 6]`); `check_task` refuses the tasks without a head |
 | `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256), `OIHW` to `OHWI`, input channels padded to a multiple of 8 |

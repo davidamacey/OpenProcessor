@@ -210,11 +210,10 @@ fn lower_case(lw: &mut Lowering, case: &Case, x: Map) -> Map {
         }
         BlockKind::C3k2 { n, mode } => {
             let out = lw.new_map(hw, c("cv2.conv.weight"));
-            let e = (c("cv1.conv.weight") / 2) as f64 / out.view.c as f64;
             let shape = c3k2::Shape {
                 n,
                 c3k: mode == C3k2Mode::C3k,
-                e,
+                hidden: c("cv1.conv.weight") / 2,
                 attn: mode == C3k2Mode::Attn,
             };
             c3k2::lower(lw, "blk", x, out, &shape).expect("a C3k2");

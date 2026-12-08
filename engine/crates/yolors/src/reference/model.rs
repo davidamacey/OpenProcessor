@@ -55,12 +55,7 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
             };
             run(BlockKind::C3k2 { n: *n, mode })
         }
-        Module::Sppf { shortcut, .. } => {
-            let add = *shortcut
-                && w.get(&format!("{name}.cv1.conv.weight")).shape[1]
-                    == w.get(&format!("{name}.cv2.conv.weight")).shape[0];
-            run(BlockKind::Sppf { add })
-        }
+        Module::Sppf { add, .. } => run(BlockKind::Sppf { add: *add }),
         Module::C2psa { n, .. } => run(BlockKind::C2psa { n: *n }),
         Module::Upsample { .. } => upsample2(x),
         Module::Concat | Module::Detect => x.clone(),
