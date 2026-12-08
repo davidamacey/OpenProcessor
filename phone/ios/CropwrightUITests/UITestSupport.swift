@@ -47,3 +47,15 @@ class CropwrightUITestCase: XCTestCase {
     tab.tap()
   }
 }
+
+/// A class whose one test walks every screen in every state, at two text sizes and both orientations: it takes
+/// minutes by design (about 16 minutes for the space screens on a CI runner), so it asks for the longest allowance
+/// the run grants. Any other test keeps the run's default and fails by name when it stalls.
+/// https://developer.apple.com/documentation/xctest/xctestcase/executiontimeallowance
+@MainActor
+class ScreenshotUITestCase: CropwrightUITestCase {
+  override func setUp() async throws {
+    try await super.setUp()
+    executionTimeAllowance = 1800
+  }
+}

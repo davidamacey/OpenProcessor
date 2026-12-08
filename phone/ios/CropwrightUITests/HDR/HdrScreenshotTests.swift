@@ -3,7 +3,7 @@ import XCTest
 /// The viewer of an HDR photo in its two states (shown in HDR, and waiting for the ask on a metered network), at
 /// the default and the largest text size, in portrait and landscape. Run by `scripts/screens.sh`.
 @MainActor
-final class HdrScreenshotTests: CropwrightUITestCase {
+final class HdrScreenshotTests: ScreenshotUITestCase {
   private struct State {
     let name: String
     let extra: [String]

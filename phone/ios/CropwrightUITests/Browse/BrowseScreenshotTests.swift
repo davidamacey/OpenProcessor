@@ -4,7 +4,7 @@ import XCTest
 /// Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`. A state with `afterFill` is a second run that
 /// finds the library the first one read (so the server can be offline while the photos are still shown).
 @MainActor
-final class BrowseScreenshotTests: CropwrightUITestCase {
+final class BrowseScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let scenario: String

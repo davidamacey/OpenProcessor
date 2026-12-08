@@ -3,7 +3,7 @@ import XCTest
 /// The Backup screen and the album picker in each state, at the default and the largest text size, in
 /// portrait and landscape. Run by `scripts/screens.sh`; the files go to `OP_SHOT_DIR`.
 @MainActor
-final class BackupScreenshotTests: CropwrightUITestCase {
+final class BackupScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let arguments: [String]
