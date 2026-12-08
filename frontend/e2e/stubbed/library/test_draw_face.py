@@ -147,6 +147,8 @@ def test_a_long_picker_keeps_every_row_whole_and_scrolls(stub, page, app_url):
     _open(stub, page, app_url)
     _draw_and_name(page)
     rows = page.get_by_role('dialog').locator('label:has([name=drawn-person])')
+    # The people list arrives after the dialog opens; under load a bare count reads it empty.
+    expect(rows.nth(8)).to_be_attached(timeout=ACTION_TIMEOUT_MS)
     assert rows.count() > 8
     for i in range(rows.count()):
         assert rows.nth(i).bounding_box()['height'] >= 40, i
