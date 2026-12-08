@@ -2,7 +2,7 @@
 # The bundle is architecture-independent static files, so build it once on
 # the native build platform; only the nginx stage below is per-arch. This
 # keeps a multi-arch (amd64 + arm64) build from running npm under emulation.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
