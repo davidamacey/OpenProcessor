@@ -168,8 +168,16 @@ def unloaded_ok_model_names(required: list[str]) -> list[str]:
     return [n for n in required if n in inactive]
 
 
+def _never_loaded(entry: dict[str, str]) -> bool:
+    """A model Triton has not tried to load since it started: with explicit model control the index
+    lists it by name alone (no version, state or reason), and ``models_not_ready`` reads that as
+    ``UNKNOWN``. It is how every model a ``--load-model`` list leaves out looks after a Triton start."""
+    return entry['state'] in ('', 'UNKNOWN')
+
+
 def _is_unloaded(entry: dict[str, str]) -> bool:
-    return entry['state'] == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower()
+    explicit = entry['state'] == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower()
+    return explicit or _never_loaded(entry)
 
 
 def _is_loadable(entry: dict[str, str]) -> bool:
@@ -185,6 +193,7 @@ def installed_models(repository_index: list[dict[str, Any]]) -> frozenset[str]:
         str(e.get('name', ''))
         for e in repository_index
         if e.get('name')
+        and e.get('state')  # a model never loaded may be a directory whose engine was never built
         and _is_loadable({'state': str(e.get('state') or ''), 'reason': str(e.get('reason') or '')})
     )
 
@@ -198,10 +207,12 @@ def models_not_ready(
     """The required models that fail the rule, as ``{name, state, reason}``.
 
     A model needs a READY version. One of ``on_demand`` only has to be loadable: in the index with
-    state READY, LOADING or UNLOADING, or ``UNAVAILABLE`` for the reason Triton gives an unloaded
-    model. One of ``unloaded_ok`` passes only when Triton holds it unloaded. A model Triton does not
-    list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a load error stays not ready, so an
-    engine that was never built keeps failing closed.
+    state READY, LOADING or UNLOADING, ``UNAVAILABLE`` for the reason Triton gives an unloaded
+    model, or listed by name alone (never loaded since Triton started). One of ``unloaded_ok`` passes
+    only when Triton holds it unloaded in either way. A model Triton does not
+    list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a load error stays not ready. An
+    engine that was never built shows as never loaded until a load is tried; the load that a call
+    makes then fails with Triton's error.
     """
     ready: set[str] = set()
     seen: dict[str, dict[str, str]] = {}

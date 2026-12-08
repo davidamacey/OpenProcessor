@@ -161,6 +161,9 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Fixed
 
+- `/ready` no longer answers 503 "required models not READY" after a Triton restart on an install with both encoders. Triton lists a
+  model it has not loaded since it started by name alone, with no state, and the check accepted the idle embedding family only when
+  the index said `UNAVAILABLE` / `unloaded`; the family now passes while Triton holds it unloaded either way and loads on its first use.
 - The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
   the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
 - A member on the Backup screen sees it named in the library sidebar and in the narrow section select, not a blank select.

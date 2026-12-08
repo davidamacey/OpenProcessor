@@ -503,6 +503,31 @@ def test_the_inactive_family_passes_when_unloaded_whatever_the_switch_says() -> 
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')
+def test_a_model_triton_never_loaded_passes_as_the_inactive_family() -> None:
+    """After a Triton start that preloads PE only, the index lists the MobileCLIP models by name alone:
+    no version, no state, no reason (the live op-combined stack answered 503 for exactly this shape)."""
+    required = mr.required_model_names()
+    index = [
+        _entry('pe_image_encoder', 'READY'),
+        _entry('pe_crop_encoder', 'READY'),
+        *({'name': n} for n in MOBILECLIP),
+    ]
+    assert mr.unserved_models(index, required) == ([], list(MOBILECLIP))
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
+def test_a_never_loaded_model_does_not_excuse_the_active_family() -> None:
+    required = mr.required_model_names()
+    index = [
+        {'name': 'pe_image_encoder'},
+        _entry('pe_crop_encoder', 'READY'),
+        *(_entry(n, 'READY') for n in MOBILECLIP),
+    ]
+    bad, _unloaded = mr.unserved_models(index, required)
+    assert [b['name'] for b in bad] == ['pe_image_encoder']
+
+
+@pytest.mark.usefixtures('_both_built_pe_core')
 def test_the_active_family_is_never_excused_for_being_unloaded() -> None:
     required = mr.required_model_names()
     index = [
