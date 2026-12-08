@@ -7,15 +7,15 @@
 //! - **The ledger.** [`EvictingGovernor`] leases every byte the engine holds against the card's
 //!   budget, shrinks it when NVML sees another process, and refuses a lease beyond it with the
 //!   arithmetic. It never frees anything: unloading is the registry's.
-//! - **Memory.** [`PinnedPool`] stages every host-device copy; `WeightStore` keeps each tensor
+//! - **Memory.** [`PinnedPool`] stages every host-device copy; [`WeightStore`] keeps each tensor
 //!   (safetensors, mapped, verified by SHA-256) resident once however many models carry it;
-//!   `planner::plan` packs a forward pass's activations by liveness and [`ScratchArena`]
+//!   [`plan`](planner::plan) packs a forward pass's activations by liveness and [`ScratchArena`]
 //!   serves the packed size to K concurrent passes.
-//! - **Models.** A family implements `Model` and `ModelBuilder`; `ModelRegistry` loads it
-//!   (hash-verified, budget-checked, warmed), runs it on its own thread behind a `gpu_sched`
+//! - **Models.** A family implements [`Model`] and [`ModelBuilder`]; [`ModelRegistry`] loads it
+//!   (hash-verified, budget-checked, warmed), runs it on its own thread behind a [`gpu_sched`]
 //!   batcher, applies the out-of-memory rule, and unloads it by draining.
-//! - **Kernels' host side.** `PlanStore` keeps one cuBLASLt algorithm per product, persisted per
-//!   card and library version; `GraphCache` and `CapturedGraph` replay a captured pass per
+//! - **Kernels' host side.** [`PlanStore`] keeps one cuBLASLt algorithm per product, persisted per
+//!   card and library version; [`GraphCache`] and [`CapturedGraph`] replay a captured pass per
 //!   shape.
 //!
 //! Every call into NVML or the CUDA driver sits behind a trait ([`VramProbe`], [`NvmlSource`],
@@ -35,10 +35,18 @@ mod cuda;
 pub mod device;
 mod error;
 pub mod governor;
+pub mod graphs;
+pub mod model;
 pub mod nvml;
 pub mod planner;
+pub mod plans;
+pub mod registry;
+pub mod runner;
 pub mod select;
 pub mod staging;
+pub mod tune;
+mod unit;
+pub mod weights;
 
 pub mod fake;
 
@@ -52,9 +60,16 @@ pub use governor::{
     EvictingGovernor, ExternalLease, Lease, LeaseInfo, LeaseKind, MemoryProbe, ModelId, NoEvents,
     Overrun, RuntimeEvents, VramBudget, VramError, VramProbe, VramSnapshot,
 };
+pub use graphs::{CapturedGraph, GraphCache, GraphError};
+pub use model::{Fault, Job, JobError, LoadContext, LoadError, Model, ModelBuilder};
 pub use nvml::{
     GpuIdentity, GpuMetricsSink, GpuSample, NvmlLib, NvmlSampler, NvmlSource, SamplerHandle,
 };
 pub use planner::{ALIGNMENT, MemoryPlan, PlanError, TensorLife};
+pub use plans::{PlanStore, PlanStoreError};
+pub use registry::{ModelHandle, ModelRegistry, RegistryError, RuntimeSettings, Unload};
+pub use runner::{ModelRunner, RunnerError, RunnerHandle, SubmitError};
 pub use select::{DeviceSelection, SelectedDevice, VisibleDevices};
 pub use staging::{Download, Mode, NoSink, PinnedBlock, PinnedPool, TransferSink, Upload};
+pub use tune::{TuneEntry, TuneError, TuneKey, TuneLoad};
+pub use weights::{Dtype, ResidentTensor, Sha256Digest, WeightError, WeightFile, WeightStore};
