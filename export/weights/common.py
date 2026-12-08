@@ -2,7 +2,8 @@
 
 A converted model is a folder with ``model.safetensors`` (FP32; FP16 is made at load) and ``model.json``.
 The manifest records the architecture, the input shape, the class names (identity is the name, never an
-index), every tensor's shape, precision and SHA-256, the file's SHA-256, the SHA-256 of the upstream
+index), the family's own ``spec`` (the graph's live attributes: a converter fills it, the engine builds the
+network from it), every tensor's shape, precision and SHA-256, the file's SHA-256, the SHA-256 of the upstream
 checkpoint, the converter versions and the verification result. The engine loads a model only when
 ``verification.passed`` is true and the hashes match; ``verify_model`` is the one place that sets it.
 
@@ -16,8 +17,8 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -116,9 +117,11 @@ class ModelManifest(_Strict):
     version: int = Field(ge=1)
     architecture: str = Field(min_length=1)
     scale: str = Field(min_length=1)
+    task: Literal['detect', 'segment', 'pose', 'classify', 'obb'] | None = None
     input_shape: list[int] = Field(min_length=1)
     class_names: list[str]
     num_classes: int = Field(ge=0)
+    spec: dict[str, Any] = Field(default_factory=dict)
     file: FileEntry
     tensors: dict[str, TensorEntry] = Field(min_length=1)
     source: SourceEntry
@@ -149,6 +152,15 @@ class ModelSpec:
     num_classes: int  # read from the head tensor, not from the names
     tensor_shapes: Mapping[str, tuple[int, ...]]
     precision: Literal['fp32', 'fp16'] = 'fp32'
+    spec: Mapping[str, Any] = field(default_factory=dict)  # the family's graph attributes
+    task: str | None = (
+        None  # what the model does (detect, segment, pose, classify, obb), where that applies
+    )
+
+
+def _canonical(value: Mapping[str, Any]) -> str:
+    """Key-sorted JSON text, so tuples and lists compare as the file stores them."""
+    return json.dumps(value, sort_keys=True)
 
 
 def sha256_file(path: Path) -> str:
@@ -211,9 +223,11 @@ def write_model(
         version=spec.version,
         architecture=spec.architecture,
         scale=spec.scale,
+        task=spec.task,
         input_shape=list(spec.input_shape),
         class_names=list(spec.class_names),
         num_classes=spec.num_classes,
+        spec=dict(spec.spec),
         file=FileEntry(name=MODEL_FILE, sha256=sha256_file(path), bytes=path.stat().st_size),
         tensors={
             n: TensorEntry(shape=list(a.shape), precision=spec.precision, sha256=tensor_sha256(a))
@@ -253,17 +267,20 @@ def structure_problems(folder: Path, spec: ModelSpec) -> list[str]:
     except VerificationError as exc:
         return exc.problems
     problems: list[str] = []
-    for field, want, got in (
+    for name, want, got in (
         ('name', spec.name, manifest.name),
         ('version', spec.version, manifest.version),
         ('architecture', spec.architecture, manifest.architecture),
         ('scale', spec.scale, manifest.scale),
+        ('task', spec.task, manifest.task),
         ('input_shape', list(spec.input_shape), manifest.input_shape),
         ('class_names', list(spec.class_names), manifest.class_names),
         ('num_classes', spec.num_classes, manifest.num_classes),
     ):
         if want != got:
-            problems.append(f'{field}: manifest {got!r}, expected {want!r}')
+            problems.append(f'{name}: manifest {got!r}, expected {want!r}')
+    if _canonical(spec.spec) != _canonical(manifest.spec):
+        problems.append('spec: the manifest differs from the architecture the source defines')
     if len(spec.class_names) != spec.num_classes:
         problems.append(
             f'class count {spec.num_classes} from the head, {len(spec.class_names)} names'
