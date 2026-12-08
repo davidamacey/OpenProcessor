@@ -103,7 +103,8 @@ fi
 base="https://github.com/${REPO}/releases/download/${VERSION}"
 if timeout 120 curl -fsSL -o "$D/setup-openprocessor.sh" "$base/setup-openprocessor.sh" \
     && timeout 120 curl -fsSL -o "$D/SHA256SUMS" "$base/SHA256SUMS"; then
-    (cd "$D" && sha256sum --check --ignore-missing SHA256SUMS 2> /dev/null | grep -q 'setup-openprocessor.sh: OK')
+    sums="$(cd "$D" && sha256sum --check --ignore-missing SHA256SUMS 2> /dev/null || true)"
+    grep -q 'setup-openprocessor.sh: OK' <<< "$sums"
     res $? "installer matches SHA256SUMS"
     timeout 600 bash "$D/setup-openprocessor.sh" --version "$VERSION" --dry-run --dir "$D/op-verify" > "$D/dry.log" 2>&1
     res $? "installer --dry-run"
@@ -118,7 +119,8 @@ for key in api cropwright; do
     want="$(lockref "$key")"
     want="${want##*@}"
     if [[ -n "$want" ]] && timeout 900 docker pull -q "${NAMESPACE}/${image}:${TAG}" > /dev/null 2>&1; then
-        docker image inspect "${NAMESPACE}/${image}:${TAG}" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -q -F "$want"
+        digests="$(docker image inspect "${NAMESPACE}/${image}:${TAG}" --format '{{range .RepoDigests}}{{println .}}{{end}}' || true)"
+        grep -q -F "$want" <<< "$digests"
         res $? "${image}:${TAG} digest equals images.lock ${key}"
     else
         res 1 "${image}:${TAG} pull / lock entry '${key}'"
