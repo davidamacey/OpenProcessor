@@ -14,10 +14,10 @@ for the Rust ones) and again in CI. Install the hooks once with `.venv/bin/pre-c
 |---|---|---|---|---|
 | Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
 | TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
-| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` through clippy, cargo-shear for dependencies | `native/rustfmt.toml`, `native/Cargo.toml`, `native/clippy.toml` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` through clippy, cargo-shear for dependencies | `engine/rustfmt.toml`, `engine/Cargo.toml`, `engine/clippy.toml` |
 | Swift | swift-format | SwiftLint | Periphery | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors | the compiler | `phone/android/gradle/libs.versions.toml` |
-| C++ | clang-format | clang-tidy in the image build | none | `native/video_engine/.clang-format`, `.clang-tidy` |
+| C++ | clang-format | clang-tidy in the image build | none | `engine/video_engine/.clang-format`, `.clang-tidy` |
 | Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
 | Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook in `.pre-commit-config.yaml` |
 | Dockerfile | none | hadolint | none | `.hadolint.yaml` |
@@ -39,7 +39,7 @@ for the Rust ones) and again in CI. Install the hooks once with `.venv/bin/pre-c
 
 ## Rust
 
-`native/Cargo.toml` denies `clippy::pedantic` for every crate and names the lints it allows, each with
+`engine/Cargo.toml` denies `clippy::pedantic` for every crate and names the lints it allows, each with
 a comment. A few members of the nursery group are denied one by one. `cargo shear` fails a commit that
 leaves a dependency unused or a source file out of every module tree. The generated gRPC code names
 `prost` and `tonic-prost`, which a text scan cannot see; the workspace metadata lists them with the

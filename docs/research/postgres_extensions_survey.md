@@ -10,7 +10,7 @@ here is code, an install or a stack run. Vectors are covered by the VectorChord 
 
 The code was read at `int/ch6` (28befe3eb). Line numbers refer to that tree.
 Baseline: `pgvector/pgvector:0.8.7-pg18-trixie` (`docker-compose.yml:589`), extensions `btree_gin`,
-`pg_trgm` and `vector` (`native/op_db/schema/head.sql:48,62,76`, created by `src/db/roles.py:161`).
+`pg_trgm` and `vector` (`engine/crates/op_db/schema/head.sql:48,62,76`, created by `src/db/roles.py:161`).
 The server takes only `max_connections`, `shared_buffers`, `password_encryption` and `random_page_cost`
 (`docker-compose.yml:604-616`). There is no `shared_preload_libraries`.
 

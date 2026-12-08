@@ -1231,7 +1231,7 @@ A test fails when a generated file is stale, the same way contracts are guarded.
 ### 10.4 On a machine without an NVIDIA GPU
 
 - Every photo goes through the frame engine on the GPU. The installer's GPU plan refuses without one,
-  and there is no CPU decode path today (`native/frame_engine/src/main.rs`: `GpuPipeline` or the test
+  and there is no CPU decode path today (`engine/crates/frame_engine/src/main.rs`: `GpuPipeline` or the test
   stub).
 - So a CPU-only droplet or NAS cannot ingest photos. The honest answer is to refuse clearly:
   - **Installer:** exit code 4 (`EXIT_GPU` in `setup-openprocessor.sh`: "no usable GPU / GPU plan

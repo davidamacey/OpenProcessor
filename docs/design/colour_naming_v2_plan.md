@@ -318,10 +318,10 @@ blind set. Ask for a new blind pass on blue and purple if the follow-up on yello
 
 Read first:
 
-- `native/frame_engine/src/branches/colour_names.rs`, `signals.rs` and `kernels/signals.cu` (`colour_counts`);
-- `native/frame_engine/src/kernels.rs` `quality_sums` (around line 810);
-- `native/frame_engine/src/stub.rs` `colour_tensor`;
-- `native/frame_engine/tests/golden_colours.rs`.
+- `engine/crates/frame_engine/src/branches/colour_names.rs`, `signals.rs` and `kernels/signals.cu` (`colour_counts`);
+- `engine/crates/frame_engine/src/kernels.rs` `quality_sums` (around line 810);
+- `engine/crates/frame_engine/src/stub.rs` `colour_tensor`;
+- `engine/crates/frame_engine/tests/golden_colours.rs`.
 
 1. `colour_names.rs`:
    - Replace `PROTOTYPES` and the nearest-prototype `build_table` with the `lch3` rule, built from constants
@@ -350,7 +350,7 @@ Read first:
 5. `colour_names::host_counts(rgb, w, h) -> [[i64; 12]; 2]`, the CPU reference, and its unit tests
    (`colour_names_tests.rs`).
 6. `stub.rs` `colour_tensor`: shape `[2, 12]`. Keep "half red, half blue" for both rows, unnamed 0.
-7. Wire `native/frame_engine/src/wire/plan.rs`, if it states the shape.
+7. Wire `engine/crates/frame_engine/src/wire/plan.rs`, if it states the shape.
 
 The engine keeps one decode and one picture (L-COL fact 4, L-LL's unchanged signals picture). No new branch
 and no new output name: `colour_counts` changes shape only, and no compatibility shape is kept (project rule).
@@ -579,7 +579,7 @@ tuning data now. The likely knobs:
    - Write the parameters, `table_sha256`, the `[2, 12]` counts of the seeded pictures and the solid patches
      (add solids on each new boundary: skin `e0ac8c`, beige `f5f5dc`, navy `000080`, olive `808000`, snow
      `f0f0f5`), and the centre box of each picture size.
-   - `native/frame_engine/tests/golden_colours.rs` holds the engine's table, constants, `centre_box` and
+   - `engine/crates/frame_engine/tests/golden_colours.rs` holds the engine's table, constants, `centre_box` and
      `host_counts` to the file exactly.
    - The `colour-goldens-drift` hook's file list already covers the generator, `colours.json` and
      `src/domain/colours.py`.
@@ -616,11 +616,11 @@ tuning data now. The likely knobs:
 ## 11. Exact files
 
 - Engine:
-  - `native/frame_engine/src/branches/colour_names.rs`, `colour_names_tests.rs`, `signals.rs`,
+  - `engine/crates/frame_engine/src/branches/colour_names.rs`, `colour_names_tests.rs`, `signals.rs`,
     `signals_tests.rs`;
-  - `native/frame_engine/kernels/signals.cu`, `native/frame_engine/src/kernels.rs`;
-  - `native/frame_engine/src/stub.rs`, `native/frame_engine/src/wire/plan.rs` (if it states the shape);
-  - `native/frame_engine/tests/golden_colours.rs`, `native/frame_engine/tests/golden/colours.json`
+  - `engine/crates/frame_engine/kernels/signals.cu`, `engine/crates/frame_engine/src/kernels.rs`;
+  - `engine/crates/frame_engine/src/stub.rs`, `engine/crates/frame_engine/src/wire/plan.rs` (if it states the shape);
+  - `engine/crates/frame_engine/tests/golden_colours.rs`, `engine/crates/frame_engine/tests/golden/colours.json`
     (generated).
 - Codegen: `scripts/codegen/frame_engine_colour_goldens.py`.
 - Domain: `src/domain/colours.py`, `src/domain/quality_signals.py`, `src/domain/frame_engine_wire.py`.

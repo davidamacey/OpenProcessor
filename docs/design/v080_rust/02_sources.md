@@ -21,9 +21,9 @@ record the lanes and windows fill (section E).
 | VRAM per model alone in Triton | detector 2,470; MobileCLIP image 1,654; OCR rec 1,550; SCRFD uint8 1,508; PE image 952; ArcFace uint8 700; Triton empty 390 (MiB) | same |
 | Image sizes | Triton 7.06 GB (budget 8,000,000,000); frame engine 258,697,216 (budget; N2 measured 223 MB); export 13.2 GB; segmenter 8.39 GB; DeepStream 17.3 GB (local only) | `scripts/release/image_budgets.tsv`, deployment plan §1.5 |
 | Host libraries | `libcublasLt.so.13.10.0.20` 551,653,208 bytes; `libnvrtc.so.13.5.37` 141 MB; `libnvjpeg.so.13.3.2.43` 6 MB | host files, `ls -l`, 7 Dec 2026 |
-| nvJPEG lane buffers | 5,305,587,712 bytes at 24 lanes for 26 MP; input-only throughput peaks at 24 lanes, falls at 32 and 48 | `native/frame_engine/src/lane_budget.rs` `MEASURED_NVJPEG_PEAK_BYTES` |
+| nvJPEG lane buffers | 5,305,587,712 bytes at 24 lanes for 26 MP; input-only throughput peaks at 24 lanes, falls at 32 and 48 | `engine/crates/frame_engine/src/lane_budget.rs` `MEASURED_NVJPEG_PEAK_BYTES` |
 | TensorRT run-to-run | PE vectors identical share 0.946 (crops), 0.939 (frames) between two captures; engine 197/200 frame, 1,258/1,302 crop vectors | `docs/PERFORMANCE.md`; plan 17 §1.2 |
-| Rung 1 today | model inputs byte-identical to the Python engine; 306/306 boxes; 1,281 resampling weight sets | plan 17 §1.2; `native/frame_engine/tests/golden_*.rs` |
+| Rung 1 today | model inputs byte-identical to the Python engine; 306/306 boxes; 1,281 resampling weight sets | plan 17 §1.2; `engine/crates/frame_engine/tests/golden_*.rs` |
 | PE engine pass (#227) | rope channel permutation 17-25 % faster; "no builder flag, optimization profile, batching setting or instance count beat the shipped build" | `docs/PERFORMANCE.md` |
 | INT8 PE (#213) | A8W8 1.2-1.4x faster, failed every vector gate | `docs/PERFORMANCE.md` |
 | A third Triton instance | +0.6 % for 6 to 7 GB | `docs/design/v070_rebuild/09g_research_gpu_pipeline.md` |
@@ -139,12 +139,12 @@ number = absorbed by the rebuild (no write-then-rewrite).
 | F5 | queue delays 15-25 ms add up on one interactive photo (40-65 ms) | `max_queue_delay_microseconds` in five configs | v0.7.0; priority classes in phase 1 |
 | F6 | Triton image carries TensorRT twice (base .61, build .63) | `Dockerfile.triton`; `requirements-export.txt` | v0.7.0 only if a .61 wheel exists; else deleted with Triton |
 | F7 | Triton ships whole (`bin`, `lib`, `include`) | `Dockerfile.triton` | phase 5 |
-| F8 | NVRTC at every engine start; 141 MB library shipped | `native/gpu_frame/src/kernels.rs`; `cuda-pins.txt` | phase 1 (P1.4) |
+| F8 | NVRTC at every engine start; 141 MB library shipped | `engine/crates/gpu_frame/src/kernels.rs`; `cuda-pins.txt` | phase 1 (P1.4) |
 | F9 | crop JPEGs: D2H copy per crop rectangle, extra `to_vec`, CPU Lanczos3, CPU libjpeg-turbo | `engine/gpu.rs` `copy_rect_to_pinned`; `branches/crops.rs` | `to_vec` v0.7.0; GPU crops phase 6 (question 12) |
 | F10 | no hardware JPEG engine path (`GpuHybrid`, `Hybrid` only); 20 MP host entropy 92-103 ms CPU/photo | `nvjpeg/status.rs` | phase 1 (P1.6) |
 | F11 | 48 MiB 2^24 LUT per ICC profile, 16.7 M lcms2 evaluations on the CPU | `frame_engine/src/colour/mod.rs` | phase 6 (question 13) |
 | F12 | `busy_wait_events: true` spins a core per instance; CUDA graphs off | `mobileclip2_s2_image_encoder` config | v0.7.0 (busy wait); graphs in the runtime |
-| F13 | release profile has no LTO, codegen-units or strip | `native/Cargo.toml` | v0.7.0 or phase 1 |
+| F13 | release profile has no LTO, codegen-units or strip | `engine/Cargo.toml` | v0.7.0 or phase 1 |
 | F14 | no TensorRT timing cache | `export/` | gone with plan builds |
 | F15 | SAM 3 FP32 weights under BF16 autocast, base64 JPEG over HTTP | `docker/segmenter/` | phase S |
 | F16 | API image carries `transformers` for one tokenizer, `onnx`, GL packages | `src/utils/cache.py`; `requirements.txt`; `Dockerfile` | v0.7.0 (outside the engine) |
@@ -247,8 +247,8 @@ until P1.3.
 (§3.7, §9, §10: the same TensorRT kernels whatever server; Triton's ONNX Runtime backend collapsed with a
 cuDNN plan rebuild per batch shape, so plan every kernel per shape at load; the batching timer starts at the
 oldest request); [video_engine.md](../../research/video_engine.md); [video_trackers.md](../../research/video_trackers.md)
-(RV6); [PERFORMANCE.md](../../PERFORMANCE.md); [model_calls.rs](../../../native/gpu_frame/src/model_calls.rs);
-`native/frame_engine/`, `native/gpu_frame/src/{kernels.rs,nvjpeg/}`, `native/video_engine/`,
+(RV6); [PERFORMANCE.md](../../PERFORMANCE.md); [model_calls.rs](../../../engine/crates/gpu_frame/src/model_calls.rs);
+`engine/crates/frame_engine/`, `engine/crates/gpu_frame/src/{kernels.rs,nvjpeg/}`, `engine/video_engine/`,
 `models/*/config.pbtxt`, `export/` (`yolo_trt_build.py`, `pe_image_constants.py`, `download_pe_weights.py`,
 `download_paddleocr.py`, `export_identity_text_reader.py`, `export_identity_text_detector.py`),
 `src/domain/model_families.py`, `src/domain/onnx_head.py`, `src/utils/uint8_input.py`,

@@ -224,7 +224,7 @@ path, no period with both index types, no compatibility code.
   images; Trivy scan as for the others.
 - `docker-compose.yml` service `postgres`: the new image, and `-c shared_preload_libraries=vchord`
   in `command:`. The same image in `docker/test/compose.yml`, `tests/fixtures/postgres.py`
-  (`POSTGRES_IMAGE`), `native/op_db/src/testing.rs` (`POSTGRES_IMAGE`) and the CI service in
+  (`POSTGRES_IMAGE`), `engine/crates/op_db/src/testing.rs` (`POSTGRES_IMAGE`) and the CI service in
   `.github/workflows/ci.yml` (a CI service container cannot build, so the image must be published
   first or CI starts PostgreSQL as a step after building it).
 - `src/db/roles.py` `_REQUIRED_EXTENSIONS`: add `('vchord', 'the vector indexes')` after `vector`;

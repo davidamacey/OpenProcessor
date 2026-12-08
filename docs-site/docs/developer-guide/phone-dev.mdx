@@ -9,14 +9,14 @@ A Rust core owns state and every server call; SwiftUI and Jetpack Compose shells
 system's background work. The user guide is [Phone app](../guides/phone-app.mdx).
 
 ```text
-native/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client
-native/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else, no unsafe code
+engine/crates/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client
+engine/crates/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else, no unsafe code
 phone/ios/              SwiftUI app (project.yml for XcodeGen), scripts/, fastlane/
 phone/android/          Jetpack Compose app (Gradle; app/ and core/ modules), scripts/, fastlane/
 src/services/phone/     the server side: feed, acks, view rule, marking jobs, prune, restore settle, upload hooks
 ```
 
-## The core (`native/op_phone_core`)
+## The core (`engine/crates/op_phone_core`)
 
 `content_key` is the same content key the server computes (the `imohash` port shared through
 `op_local_file`), so a phone knows what the server holds without asking. `wire*` are the wire types of the sync
@@ -57,7 +57,7 @@ are `tests/phone/`.
 ## CI and release
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux, KVM) run the same scripts on a
-change to `phone/ios/`, `phone/android/`, the core crates, `native/Cargo.lock`, `contracts/` or the workflow;
+change to `phone/ios/`, `phone/android/`, the core crates, `engine/Cargo.lock`, `contracts/` or the workflow;
 neither signs anything, and the core's cargo tests run once, in the `native` job of `ci.yml`.
 
 Releases never run on a push. `bundle exec fastlane beta` (iOS, TestFlight, certificates by `match` read-only)

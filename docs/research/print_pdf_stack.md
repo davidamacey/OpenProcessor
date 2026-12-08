@@ -21,7 +21,7 @@ high-resolution photo cut to 2,433 x 2,433 pixels (`commons_hires`), and for the
 x 2,667 pixels (2.1 to 3.6 MB each, 816 MB in all) cut from four of the twelve `commons_hires` photos at different
 offsets. Every crop was cut like the engine's: ImageMagick 6.9.12 with `-strip -colorspace sRGB -quality 90
 -sampling-factor 4:2:0` (the engine writes baseline, 4:2:0, quality 90, no metadata:
-`native/frame_engine/src/branches/crops.rs:7-8,36-37`, `settings.rs:188`). The checker is a throwaway Python venv
+`engine/crates/frame_engine/src/branches/crops.rs:7-8,36-37`, `settings.rs:188`). The checker is a throwaway Python venv
 (never the repository's `.venv`): pikepdf 10.18.3, pypdfium2 5.15.2, lxml 6.2.1, fontTools 4.69.1, Babel 2.19.0;
 system poppler 24.02.0 and ExifTool 12.76 as independent readers.
 
@@ -76,7 +76,7 @@ and poppler, ExifTool and pypdfium2 read the result independently. Three runs of
 | PDF version, and can it be 1.6 or lower? | `ConfigurationBuilder::with_version(Pdf14|Pdf15|Pdf16|Pdf17|Pdf20)`: the header is `%PDF-1.4`, `1.6`, `1.7` as set. lopdf keeps the header on save. PDF/X-4 is "based on PDF 1.6" (LoC, Valvekens), so the program writes 1.6 for both `pdf_x4` and `pdf_plain`. |
 | Time and peak memory, 300 pages of 3 MB images | 300 pages, 300 images, 816 MB of JPEG, a 854.8 MB file: wall 5.1, 5.8, 6.6 s (krilla 2.3 to 2.6 s, lopdf pass 1.3 to 1.8 s); peak resident 2.52 GB in all three runs. 100 pages (283 MB): 1.7 s, 0.84 GB. **Peak is 2.9 to 3.0 times the image bytes** (the images, krilla's copies in its chunks, the output buffer). At the interface's cap of 1.5 GiB of images that is about 4.4 GiB. |
 | Which crate measures shaped width? | `rustybuzz =0.20.1` (MIT), the shaper krilla's `simple-text` feature already pulls; one copy in the lock (`cargo tree`). `rustybuzz::Face::from_slice`, `rustybuzz::shape(&face, &[], buffer)`, `glyph_positions()[i].x_advance * size / face.units_per_em()`. `Face` derefs to `ttf_parser::Face` 0.25.1, so `glyph_index(char)`, `ascender()` and `units_per_em()` come from there. No second font library is needed (`skrifa` 0.42.1 is also in the tree but unused). |
-| Feature sets | krilla: `default = ["raster-images", "simple-text"]`, and `Image::from_jpeg` and `draw_text` both need them, so `default-features = false, features = ["simple-text", "raster-images"]` is identical to the defaults (the png, gif, image-webp, zune-jpeg and imagesize decoders come with `raster-images`; they only read headers here). lopdf: `default-features = false` builds (no `chrono`, no `rayon`); nothing else is needed. xmp-writer: no features (`pdfa` is off). img-parts: defaults. The tree is 131 crates; `cargo deny check licenses bans sources` with `native/deny.toml` passes for all of them (the spike crate itself is "unlicensed", a workspace crate is not); duplicates warn only for `miniz_oxide` and `weezl`. |
+| Feature sets | krilla: `default = ["raster-images", "simple-text"]`, and `Image::from_jpeg` and `draw_text` both need them, so `default-features = false, features = ["simple-text", "raster-images"]` is identical to the defaults (the png, gif, image-webp, zune-jpeg and imagesize decoders come with `raster-images`; they only read headers here). lopdf: `default-features = false` builds (no `chrono`, no `rayon`); nothing else is needed. xmp-writer: no features (`pdfa` is off). img-parts: defaults. The tree is 131 crates; `cargo deny check licenses bans sources` with `engine/deny.toml` passes for all of them (the spike crate itself is "unlicensed", a workspace crate is not); duplicates warn only for `miniz_oxide` and `weezl`. |
 | A character the font lacks | krilla draws `.notdef` with no fallback (its `simple_text` example says so). The cmap lookup `face.glyph_index(c).is_none()` before drawing works: the spike skipped "日本 not in Noto Sans", listed it in its report, and drew nothing. |
 | Deterministic output? | Yes: three runs with fixed dates give the same SHA-256 for the final PDF and for krilla's raw PDF. Byte-stable golden tests are possible. |
 
@@ -205,7 +205,7 @@ Nguyễn Đạt İstanbul ß ẞ", Greek and Cyrillic words, and ‘’“”–
 no difference in output size (2,020,761 bytes against 2,030,675 with the host's 2020 files) and embeds subsets only.
 The host's Debian files (`fonts-noto-core` 20201225-2) are version 2.004 and 512 KB each: older and larger.
 
-**Decision: vendor the three files** under `native/op_print/assets/fonts/` with `OFL.txt` (1.35 MB in all, byte-stable
+**Decision: vendor the three files** under `engine/crates/op_print/assets/fonts/` with `OFL.txt` (1.35 MB in all, byte-stable
 output, no package in the image, version pinned by the checksums above). The OFL permits bundling and redistribution
 with the licence; the fonts are not sold on their own. `ATTRIBUTION.md` line: "Noto Sans, Noto Serif (version
 2.015), Copyright 2022 The Noto Project Authors, SIL Open Font License 1.1, https://github.com/notofonts/latin-greek-cyrillic".
@@ -225,7 +225,7 @@ relative colorimetric, in ImageMagick 6.9.12: **largest difference 2 of 255 on a
 patches). Both are FOGRA39L.
 
 **Decision: ship colord's `FOGRA39L_coated.icc`**, copied unchanged (SHA-256
-`3ff7ca2a650ad47a8d2a929eb23ef162ccf979d013ade56e441c1f55156a261f`) into `native/op_print/assets/profiles/`, with a
+`3ff7ca2a650ad47a8d2a929eb23ef162ccf979d013ade56e441c1f55156a261f`) into `engine/crates/op_print/assets/profiles/`, with a
 `LICENSE.txt` naming CC0-1.0 and the source XML URL. Output intent strings: `OutputConditionIdentifier (FOGRA39)` (the
 ICC registry's registered name for "FOGRA39", [registry entry](https://registry.color.org/cmyk-registry/fogra39)),
 `RegistryName (http://www.color.org)`, `OutputCondition (Coated FOGRA39 (ISO 12647-2:2004))`, `Info (FOGRA39L Coated)`.
@@ -236,7 +236,7 @@ claim rests on the colord project and on Debian's review; the fallback is ECI's 
 
 Print JPEGs (L-PE2) get an sRGB profile too. krilla already carries one: `sRGB-v2-magic.icc`, 736 bytes, from
 Saucecontrol's Compact-ICC-Profiles, **CC0 1.0** (its `icc/README.md` and `LICENSE`). **Decision:** vendor that file as
-`native/op_print/assets/profiles/sRGB-v2-magic.icc` (SHA-256 recorded in `artifacts_local/reports/lanes/RN12/`) with
+`engine/crates/op_print/assets/profiles/sRGB-v2-magic.icc` (SHA-256 recorded in `artifacts_local/reports/lanes/RN12/`) with
 the same CC0 note; krilla then embeds an identical profile object whether the crop is untagged or tagged by `tag-jpeg`.
 
 ### JPEG tagging spike (img-parts 0.4.2)
@@ -383,7 +383,7 @@ $CARGO_TARGET_DIR/release/spike doc <crops> out.pdf <FOGRA39L_coated.icc> <fonts
 # the rules (a throwaway venv with pikepdf, pypdfium2, lxml)
 python3 -m venv v && v/bin/pip install pikepdf pypdfium2 lxml && v/bin/python -I rules.py out.pdf <crops>
 # the 300-page load: genbig.sh <dir> 300, then /usr/bin/time -v $CARGO_TARGET_DIR/release/spike big <dir> out.pdf <icc> <fonts> 300
-# the licence and size checks: cargo tree -d; cargo deny --config native/deny.toml check licenses bans sources
+# the licence and size checks: cargo tree -d; cargo deny --config engine/deny.toml check licenses bans sources
 # the profile match: convert xc:"cmyk(...%)" -colorspace CMYK -profile A.icc -intent relative -profile sRGB.icc ...
 ```
 
@@ -413,10 +413,10 @@ output (finding 7).
 **Text:** measured with rustybuzz's `shape` advances over `units_per_em`; the cmap test is `Face::glyph_index`; the glyph
 check runs before drawing and fills `texts_unprintable`.
 
-**Fonts:** `native/op_print/assets/fonts/NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, `NotoSerif-Regular.ttf` (version 2.015,
+**Fonts:** `engine/crates/op_print/assets/fonts/NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, `NotoSerif-Regular.ttf` (version 2.015,
 unhinted, SHA-256 above) and `OFL.txt`; SIL OFL 1.1.
 
-**Profiles:** `native/op_print/assets/profiles/FOGRA39L_coated.icc` (colord 1.4.7, CC0-1.0, 122,028 bytes, SHA-256
+**Profiles:** `engine/crates/op_print/assets/profiles/FOGRA39L_coated.icc` (colord 1.4.7, CC0-1.0, 122,028 bytes, SHA-256
 above) and `sRGB-v2-magic.icc` (CC0-1.0, 736 bytes), each with a licence file. `ATTRIBUTION.md` lines: krilla, lopdf,
 xmp-writer, img-parts and rustybuzz (MIT or MIT/Apache-2.0); Noto Sans and Noto Serif 2.015 (SIL OFL 1.1, Copyright 2022
 The Noto Project Authors); "FOGRA39L Coated ICC profile, colord project (Richard Hughes), CC0-1.0, built from the FOGRA39L

@@ -36,19 +36,19 @@ orientation tag (read with Pillow on 2026-12-04):
 - **Regression.** The API stopped decoding on 2026-11-15 (CHANGELOG: "the API no longer decodes photos";
   native host route `248ddb64b`). The fallback went away and `huge` became a hard refusal.
   - The host route ported the gate unchanged: past 2 x Pillow's limit, and past `max_megapixels`
-    (`native/frame_engine/src/host/mod.rs:221-237`).
-  - `jpeg_header::route` refuses a baseline JPEG above the cap (`native/frame_engine/src/jpeg_header.rs:337-345`).
+    (`engine/crates/frame_engine/src/host/mod.rs:221-237`).
+  - `jpeg_header::route` refuses a baseline JPEG above the cap (`engine/crates/frame_engine/src/jpeg_header.rs:337-345`).
 - **What it protects. These are still true, so keep them:**
   1. *GPU memory.* nvJPEG's per-lane device buffers only grow to the largest photo a lane has decoded.
-     They sit outside `OP_FRAME_ENGINE_POOL_MIB` (`native/gpu_frame/src/budget.rs:7-18`).
+     They sit outside `OP_FRAME_ENGINE_POOL_MIB` (`engine/crates/gpu_frame/src/budget.rs:7-18`).
      - Measured: 5,305,587,712 B over 24 lanes with a 26 MP largest photo, about 8.1 MiB per megapixel
-       per lane (`native/frame_engine/src/lane_budget.rs:7-20`).
+       per lane (`engine/crates/frame_engine/src/lane_budget.rs:7-20`).
      - A 150 MP photo on nvJPEG would pin about 1.19 GiB per lane, about 28.5 GiB over 24 lanes, for good.
   2. *The frame budget.* `minimal`, `small` and `standard` write `OP_FRAME_ENGINE_BUDGET_MIB` 630 and a
      pool cap of 727 MiB. That is sized to hold exactly one 100 MP frame (commit `3108fc43c`;
      `setup-openprocessor.sh` `_frame_engine_sizes_for_profile`).
   3. *Decompression bombs.* A 45-byte PNG can claim 60000 x 60000
-     (`native/frame_engine/tests/golden/host/huge_png_bomb.png`).
+     (`engine/crates/frame_engine/tests/golden/host/huge_png_bomb.png`).
 
 **Rule kept:** no frame larger than the cap ever reaches the card or the frame budget.
 
@@ -100,7 +100,7 @@ refused. A separate absolute ceiling still refuses bombs.
   - `decodeImage` decodes to a raw full-size bitmap and only then resizes (`:170-173`, `:243-250`). One
     decode feeds the preview and the thumbnail (`server/src/services/media.service.ts:267-297`).
   - We keep "one decode feeds every output", and do better on memory and bombs.
-- **Other decoders in the engine** (`native/frame_engine/Cargo.toml`):
+- **Other decoders in the engine** (`engine/crates/frame_engine/Cargo.toml`):
   - `libheif-rs` 3.0.0: no tile-decode API; `SecurityLimits::set_max_image_size_pixels` and
     `set_max_total_memory`; the default pixel limit is 32768^2 = 2^30.
   - `jpeg2k` 0.11.0 over `openjp2` 0.7.2: `DecodeParameters::reduce(r)`, "Reduce the decoded image by a
@@ -112,10 +112,10 @@ refused. A separate absolute ceiling still refuses bombs.
   - `resvg`: SVG is already rasterised at `RASTER_SIDE` 1600 (`host/svg.rs:34`).
   - Only JPEG and JPEG 2000 have a reduced decode.
 - **Existing engine code reused, not re-written:**
-  - the host area resize, a port of OpenCV 5.0.0 `INTER_AREA` (`native/frame_engine/src/branches/area.rs`
+  - the host area resize, a port of OpenCV 5.0.0 `INTER_AREA` (`engine/crates/frame_engine/src/branches/area.rs`
     `resize_area`, golden `tests/golden/area.json`);
   - `kernels::orient_host`;
-  - the fair count-and-bytes admission `gpu_frame::Admission` (`native/gpu_frame/src/budget.rs:222-300`;
+  - the fair count-and-bytes admission `gpu_frame::Admission` (`engine/crates/gpu_frame/src/budget.rs:222-300`;
     `NeverFits` and `Overload` are distinct).
   - No new crate.
 
@@ -272,7 +272,7 @@ Notes:
 ## 7. What each derived output gets, and the answer's coordinates
 
 The engine keeps computing in frame pixels internally. At one place, `ordered()` in
-`native/frame_engine/src/photo/mod.rs:579-604`, a new `photo_pixels::to_photo(outputs, photo, frame)` maps
+`engine/crates/frame_engine/src/photo/mod.rs:579-604`, a new `photo_pixels::to_photo(outputs, photo, frame)` maps
 the outputs. Every answer passes through it once (`:535`); `derived` outputs are appended after it.
 - At `photo == frame` it returns the tensors untouched, so every answer of a photo at or under the cap is
   byte-identical.
@@ -326,7 +326,7 @@ The engine adds two metrics:
 - `op_frame_engine_host_decode_bytes_in_use`.
 
 Both get a row in `docs-site/docs/operations/monitoring.mdx` and a `native_only` entry with a reason in
-`native/frame_engine/tests/golden/metrics_families.json`. The engine logs `s` at debug level.
+`engine/crates/frame_engine/tests/golden/metrics_families.json`. The engine logs `s` at debug level.
 
 ## 8. OCR at reduced scale
 
@@ -411,7 +411,7 @@ All are well inside the worker deadline (`DEADLINE_SECONDS` 120 s, `src/clients/
 
 ## 11. Files
 
-Rust, lane L1 (`native/`):
+Rust, lane L1 (`engine/`):
 
 | File | Change |
 |---|---|
@@ -560,7 +560,7 @@ size), not for a compile error, before the fix commit.
     - `huge_png_bomb` (3.6 GP) stays `huge`.
   - The two JSONs are otherwise frozen. Say so in their `generator` field.
 - **Scaled JPEG pixels:** new `scripts/codegen/frame_engine_scaled_goldens.py` (header, `--help`) writes
-  `native/frame_engine/tests/golden/scaled/`.
+  `engine/crates/frame_engine/tests/golden/scaled/`.
   - Inputs: three small JPEGs made with Pillow: 96 x 64 baseline 4:2:0 with EXIF orientation 6; 80 x 60
     progressive 4:4:4; 64 x 48 grey.
   - For scales 1/2 and 1/4: Pillow's `Image.draft('RGB', ...)` then `ImageOps.exif_transpose`.
@@ -669,7 +669,7 @@ Reds go back to one lane.
   beside the ceiling. Both new metrics have a docs row.
 - Docs against code: `scripts/docs/check_docs_vs_code.py` (routes, `OP_*` names, links) in L2.
 - Database: no schema change. `photos.decode_route` is `text` with no check list
-  (`native/op_db/schema/head.sql:3938`).
+  (`engine/crates/op_db/schema/head.sql:3938`).
 - Review questions for the merge:
   - Is every output in exactly one class of the contract walk?
   - Does any photo at or under the cap answer differently? It must not, except by waiting.

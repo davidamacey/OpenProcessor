@@ -55,7 +55,7 @@ The medium tier is the one shipped. On 400 public photos with word boxes it foun
 1. **Input**: Raw image bytes (JPEG/PNG), decoded once by the API; the same oriented frame is sent to Triton and reported as `image_size`
 2. **Preprocessing**: Decode with EXIF orientation applied (transparency composited onto white), scale so the long side is 640 to 960 px, then stretch each axis to its own multiple of 32 (no padding, as PaddleOCR's `DetResizeForTest`); the detector graph normalizes with the ImageNet mean and std (`(x/255 - mean) / std`, the detector's `inference.yml`)
 3. **Detection**: Probability map identifying text regions
-4. **Post-processing**: Threshold, contour detection, box expansion (unclip) in the engine (a port of Clipper's polygon offset, `native/frame_engine/src/branches/ocr/offset.rs`)
+4. **Post-processing**: Threshold, contour detection, box expansion (unclip) in the engine (a port of Clipper's polygon offset, `engine/crates/frame_engine/src/branches/ocr/offset.rs`)
 5. **Cropping**: Perspective transform to extract text crops
 6. **Recognition**: CTC decoder produces text strings
 7. **Output**: Text strings with bounding boxes and confidence scores
@@ -197,7 +197,7 @@ batching). Both models ship one instance: a second one holds its own plan memory
 
 The branch returns up to `max_lines` texts per image: the quadrilaterals, texts, detection scores,
 recognition scores (the mean over a line's characters) and `ocr_char_min` (the lowest single-character probability
-of each line). The frame engine's OCR branch (`native/frame_engine/src/branches/ocr/`) hands them to the
+of each line). The frame engine's OCR branch (`engine/crates/frame_engine/src/branches/ocr/`) hands them to the
 region cascade, which stores the last as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze`
 responses do not carry it (each line there has `det_score` and `rec_score` only). The installer GPU profiles set the instance counts.
 
@@ -318,7 +318,7 @@ Measured `/ocr/predict` throughput and latency are in [PERFORMANCE.md](PERFORMAN
 
 ## The frame engine's `ocr` branch
 
-The frame engine (`native/frame_engine/`, see [ARCHITECTURE](ARCHITECTURE.md)) runs OCR as a branch of one photo's plan: the photo is decoded once on the GPU and
+The frame engine (`engine/crates/frame_engine/`, see [ARCHITECTURE](ARCHITECTURE.md)) runs OCR as a branch of one photo's plan: the photo is decoded once on the GPU and
 the text detector's input and every text line are cut from that resident full-resolution frame by CUDA kernels. The API's `/ocr` route and the region cascade both use it.
 
 | Step | Where | What |
@@ -343,7 +343,7 @@ What differed from the Python pipeline the branch replaced, one factor at a time
 
 | Difference | Replaced pipeline | `ocr` branch (the reference: PaddleX release/3.3, the code PaddleOCR 3.x runs) | Effect alone |
 |---|---|---|---|
-| Detector size | long side to 960, up to 640 if smaller (`native/frame_engine/src/branches/ocr/`) | `DetResizeForTest`: the short side raised to 736, never shrunk, capped by the engine profile (1920) | 0.193 to 0.238 (spotted words 0.431 to 0.501) |
+| Detector size | long side to 960, up to 640 if smaller (`engine/crates/frame_engine/src/branches/ocr/`) | `DetResizeForTest`: the short side raised to 736, never shrunk, capped by the engine profile (1920) | 0.193 to 0.238 (spotted words 0.431 to 0.501) |
 | Channel order into the detector | RGB after normalising BGR | BGR, as the model's `inference.yml` (`DecodeImage img_mode: BGR`) | 0.186 to 0.193 |
 | Box score and thresholds | centre pixel of the map, 0.4 / 1.5 / 1000 candidates, dilation | mean of the map inside the box, the model's 0.45 / 1.4 / 3000, no dilation | precision up, recall down, F1 equal |
 | Crop interpolation | linear | bicubic in the reference; the kernel samples the frame once, bilinear | none |

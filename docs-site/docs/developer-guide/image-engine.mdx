@@ -5,7 +5,7 @@ title: The image engine and the Rust workspace
 
 # The image engine and the Rust workspace
 
-`native/` is one Cargo workspace (edition 2024, exact dependency pins in `native/Cargo.toml`,
+`engine/` is one Cargo workspace (edition 2024, exact dependency pins in `engine/Cargo.toml`,
 `rust-toolchain.toml`, `deny.toml`). It holds the **image engine** (decode once on the GPU, run every
 model branch from that frame), the **API front** that sits in front of the Python API, the storage and
 database layers they share, and the **phone core**. How one photo moves through the engine and the
@@ -34,7 +34,7 @@ is the crate map and the rules.
 | `op_print` | The print PDF writer (krilla, with PDF/X-4 through lopdf): a `print_render/1` document and crop JPEGs become one PDF; binary `op-print` |
 | `op_phone_core`, `op_phone_ffi` | What the iPhone and Android apps share; see [Phone apps](./phone-dev.mdx) |
 | `op_upload_loadgen` | `op-upload-loadgen`: browser-shaped multipart uploads, to time the receiver |
-| `native/video_engine` | C++ on DeepStream, outside the Cargo workspace (CMake); [video analysis](./library-understand-dev.mdx) |
+| `engine/video_engine` | C++ on DeepStream, outside the Cargo workspace (CMake); [video analysis](./library-understand-dev.mdx) |
 
 The allowed dependencies between crates are a table, `CRATE_DEPENDENCIES` in
 `scripts/codegen/check_layering.py`; a crate without a row fails the hook. Python never imports the
@@ -59,7 +59,7 @@ engine: it speaks the wire (`src/domain/frame_engine_wire.py`, `src/clients/fram
 
 ## Settings and deployment
 
-Every setting is read once at start (`native/frame_engine/src/settings.rs`) and a malformed value refuses
+Every setting is read once at start (`engine/crates/frame_engine/src/settings.rs`) and a malformed value refuses
 startup. The ones developers touch: `OP_FRAME_ENGINE_BUDGET_MIB` (device bytes admitted),
 `..._LANES`, `..._MAX_IN_FLIGHT`, `..._MAX_MEGAPIXELS` and `..._MIN_MEGAPIXELS` (route and cap),
 `..._HOST_DECODE_MIB`, `..._LANDING_ROOT` and `..._SOURCE_ROOT`, `..._TRITON_URL`,
@@ -77,9 +77,9 @@ cargo clippy --workspace --all-targets   # pedantic, run by pre-commit and CI
 cargo deny check                  # licences and advisories
 ```
 
-Golden tests under `native/frame_engine/tests/` compare the engine's pixels and numbers against files
+Golden tests under `engine/crates/frame_engine/tests/` compare the engine's pixels and numbers against files
 produced by the generators `scripts/codegen/frame_engine_*_goldens.py`. Database-tier Rust tests
-(`op_db`, `op_jobs`) start a PostgreSQL container and load `native/op_db/schema/head.sql`. GPU parity
+(`op_db`, `op_jobs`) start a PostgreSQL container and load `engine/crates/op_db/schema/head.sql`. GPU parity
 against a running Triton and engine is `tests/gpu` (`-m gpu`), see [Testing and gates](./testing.mdx).
 Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain inside it.
 

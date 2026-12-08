@@ -61,7 +61,7 @@ a plain `pytest tests/` never touches Docker or the network.
 | Docker-free (the default) | none | nothing | the commands above |
 | `db` | `db` | a PostgreSQL: Docker (testcontainers) or `OP_TEST_DATABASE_URL`; no GPU | `make test-db`, or the two commands below against a server you already have |
 | `live` | `live` | the `docker/test/` harness | `-m live`, see below |
-| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `native/`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
+| `native` | `native` | the release binary of the native frame engine (`cargo build --release --locked`, run in `engine/`); no GPU, no network | `-m native tests/native/` (CI job `native`) |
 
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
@@ -305,10 +305,10 @@ the choices.
 |---|---|---|---|---|
 | Python | ruff format | ruff, mypy, bandit | vulture (`check_vulture.py`) | `pyproject.toml` |
 | TypeScript, Svelte | prettier | eslint, svelte-check | knip | `frontend/.prettierrc`, `frontend/eslint.config.js`, `frontend/knip.json` |
-| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; cargo-shear for dependencies and unlinked files | `native/rustfmt.toml`, `native/Cargo.toml` (`[workspace.lints]`), `native/clippy.toml`, `native/deny.toml` |
+| Rust | rustfmt | clippy (pedantic), cargo doc, cargo deny | rustc `dead_code` under `-D warnings`; cargo-shear for dependencies and unlinked files | `engine/rustfmt.toml`, `engine/Cargo.toml` (`[workspace.lints]`), `engine/clippy.toml`, `engine/deny.toml` |
 | Swift | swift-format | SwiftLint | Periphery (Mac build host) | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors (detekt waits for a stable Kotlin 2.4 release) | the compiler, Android Lint | `phone/android/gradle/libs.versions.toml` |
-| C++ | clang-format | clang-tidy (image build) | none | `native/video_engine/.clang-format`, `.clang-tidy` |
+| C++ | clang-format | clang-tidy (image build) | none | `engine/video_engine/.clang-format`, `.clang-tidy` |
 | Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
 | Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook |
 | Dockerfile | none | hadolint | none | `.hadolint.yaml` |
@@ -361,24 +361,24 @@ landing them are in [docs/design/engineering_standards.md](docs/design/engineeri
 
 ## The native engine (Rust)
 
-`native/` is a Cargo workspace (`gpu_frame`, the general GPU parts, and `frame_engine`, the product
-part) pinned to the toolchain in `native/rust-toolchain.toml`
+`engine/` is a Cargo workspace (members under `engine/crates/`: `gpu_frame`, the general GPU parts, and `frame_engine`, the product
+part) pinned to the toolchain in `engine/rust-toolchain.toml`
 (plan: [docs/design/v070_rebuild/17_native_engine_plan.md](docs/design/v070_rebuild/17_native_engine_plan.md)).
-Run cargo from `native/` (rustup resolves `rust-toolchain.toml` from the working directory, so a
+Run cargo from `engine/` (rustup resolves `rust-toolchain.toml` from the working directory, so a
 cargo started at the repository root would use another toolchain); the hooks do that through
 `scripts/dev/native_cargo.sh`, which also builds into `$NATIVE_CARGO_SCRATCH/<checkout name>` or, when
 that is unset, `<op.cargoScratch>/<checkout name>`. Set the folder once with
 `git config op.cargoScratch <folder>` (local config in the common dir, so every worktree sees it);
-without either, cargo builds into `native/target/` in the checkout, which `git worktree remove` deletes.
+without either, cargo builds into `engine/target/` in the checkout, which `git worktree remove` deletes.
 Nothing is built inside `.git`. `scripts/dev/check_cargo_targets.py` reports a leftover `.git/native-target`
-or a build folder whose worktree is gone. Plain cargo in `native/` builds into `native/target/` or wherever
+or a build folder whose worktree is gone. Plain cargo in `engine/` builds into `engine/target/` or wherever
 `CARGO_TARGET_DIR` points. Install `cargo-deny` and `cargo-shear`
 once at the versions CI uses: `cargo install --locked cargo-deny@0.20.2 cargo-shear@1.14.1`. A commit that touches
-`native/` runs `cargo fmt --check` (style in `native/rustfmt.toml`), `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
+`engine/` runs `cargo fmt --check` (style in `engine/rustfmt.toml`), `cargo clippy -D warnings`, `cargo doc` with rustdoc warnings
 denied, `cargo test`, `cargo deny check licenses bans sources` and `cargo shear --deny-warnings` (an unused
 dependency or a source file no module reaches; the three crates it cannot see are listed with reasons under
 `[workspace.metadata.cargo-shear]`) (hooks `cargo-fmt`, `cargo-clippy`,
-`cargo-doc`, `cargo-test`, `cargo-deny`, `cargo-shear`, each scoped to `^native/`). The workspace lints deny
+`cargo-doc`, `cargo-test`, `cargo-deny`, `cargo-shear`, each scoped to `^engine/`). The workspace lints deny
 the whole `clippy::pedantic` group, minus the lints `[workspace.lints.clippy]` allows with a reason each, and
 the nursery lints it names; they also deny
 undocumented public items (say what it is for; add `# Errors` and `# Panics` where they apply),
@@ -387,7 +387,7 @@ and any `#[allow]` or an `#[expect]` without a `reason`; duplicated Rust is caug
 ratchet as the Python (`check-duplication`, baseline only shrinks); the RustSec advisories check (`cargo-deny-advisories`, needs the network) runs at push.
 CI runs the same gates once in the job `native`, and the `pre-commit` job skips those hooks.
 `Cargo.lock` is committed and every command passes `--locked`. A new dependency's licence must be on
-the allow-list in `native/deny.toml` (each entry is compatible with this repository's
+the allow-list in `engine/deny.toml` (each entry is compatible with this repository's
 AGPL-3.0-or-later); a vendored or derived source is listed in `ATTRIBUTION.md`.
 
 ## Commit conventions

@@ -16,13 +16,13 @@ and the plans 13, 13a and 15 beside it. This page describes what is merged.
 
 ## The engine
 
-`native/frame_engine/` is a separate process written in Rust (service `frame-engine`, image
+`engine/crates/frame_engine/` is a separate process written in Rust (service `frame-engine`, image
 `openprocessor-frame-engine`, `docker/frame-engine/`; the binary is `op-frame-engine`). It is a KServe v2 gRPC server (model name
 `frame_engine`, protocol version 1, wire constants in `src/domain/frame_engine_wire.py`) and a
 Triton **client**: a fault in decode or kernels never reaches the model server.
 
 One request is one photo and a **plan** (`EnginePlan`): which branches to run, the detector and
-encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engine/`, `photo/`):
+encoder to call, optional stored boxes. Per photo (`engine/crates/frame_engine/src/engine/`, `photo/`):
 
 1. **Route by header** (`jpeg_header::route`): a baseline 8-bit JPEG goes to nvJPEG on the GPU;
    any other readable image (PNG, WebP, progressive or CMYK JPEG, a JPEG under
@@ -43,7 +43,7 @@ encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engi
 5. **Finish**: blur sums, outputs. A branch fails on its own (`model_error`,
    `dependency_failed`); the photo is answered `ok` with per-branch states.
 
-Branches live in `native/frame_engine/src/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
+Branches live in `engine/crates/frame_engine/src/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
 `ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
 slices of one CUDA shared-memory region registered with this card's Triton
 (`settings.rs`, `OP_FRAME_ENGINE_TRANSPORT=cuda`), so no pixels cross the host. `OP_FRAME_ENGINE_TRANSPORT=body` sends
@@ -57,11 +57,11 @@ context refuses work as retryable, turns readiness false and exits for a restart
 has a deadline (`OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) and every request one
 (`OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`); the API client's call timeout (120 s) is longer.
 
-**Reading a photo by key.** Besides `image`, the engine (`native/frame_engine`) accepts an optional `source` input: a JSON document naming a
+**Reading a photo by key.** Besides `image`, the engine (`engine/crates/frame_engine`) accepts an optional `source` input: a JSON document naming a
 landing-zone or source-folder key with the size and `imohash` the server holds for the file. The
 engine reads the file itself from a read-only mount, so the photo is not read into a request message
 and copied again. Exactly one of `image` and `source` travels in a request. The key rule and the
-rule that refuses a symlink leaving its root are `native/op_local_file`, the same copy the server
+rule that refuses a symlink leaving its root are `engine/crates/op_local_file`, the same copy the server
 uses. Set `OP_FRAME_ENGINE_LANDING_ROOT` and `OP_FRAME_ENGINE_SOURCE_ROOT` to the mount points; an
 engine with no root for a key refuses it. After the read the photo takes the path a bytes request
 takes. A file that is gone, changed since the claim, above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` or
@@ -138,14 +138,14 @@ an attempt**; a `Retry-After` can lengthen the wait.
 
 | Area | Path |
 |---|---|
-| Engine process, entry, settings | `native/frame_engine/src/main.rs`, `settings.rs` (every `OP_FRAME_ENGINE_*`) |
-| Per-photo pipeline, branches | `native/frame_engine/src/engine/`, `pipeline.rs`, `branches/`, `photo/` |
+| Engine process, entry, settings | `engine/crates/frame_engine/src/main.rs`, `settings.rs` (every `OP_FRAME_ENGINE_*`) |
+| Per-photo pipeline, branches | `engine/crates/frame_engine/src/engine/`, `pipeline.rs`, `branches/`, `photo/` |
 | GPU kernels, geometry, budget | `kernels.rs`, `geometry.rs`, `photo/budget.rs`, `jpeg_header.rs`, `colour/` |
-| Host decode | `native/frame_engine/src/host/` |
+| Host decode | `engine/crates/frame_engine/src/host/` |
 | Front, health, metrics | `front/`, `health.rs`, `metrics.rs` |
-| Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py`, `native/frame_engine/src/wire/` |
+| Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py`, `engine/crates/frame_engine/src/wire/` |
 | API client and ingest | `src/clients/frame_engine.py`, `src/services/curation/ingest_*.py`, `src/services/record/attach.py` |
-| Upload receiver, photo-path calls | `native/op_ingest/`, `native/op_api/src/upload/`, `native/op_api/src/photo_path/` |
+| Upload receiver, photo-path calls | `engine/crates/op_ingest/`, `engine/crates/op_api/src/upload/`, `engine/crates/op_api/src/photo_path/` |
 | Image and compose | `docker/frame-engine/`, `docker-compose.yml` (service `frame-engine`) |
 
 ## Tests
@@ -170,6 +170,6 @@ OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
 - **Class identity is the name.** Detector classes cross the engine boundary and every later one
   by name, never by index.
 - **Every call has a deadline**, and a branch failure never fails the others.
-- **Settings are read once** in `native/frame_engine/src/settings.rs`; a malformed value refuses startup.
+- **Settings are read once** in `engine/crates/frame_engine/src/settings.rs`; a malformed value refuses startup.
 - A run that waits for a transient cause must not use an attempt; do not add file locks or
   in-process locks for shared state (leases, the database).

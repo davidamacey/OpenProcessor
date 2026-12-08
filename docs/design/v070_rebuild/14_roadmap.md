@@ -5,7 +5,7 @@
 | Status | roadmap, revision 3, 2026-11-16. State as of the ledger entry of 2026-11-16 00:44 and `int/native` at `e28fe4ea6`; stage 2 (section 3) as of `int/native` at `631abb042` (ledger entry of 2026-11-16 03:28) |
 | Revision note | revision 3 follows the owner's binding order of 2026-11-15 (engine, backend in Rust, gallery frontend, database and clustering, cloud). Revision 2's track table, gap list and phase names are replaced; every gap of revision 2 is carried into section 9. Git holds revision 2 |
 | What this file is | what is done, what is being built, what comes next and why, stage by stage. Task detail lives in the plans. Where this file and a plan disagree on order, this file wins; on task content, the plan wins |
-| Branches | `int/native`: the Rust integration branch (engine and server share the workspace `native/`). `int/b4-stateless`: the Python product, pushed after green sweeps, the reference and parity partner until each family moves to Rust; fixes only. `int/storage`: storage step 1, frozen as the oracle the Rust fold must pass, and the storage measurements. `lane/plan16`: plan 16, waiting for its rewrite |
+| Branches | `int/native`: the Rust integration branch (engine and server share the workspace `engine/`). `int/b4-stateless`: the Python product, pushed after green sweeps, the reference and parity partner until each family moves to Rust; fixes only. `int/storage`: storage step 1, frozen as the oracle the Rust fold must pass, and the storage measurements. `lane/plan16`: plan 16, waiting for its rewrite |
 
 ## 1. The person's job and the objective
 

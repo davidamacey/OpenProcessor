@@ -134,7 +134,7 @@ server needs the tus 1.0 creation or the header set by the app (a decision for t
 ## 8. The Mac build tool (written in the hub, not in this repository)
 
 `artifacts_local/plan_hub/tools/mac_build.sh` (with `mac_build_remote.sh` and its offline test `test_mac_build.sh`), as INTERFACE sections 14 and 18 require:
-`mac_build.sh [--dry-run] <lane> <command>` sends the worktree's tracked files of `phone/`, `native/` and `contracts/` (tar over ssh) to the **build user's** home
+`mac_build.sh [--dry-run] <lane> <command>` sends the worktree's tracked files of `phone/`, `engine/` and `contracts/` (tar over ssh) to the **build user's** home
 on the Mac, runs `phone/ios/scripts/test.sh` or `screens.sh` there (timeout 1,800 s, the most allowed), copies the results to
 `artifacts_local/reports/lanes/<lane>/mac/`, and cleans in a trap on both ends: the clone, the lane's simulators, its locks, and (when no other lane builds) every simulator and its data,
 DerivedData and the Xcode, SwiftPM and cargo caches of that user. One build per lane (a lock), two lanes at once at most (two slots). The Mac side refuses to run as any user but the build user;
@@ -247,7 +247,7 @@ What decides `hdr_kind` (the rule for the reader; INTERFACE section 6 says gain 
 | 1 | `gain_map` | `XMP-hdrgm:Version` in the primary's XMP (Ultra HDR, Adobe) | JPEG, AVIF, HEIC; seen on 7 samples |
 | 1 | `gain_map` | `tmap` among `QuickTime:CompatibleBrands` (ISO 21496-1 in HEIF or AVIF) | seen on 3 |
 | 1 | `gain_map` | JPEG APP2 payload `urn:iso:std:iso:ts:21496:-1` in the primary | **ExifTool 12.76 does not report it**; seen on 1 (the libuhdr file). Needs a segment walk of the first bytes (or a maintained crate: `ultrahdr-core` 0.6.0 "gain map math and metadata", `ultrahdr-rs` 0.3.5, named from a crates.io search and **not read**; PC17's and L-HDR's lanes read their docs against this sample before writing a probe) |
-| 1 | `gain_map` | Apple: `urn:com:apple:photo:2020:aux:hdrgainmap` as `AuxiliaryImageType` (HEIC, expected) or in the second JPEG image under `-ee3` | the JPEG case needs a second ExifTool pass over files with `MPF0:NumberOfImages >= 2` and no `hdrgm` tag; the capture reader's embedded mode already uses `-G3:4 -a -ee3` (`native/op_media/src/exiftool/mod.rs`) |
+| 1 | `gain_map` | Apple: `urn:com:apple:photo:2020:aux:hdrgainmap` as `AuxiliaryImageType` (HEIC, expected) or in the second JPEG image under `-ee3` | the JPEG case needs a second ExifTool pass over files with `MPF0:NumberOfImages >= 2` and no `hdrgm` tag; the capture reader's embedded mode already uses `-G3:4 -a -ee3` (`engine/crates/op_media/src/exiftool/mod.rs`) |
 | 2 | `pq` | `QuickTime:TransferCharacteristics` = CICP 16 (`SMPTE ST 2084`) | HEIF and AVIF; seen on 5 files (2 PQ only, 3 that also carry a gain map) |
 | 3 | `hlg` | CICP 18 (`BT.2100 HLG, ARIB STD-B67`) | not seen |
 | 4 | `none` | nothing above | the SDR controls |

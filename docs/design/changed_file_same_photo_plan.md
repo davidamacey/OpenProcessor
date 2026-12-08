@@ -51,7 +51,7 @@ What happens today (found by lane c9-fix6, live on the ch9 health row on w10: tw
   (`src/db/models/photos.py:3-5`; `src/services/near_duplicates/content_etag.py:25-28`). When another photo
   already holds that id, the id is derived from SHA-256 instead (`ingest_dedup.py:76-81`).
 - **Derived files are named by it** (`src/domain/derived_keys.py:1-10`). The engine writes a derived file only
-  when the key is missing (`native/frame_engine/src/photo/derived_files.rs:121-134`). Preview and face
+  when the key is missing (`engine/crates/frame_engine/src/photo/derived_files.rs:121-134`). Preview and face
   thumbnails are served `immutable` for a year (`src/routers/curation/library_photos.py:49-52`,
   `src/routers/curation/library_people.py:81`).
 - **Ids derived from it:** face ids (`src/services/curation/ingest_library.py:185-189`) and crop ids
@@ -75,7 +75,7 @@ What happens today (found by lane c9-fix6, live on the ch9 health row on w10: tw
 - **Bit rot versus edits.** The ch9 eval kit models bit rot as a byte flip that keeps the mtime, and names
   this defect (`scripts/bench/_eval_sets_ch9.py:371-388`).
 - **Every table keyed by a photo** is in the erasure catalogue (`src/services/erasure/catalogue.py:38-208`, 84
-  tables, guarded by `tests/storage/test_erasure_catalogue.py`). `native/op_db/schema/head.sql` is stale (last
+  tables, guarded by `tests/storage/test_erasure_catalogue.py`). `engine/crates/op_db/schema/head.sql` is stale (last
   change 29 Nov).
 - **Erasure.** A photo whose original sits in a source folder leaves a tombstone, and with `quarantine` on its
   file is moved aside (`src/services/erasure/runner.py:204-212`). `ImportPhotos` and `ClipPhotos` skip both
@@ -483,7 +483,7 @@ lanes and run in the wave.
   - `refreshed_face_id` is deterministic and differs from `face_id_of`;
   - `file_version` equals the folder scan's key part.
 - `tests/storage/test_refresh_policy_covers_catalogue.py` (lane D).
-- `native/op_api/tests/front/photo_fingerprint.rs` and `tests/clients/test_photo_path_fingerprint_mtime.py` (lane R):
+- `engine/crates/op_api/tests/front/photo_fingerprint.rs` and `tests/clients/test_photo_path_fingerprint_mtime.py` (lane R):
   the answer carries `mtime_ns`, and the Python parse fills `ContentRef.mtime_ns`.
 - `tests/curation/test_ingest_refresh_offline.py` (lane B), with the repo fakes and `tests/_engine_fake.py`:
   - `identify` maps each `PathIdentity` to its result;
@@ -565,7 +565,7 @@ one owning lane**; a lane that starts from another lane's commit owns only its o
 | Lane | Effort | Owns (exact files) | Starts after |
 |---|---|---|---|
 | **W** wire | medium | the wire models named in section 6 (`ingest_models.py` result fields, `_common_models.py`, `internal_ingest.py`, the `c` parameter on routes in `src/routers/curation/library_photos.py`, `images.py`, `library_people.py`, `phone.py`, `sharing/link.py`, `sharing/recipient.py`, the neighbours answer schema, the phone `photo.v2` schema), `contracts/`, `docs/design/curation_api_contract.md` | none |
-| **R** fingerprint mtime | high | the Rust front's fingerprint handler in `native/op_api` (find it from `native/op_api/tests/front/photo_fingerprint.rs`), that test, `src/clients/photo_path.py` and `src/clients/photo_path_answers.py` (parse), `src/domain/content_ref.py`, `tests/clients/test_photo_path_fingerprint_mtime.py` | none |
+| **R** fingerprint mtime | high | the Rust front's fingerprint handler in `engine/crates/op_api` (find it from `engine/crates/op_api/tests/front/photo_fingerprint.rs`), that test, `src/clients/photo_path.py` and `src/clients/photo_path_answers.py` (parse), `src/domain/content_ref.py`, `tests/clients/test_photo_path_fingerprint_mtime.py` | none |
 | **D** domain rules | medium | `src/domain/photo_refresh.py`, `src/services/curation/bulk_ingest/folder_scan.py` (`file_version` at `:90`), `tests/domain/test_photo_refresh.py`, `tests/storage/test_refresh_policy_covers_catalogue.py` | none |
 | **S** schema and repos | high | `src/db/migrations/versions/0045_photo_source_version.py`, `src/db/models/photos.py`, `src/db/repos/photos.py`, `src/db/repos/library_files.py`, `src/services/library/metadata/bundles.py` (call sites), `src/db/repos/photo_refresh.py`, `src/db/repos/library_health.py`, `src/services/source_backfill/` (new step), the tests naming `photos_by_storage_key`, `tests/db/test_photo_refresh_plans.py` | none |
 | **M** source-scan back rule | medium | `src/services/library/source_scan.py`, `tests/library/test_source_scan.py` | none |

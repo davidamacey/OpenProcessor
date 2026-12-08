@@ -38,16 +38,16 @@
 
 ## 2. The Cargo workspace (decision 11)
 
-### 2.1 One workspace: `native/`
+### 2.1 One workspace: `engine/`
 
-Decision: the server crates join the engine's workspace `native/`. Reasons, each checked:
+Decision: the server crates join the engine's workspace `engine/`. Reasons, each checked:
 
 | Reason | Evidence |
 |---|---|
-| One `Cargo.lock`, so tokio, tonic, prost and hyper are one version on both sides of the engine protocol | `native/Cargo.toml` pins tokio 1.54.1, tonic 0.14.9, prost 0.14.6 in `[workspace.dependencies]`; `native/Cargo.lock` already holds axum 0.8.9, hyper 1.12.0, hyper-util 0.1.21, serde 1.0.229, serde_json 1.0.154, sha2 0.11.1, tracing 0.1.44, prometheus-client 0.26.0 |
-| One set of gates already wired | `.pre-commit-config.yaml` scopes `cargo fmt`, `clippy`, `doc`, `test`, `deny` to `^native/`; `[workspace.lints]` and `native/clippy.toml` hold the complexity, documentation and suppression-reason rules; jscpd covers `native/**/*.rs` |
-| No duplicated shared code | the KServe protos have one copy (`native/gpu_frame/proto`), read by each crate's `build.rs` with protox (`frame_engine/build.rs`, `frame_engine_loadgen/build.rs`); the server's engine client reads the same copy. The BYTES-tensor codec is shared by the two clients (Q5 in 18) |
-| Cost, accepted | every `native/` commit's hooks build and test the whole workspace; server lanes and engine lanes both append to `[workspace.dependencies]` and `Cargo.lock` (rule 2.4) |
+| One `Cargo.lock`, so tokio, tonic, prost and hyper are one version on both sides of the engine protocol | `engine/Cargo.toml` pins tokio 1.54.1, tonic 0.14.9, prost 0.14.6 in `[workspace.dependencies]`; `engine/Cargo.lock` already holds axum 0.8.9, hyper 1.12.0, hyper-util 0.1.21, serde 1.0.229, serde_json 1.0.154, sha2 0.11.1, tracing 0.1.44, prometheus-client 0.26.0 |
+| One set of gates already wired | `.pre-commit-config.yaml` scopes `cargo fmt`, `clippy`, `doc`, `test`, `deny` to `^engine/`; `[workspace.lints]` and `engine/clippy.toml` hold the complexity, documentation and suppression-reason rules; jscpd covers `engine/**/*.rs` |
+| No duplicated shared code | the KServe protos have one copy (`engine/crates/gpu_frame/proto`), read by each crate's `build.rs` with protox (`frame_engine/build.rs`, `frame_engine_loadgen/build.rs`); the server's engine client reads the same copy. The BYTES-tensor codec is shared by the two clients (Q5 in 18) |
+| Cost, accepted | every `engine/` commit's hooks build and test the whole workspace; server lanes and engine lanes both append to `[workspace.dependencies]` and `Cargo.lock` (rule 2.4) |
 | Risk, settled | Cargo unifies features across the packages of one build, and serde_json's `arbitrary_precision` breaks internally tagged enums and `#[serde(flatten)]` (serde-rs/json issue 505); R0w's test failed with `frame_engine` turning it on (18 Q3), so the engine's plan reader (`wire/json.rs`) is its own and the workspace's serde_json carries no behaviour-changing features (`arbitrary_precision`, `preserve_order`); `op_config/tests/workspace_features.rs` guards it, and a server crate must not enable them; serde_json's features are set once, in the workspace table: `float_roundtrip` on, `arbitrary_precision` and `preserve_order` never |
 
 Two workspaces would give two lock files with possibly different tokio and tonic versions across the
@@ -63,7 +63,7 @@ create the same crate) and the lane that fills it:
 
 | Crate | Holds | Stub created by | Filled by | May depend on (server crates) |
 |---|---|---|---|---|
-| `op_config` | reading `OP_*` settings from the environment into typed structs (one helper), the retired-variable refusal, and the one function that installs the process-wide TLS provider (`install_tls_provider`, rustls with ring, `native/op_config/src/tls.rs`; 18 section 2.2), which every crate that makes a TLS connection calls | R0w | R0w (helper), R1a (retired variables) | none |
+| `op_config` | reading `OP_*` settings from the environment into typed structs (one helper), the retired-variable refusal, and the one function that installs the process-wide TLS provider (`install_tls_provider`, rustls with ring, `engine/crates/op_config/src/tls.rs`; 18 section 2.2), which every crate that makes a TLS connection calls | R0w | R0w (helper), R1a (retired variables) | none |
 | `op_local_file` | the local key rule (`resolve_under`: parse, join to the canonical root, refuse a path outside it), the content claim (size and imohash) and the `source` document's key types, shared by the server and the engine (plan 17 N2) | plan 17 N2 | plan 17 N2 | none (it has no dependency on a server crate, so the engine can use it) |
 | `op_storage` | key layout, landing zone, local read paths, streaming SHA-256, durable object store (`object_store`), mover, derived files and cache, delete and erase primitives, reconcile listing | R0w | R1s | `op_config`, `op_local_file` |
 | `op_media` | imohash port, ExifTool `-stay_open` pool by path, capture field mapping; later the fast path (M16) | R0w | R1x | `op_config`, `op_local_file` |
@@ -94,24 +94,24 @@ and `op_store`'s dependency on it.
 
 | File | Owner | Rule for others |
 |---|---|---|
-| `native/Cargo.toml` `members` | R0w writes every early member at once | later crates (`op_domain`, `op_store`, `op_numeric`) add one line each in their creating slice |
-| `native/Cargo.toml` `[workspace.dependencies]` | each lane for its own dependencies | one entry per line, alphabetical (the file's existing rule), never edit another lane's line; a version change goes through the coordinator |
-| `native/Cargo.lock` | the coordinator at merge | rule 2.4 |
-| `native/deny.toml` | the coordinator | a lane that needs a licence outside the allow list stops and asks |
+| `engine/Cargo.toml` `members` | R0w writes every early member at once | later crates (`op_domain`, `op_store`, `op_numeric`) add one line each in their creating slice |
+| `engine/Cargo.toml` `[workspace.dependencies]` | each lane for its own dependencies | one entry per line, alphabetical (the file's existing rule), never edit another lane's line; a version change goes through the coordinator |
+| `engine/Cargo.lock` | the coordinator at merge | rule 2.4 |
+| `engine/deny.toml` | the coordinator | a lane that needs a licence outside the allow list stops and asks |
 | `scripts/codegen/check_layering.py` (crate rule) | R0w | a slice that adds a crate adds its row |
 | `scripts/codegen/export_api_contracts.py`, `contracts/README.md`, the contract hook lines of `.pre-commit-config.yaml` | R0c, then R1a's contract part (after R0c merges) | families regenerate, never edit by hand |
 | `docker-compose.yml`, `docker-compose.dev.yml`, `openprocessor`, `scripts/lib/*.sh`, `tests/compose/`, `tests/installer/` | R1a in stage 0; then R3a, R3b, R2b and R12, which never run in the same wave | a slice that adds, renames or removes a service updates all of them in the same change |
 | `docker/op-server/Dockerfile` | R1a (with ExifTool and Perl from the start) | others ask the coordinator |
 | `tests/conftest.py`, `frontend/e2e/conftest.py` (pending-list hooks), `tests/pending_rust.txt` | R0d builds the mechanism; each family slice removes its own ids | never add an id outside your slice |
 | `requirements-test.txt` | R0d (adds `schemathesis==4.33.4`) | others ask the coordinator |
-| `native/frame_engine_loadgen/src/client.rs` | R1e for its codec commit (18 Q5), with plan 17's lanes holding the file in that wave | plan 17 owns it otherwise |
+| `engine/crates/frame_engine_loadgen/src/client.rs` | R1e for its codec commit (18 Q5), with plan 17's lanes holding the file in that wave | plan 17 owns it otherwise |
 | `src/db/migrations/sql/`, the Alembic revisions that run them | the slice that writes each revision, in the fixed order 0010 to 0018 (18b section 6) | the coordinator merges revisions in chain order |
-| `CLAUDE.md` | R0w (the `native/` row), then the slice that changes a service, a command or a layout row | one row per change |
+| `CLAUDE.md` | R0w (the `engine/` row), then the slice that changes a service, a command or a layout row | one row per change |
 
 ### 2.4 Lock-file merges
 
-The lanes pin exact versions (`=x.y.z`). When two lanes both changed `native/Cargo.lock`, the
-coordinator takes the integration side and runs `cargo metadata --manifest-path native/Cargo.toml
+The lanes pin exact versions (`=x.y.z`). When two lanes both changed `engine/Cargo.lock`, the
+coordinator takes the integration side and runs `cargo metadata --manifest-path engine/Cargo.toml
 --format-version 1 > /dev/null` without `--locked`, which adds the missing entries and changes no
 existing one; the lock diff must show additions only, then the hooks run with `--locked` as usual.
 
@@ -121,14 +121,14 @@ existing one; the lock diff must show additions only, then the hooks run with `-
 
 | Kind of test | Rule |
 |---|---|
-| Pure domain functions whose logic moves to Rust | the slice that ports a module adds a generator under `scripts/codegen/` writing `contracts/json/<module>_cases.json` from the Python functions, with a drift hook; Rust tests replay it. When the Python module is deleted, its last file is frozen under `native/<crate>/tests/goldens/` and its Python tests go with it, each with a ledger row |
+| Pure domain functions whose logic moves to Rust | the slice that ports a module adds a generator under `scripts/codegen/` writing `contracts/json/<module>_cases.json` from the Python functions, with a drift hook; Rust tests replay it. When the Python module is deleted, its last file is frozen under `engine/<crate>/tests/goldens/` and its Python tests go with it, each with a ledger row |
 | The fold, claims and `apply()` | no Python generator on the integration branch: R0x exports the oracle of `int/storage` once, frozen (decision 1: not extended) |
 | Route tests with fakes (`_curation_app.py` fixtures) | replaced by the family's differential cases and Rust handler tests; deleted with the Python route, each with a ledger row |
 | Service tests with fakes | become Rust unit tests of the ported logic |
 | Database-tier tests of a Python repository | ported to Rust tests behind the cargo feature `db` (testcontainers-modules, schema from section 3.3); schema and migration tests stay Python until R12 |
 | Live tier (`tests/live/`) | black-box over HTTP; must pass against the integration branch at every sweep, or be in the pending list (3.4). A slice edits a live test only for an intended change it lists, and moves a switched family's seeding to the HTTP seeder (3.6) |
 | Browser tier and vitest (`frontend/`) | unchanged except a listed frontend edit |
-| Codegen and ratchet tests | extended to `native/` (layering by crate, file size, naming leaks) |
+| Codegen and ratchet tests | extended to `engine/` (layering by crate, file size, naming leaks) |
 | Tests of Python workers that stay (18 section 2.3) | unchanged |
 
 Totals to account for, from the inventory: 10,157 offline tests, 5,936 test functions in
@@ -172,7 +172,7 @@ compared); key order; header case; the `server` header.
 
 Alembic owns the schema until R12 (18 section 3.2). `scripts/codegen/dump_schema.py` (R1j) runs
 `pg_dump --schema-only` on the harness database after `db-migrate` and writes
-`native/op_db/schema/head.sql` with the Alembic revision it holds in its first line. The coordinator
+`engine/crates/op_db/schema/head.sql` with the Alembic revision it holds in its first line. The coordinator
 runs it in the sweep and commits the result; a sweep step fails when the regenerated dump differs from
 the committed one. `op_db::testing` (R1j) starts PostgreSQL with testcontainers-modules 0.15.0, loads
 `head.sql`, then applies every `src/db/migrations/sql/00NN_*.sql` newer than that revision, so a lane's
@@ -253,7 +253,7 @@ or the record (R1b).
 
 **Goal.** Every early lane finds its crate ready, so no two lanes create the same crate.
 **Measurement.** Needs none. **Entry.** None.
-**Crate and files.** Adds to `native/Cargo.toml` `members`: `op_config`, `op_storage`, `op_media`,
+**Crate and files.** Adds to `engine/Cargo.toml` `members`: `op_config`, `op_storage`, `op_media`,
 `op_engine_client`, `op_db`, `op_jobs`, `op_ingest`, `op_api`, `op_server`, `op_upload_loadgen`.
 Each gets `Cargo.toml` (`[package]` fields `.workspace = true`, `[lints] workspace = true`) and
 `src/lib.rs` (or `src/main.rs` for the two binaries) with its crate documentation (what it will hold,
@@ -261,13 +261,13 @@ from section 2.2) and `#![forbid(unsafe_code)]`; `op_server`'s `main` refuses to
 built yet". `op_config` gets its one helper: `Env` (a snapshot of the process environment) with
 `get<T: FromStr>(key, default)` and `require<T>(key)`, returning a typed error that names the key, so
 every crate parses settings the same way. `scripts/codegen/check_layering.py` gains the crate rule
-over `cargo metadata` with section 2.2's table. `CLAUDE.md` gains the `native/` server crates in its
+over `cargo metadata` with section 2.2's table. `CLAUDE.md` gains the `engine/` server crates in its
 layout table.
 **Tests.** `op_config` unit tests (a missing key names itself; a bad value names key and value);
-`native/op_config/tests/workspace_features.rs`: round-trips an internally tagged enum and a struct
+`engine/crates/op_config/tests/workspace_features.rs`: round-trips an internally tagged enum and a struct
 with `#[serde(flatten)]`, both holding integers and floats, through serde_json under the workspace's
 unified features (18 Q3); the layering rule's test with a fixture metadata file.
-**Selective checks.** cargo gates on `native/`; `tests/` for `check_layering.py`.
+**Selective checks.** cargo gates on `engine/`; `tests/` for `check_layering.py`.
 **Owed.** Nothing beyond the sweep's cargo gates. **Go bar.** Gates green. If the feature test fails,
 the coordinator raises Q3 with plan 17 before R1a's error and wire modules land.
 **Deletes.** Nothing.
@@ -300,7 +300,7 @@ entries of R2a and R2b in 18b say so).
 **Goal.** The contract mechanism (code-first or contract-first, 18 section 2.4) is chosen on evidence
 before any route is ported.
 **Measurement.** It is M15. **Entry.** R0w merged.
-**Crate and files.** A scratch crate `native/spike_contract/` in the lane's worktree only: it is never
+**Crate and files.** A scratch crate `engine/crates/spike_contract/` in the lane's worktree only: it is never
 merged. It writes, both ways, the two discriminator schemas, two `prefixItems` schemas and three
 `const` fields of `contracts/openapi/curation.json` (the lane picks them with `jq` and lists them),
 compares each result with the committed schema by the normalised diff of 18 section 2.4, and times a
@@ -370,9 +370,9 @@ counts recorded. **Go bar.** Seeding twice gives `duplicate` for every photo the
 **Goal.** Uploads at the rate the cloud benchmark needs (about 520 MB/s of 20 MP photos) can be sent
 the way the browser sends them, and timed.
 **Measurement.** Needs none (it is the tool M10 and B1 to B4 use). **Entry.** R0w merged.
-**Crate and files.** `native/op_upload_loadgen/`: binary `op-upload-loadgen`. A closed loop of N
+**Crate and files.** `engine/crates/op_upload_loadgen/`: binary `op-upload-loadgen`. A closed loop of N
 in-flight requests over a list held in memory; each request is browser-shaped multipart built as a
-streamed body (hyper 1.12.0 client, `http-body-util` 0.1.5 `StreamBody`; both in `native/Cargo.lock`):
+streamed body (hyper 1.12.0 client, `http-body-util` 0.1.5 `StreamBody`; both in `engine/Cargo.lock`):
 `source`, `image_paths`, `run_id`, then the `images` parts, or the legacy order with `--field-order
 legacy`; packing by `--max-images` (default 128) and `--max-bytes` (default 512 MiB). Stamps: when the
 last frame of each part is taken by the connection (a client-side bound, stated as such in the row),
@@ -385,7 +385,7 @@ stamps.
 **Selective checks.** cargo gates. **Owed.** M10's rows (coordinator). **Go bar.** It sends at least
 600 MB/s of 20 MP photos to a sink on loopback (estimate of the need with margin), measured in the
 sweep. **Deletes.** Nothing.
-**Built (merged).** `native/op_upload_loadgen`, with unit tests and in-process tests against an axum
+**Built (merged).** `engine/crates/op_upload_loadgen`, with unit tests and in-process tests against an axum
 server. It speaks plain `http` only; a run against a TLS front needs the generator to gain TLS first. Owed to the sweep: the 600 MB/s loopback row
 against a sink the coordinator provides, and M10.
 
@@ -409,7 +409,7 @@ coordinator renders it from a database instead.
 **Tests.** The exporter's own test: re-reading the files reproduces the step-1 tests' expectations on
 a sample of 20 seeds.
 **Selective checks.** That test; hooks. **Owed.** Nothing. **Output.** The files and
-`0010_storage_record.sql`, which R1b commits under `native/op_domain/tests/goldens/` and
+`0010_storage_record.sql`, which R1b commits under `engine/crates/op_domain/tests/goldens/` and
 `src/db/migrations/sql/`. **Deletes.** Nothing (the step 1 is frozen, not extended).
 
 **Port note, text on objects.** The purge of text on objects keeps every claim id and sets the `text` of a
@@ -426,7 +426,7 @@ crate exists yet, so nothing is tested natively here.
 **Goal.** Every uploaded photo is stored once, organised by project and content, never half written,
 on local disk or in S3 by the same code, and can be erased with everything derived from it.
 **Measurement.** Needs none to start; M18 is measured in its sweep. **Entry.** R0w merged.
-**Crate and files.** `native/op_storage/`. Two merges.
+**Crate and files.** `engine/crates/op_storage/`. Two merges.
 
 R1s-1, the local half (R1u starts from it):
 
@@ -469,13 +469,13 @@ cache eviction at the cap.
 **Owed.** An S3-compatible server on loopback in the sweep: `make_durable` through `put_multipart_opts`
 with the checksum; M18's rows. **Go bar.** Owed tests green; M18 recorded (its number is a budget
 line, not a pass or fail). **Deletes.** Nothing.
-**Built (both merges done).** `native/op_storage` as above, with a local same-filesystem move that
+**Built (both merges done).** `engine/crates/op_storage` as above, with a local same-filesystem move that
 names a part by `link(2)` so it never replaces another file, and `make_durable` that `fsync`s the
 file and the directories it touched. Owed to the sweep: the two tests in
-`native/op_storage/tests/store/s3_tests.rs`, marked `#[ignore]`, which need an S3-compatible server
+`engine/crates/op_storage/tests/store/s3_tests.rs`, marked `#[ignore]`, which need an S3-compatible server
 and an existing bucket that supports conditional put (the command is in the file's header: the
 variables `OP_TEST_S3_ENDPOINT` and `OP_TEST_S3_BUCKET`, then `cargo test -p op_storage --test store
-s3_ -- --ignored`), and M18's rows. `tests/test_env_surface.py` reads `native/**/*.rs`: a variable
+s3_ -- --ignored`), and M18's rows. `tests/test_env_surface.py` reads `engine/**/*.rs`: a variable
 read through `op_config::Env` counts as read by code (decision 16), so a lane documents each new
 variable in `env.template` and adds no allowlist line.
 
@@ -504,7 +504,7 @@ the committed `contracts/openapi/*.json` stay the source of truth): the check of
 against the committed file, written once here for the first family and copied by every later one.
 The types are hand-written natural serde types; each family's Rust tests validate serialised
 samples and negative cases against the committed schema with the `jsonschema` crate (a
-dev-dependency; its licence, MIT-0, is added to `native/deny.toml` by the coordinator when the first
+dev-dependency; its licence, MIT-0, is added to `engine/deny.toml` by the coordinator when the first
 lane needs it); the sweep's Schemathesis response-conformance run (R0d's `--check-schema`) covers
 every operation of the family against the Rust server. Each family's slice also stops
 `export_api_contracts.py` from writing that family once Rust owns it. Of the older tools the
@@ -558,7 +558,7 @@ exclusive refusal; the listener reconnects and the poll covers a lost wake-up.
 100 rows claim each once; lease expiry with a killed runner; `NOTIFY` to claim latency; the
 statement-prepare test. **Go bar.** Owed green. **Deletes.** Nothing.
 **Built (merged, and proven on PostgreSQL 18 on the merged tree).**
-`native/op_db/schema/head.sql` (from `scripts/codegen/dump_schema.py`, with a fixed `pg_dump` restrict
+`engine/crates/op_db/schema/head.sql` (from `scripts/codegen/dump_schema.py`, with a fixed `pg_dump` restrict
 key so the dump is reproducible) holds the schema at revision `0009_ingest_retry_at`; the harness
 loads it into a PostgreSQL 18 container (`testcontainers`, started by image tag, not by digest). The
 database-tier tests of `op_jobs` (`db_tier.rs`: nine; `db_proofs.rs`: seven) and the harness's own
@@ -585,7 +585,7 @@ section 3.3).
 with the same plan and the same reading of the answer as the Python client.
 **Measurement.** Needs none. **Entry.** R0w merged.
 **Crate and files.** `op_engine_client`: `build.rs` generating the KServe client from the one proto
-copy `native/gpu_frame/proto` with protox (as `frame_engine_loadgen/build.rs` does); `codec` (the
+copy `engine/crates/gpu_frame/proto` with protox (as `frame_engine_loadgen/build.rs` does); `codec` (the
 BYTES-tensor pack and unpack, moved from `frame_engine_loadgen/src/client.rs`, which then imports it:
 18 Q5); `plan` (the plan JSON from the ingest profile, equal to `src/domain/frame_engine_wire.py`'s
 builder, checked against `contracts/json/frame_engine_plan_build_cases.json` from the new generator
@@ -608,7 +608,7 @@ codec move.
 **Owed.** One run against the native engine on a card in the first GPU hold after N3: the four-way
 ingest rows' answers equal the Python client's on `coco2k` (parsed fields). **Go bar.** Equal answers.
 **Deletes.** The codec functions in `frame_engine_loadgen/src/client.rs` (moved, not copied).
-**Built (merged).** `native/op_engine_client` with the modules named above plus `retry` (the policy of
+**Built (merged).** `engine/crates/op_engine_client` with the modules named above plus `retry` (the policy of
 `src/clients/frame_engine.py`: an overload is retried until the photo's 120 s deadline, an
 unavailable engine 3 times, nothing else; the engine's own failure text is never retried),
 `observer` and `settings` (`OP_FRAME_ENGINE_URL` and the pool sizes); the plan text is byte-equal
@@ -626,7 +626,7 @@ values today's code produces, and duplicates are found by the same sampled hash.
 **Measurement.** Needs none (M5 and M16 decide later whether ExifTool stays on the hot path and whether
 a fast path joins; the pool is needed either way). **Entry.** R0w merged.
 **Crate and files.** `op_media`: `imohash` (the port of 18 section 2.2 over `murmur3` 0.5.2, goldens
-`native/op_media/tests/goldens/imohash.json` from the new generator `scripts/codegen/imohash_goldens.py`
+`engine/crates/op_media/tests/goldens/imohash.json` from the new generator `scripts/codegen/imohash_goldens.py`
 over sizes around the sampling threshold and four times the sample size, and over the committed test
 images); `exiftool` (a pool of `exiftool -stay_open True -@ -` children, the arguments
 `src/clients/exiftool_client.py` passes today (`-fast -G -n` and the rest, listed at entry), one read
@@ -645,13 +645,13 @@ spread over the pool.
 **Selective checks.** cargo gates; the generators' drift.
 **Owed.** The pool against real ExifTool in the `op-server` image over `coco2k` and `setp200`: values
 equal to the Python reader on every file. **Go bar.** Equal values. **Deletes.** Nothing.
-**Built (merged).** `native/op_media`: `imohash` (bit-identical to Python on the goldens
+**Built (merged).** `engine/crates/op_media`: `imohash` (bit-identical to Python on the goldens
 `tests/goldens/imohash.json` over 89 images), `capture` (equal to the Python mapping
 on the recorded tag sets and the location-policy cases of `contracts/json/capture_cases.json`),
 `exiftool` (the pool, 20 tests on a fake ExifTool; one run against the real binary passed on the
 host). Settings: `OP_EXIFTOOL_BIN`, `OP_EXIFTOOL_POOL_SIZE`, `OP_EXIFTOOL_MAX_WAITING`,
 `OP_EXIFTOOL_QUEUE_WAIT_S`, `OP_EXIFTOOL_READ_TIMEOUT_S`. The pool starts each child through
-`setpriv --pdeathsig TERM --` (util-linux, `native/op_media/src/exiftool/child.rs`), so the
+`setpriv --pdeathsig TERM --` (util-linux, `engine/crates/op_media/src/exiftool/child.rs`), so the
 `op-server` image needs `util-linux` as well as ExifTool and Perl (R1a's Dockerfile). Deviations from the Python reader, accepted (decision 17): a path that could
 inject ExifTool arguments (empty, a line break or NUL byte, or a first character `-` or `#`) is
 refused (`ExifToolError::InvalidPath`); the Python client's `-echo4` is not used; an empty answer is
@@ -690,7 +690,7 @@ disk guard refuses below its threshold; a client that disconnects leaves no land
 **Selective checks.** cargo gates.
 **Owed.** Nothing alone; R1c's sweep runs it through the stack. **Go bar.** Its tests green.
 **Deletes.** Nothing.
-**Built (merged, not mounted).** `native/op_ingest` (`upload/`, `admission.rs`, `disk_space.rs`,
+**Built (merged, not mounted).** `engine/crates/op_ingest` (`upload/`, `admission.rs`, `disk_space.rs`,
 `settings.rs`) with in-process tests; its request-edge cases are generated from the Python route
 (`contracts/json/upload_validation_cases.json`, generator
 `scripts/codegen/upload_validation_cases.py`). The seam to the pipeline is the trait `PartSink`

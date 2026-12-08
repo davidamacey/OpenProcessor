@@ -74,10 +74,10 @@ first, then in the engine).
 ## 3. Today's media path, as the code runs (v0.7.0)
 
 - **Photo** [E, old: rust_gpu_crates_plan §4.1]: `src/clients/frame_engine.py` sends one KServe `ModelInfer`
-  per photo to `op-frame-engine` (`native/frame_engine`). The engine reads the file, decodes with nvJPEG
+  per photo to `op-frame-engine` (`engine/crates/frame_engine`). The engine reads the file, decodes with nvJPEG
   (`GpuHybrid`, else `Hybrid`; HEIC, JPEG 2000, JPEG XL, PNG, TIFF, PSD and SVG on the CPU in
-  `native/frame_engine/src/host/`, then one RGB upload), orients and colour-converts on the card, and its
-  kernels (`native/frame_engine/kernels/*.cu`, compiled by NVRTC at every start) write uint8 model inputs
+  `engine/crates/frame_engine/src/host/`, then one RGB upload), orients and colour-converts on the card, and its
+  kernels (`engine/crates/frame_engine/kernels/*.cu`, compiled by NVRTC at every start) write uint8 model inputs
   into a CUDA-IPC region. Round 1 (detector, PE frame, SCRFD, OCR det) and round 2 (PE crops, ArcFace, OCR
   rec, plate reader) go over gRPC to Triton, which gathers inputs into its own batch buffer and returns
   every output to the host. Host post-processing (YOLO settle, SCRFD anchors and NMS, alignment, DB boxes,
@@ -86,7 +86,7 @@ first, then in the engine).
 - **Models**: 16 `models/*/config.pbtxt`, all `platform: "tensorrt_plan"`, TensorRT 11.5.0.63. The v0.7.0
   lane c-triton trims instance counts, preloads only the encoder `OP_CORE_ENCODER` names, and shortens
   queue delays; `max_batch_size` is left for Rust.
-- **Video analysis**: `native/video_engine` (8,639 lines of C++ on DeepStream 9.2): NVDEC, `nvinfer`
+- **Video analysis**: `engine/video_engine` (8,639 lines of C++ on DeepStream 9.2): NVDEC, `nvinfer`
   YOLO26 FP16, NvDCF tracker (`configs/tracker_nvdcf_perf.yml`), stills, gRPC `op.video_engine.v1`. Image
   built locally only (DeepStream licence: no published benchmarks).
 - **Video playback and edits**: Celery jobs (`src/services/library/video/transcode.py`, clip, storyboard,
@@ -105,7 +105,9 @@ first, then in the engine).
 
 ### 4.1 Crates
 
-One cargo workspace `native/` (exact pins, edition 2024, Rust 1.100) plus the kernel sources in their own
+One cargo workspace `engine/` (exact pins, edition 2024, Rust 1.100; the layout follows the sibling: workspace
+root files in `engine/`, every crate in `engine/crates/<crate>/`, the C++ video engine in `engine/video_engine/`, and
+the `xtask` tool in `engine/xtask/`) plus the kernel sources in `engine/kernels/`, their own
 workspace on cuda-oxide's pinned nightly (the sibling transcription project's `engine/kernels/` pattern).
 **Generic leaf crates** know nothing of the product: no dependency on `frame_engine`, `op_*` or a wire
 type; their own README; `publish = false` until question 5 is answered. Licence AGPL-3.0-or-later unless
@@ -116,7 +118,7 @@ question 5 changes it; ported files keep their Apache-2.0 or MIT notice in `ATTR
 | `gpu_sched` | generic, CUDA-free | class queue (interactive, ingest, background) with fairness keys; admission answering `RESOURCE_EXHAUSTED` with a retry hint; `BatcherCore` (Triton dynamic-batcher semantics, §6.3); residency state machine | copy `ot-engine-core` (`queue`, `admission`, `class`) and `ot-engine-gpu/src/batcher.rs`; work unit renamed from audio seconds |
 | `gpu_parity` | generic, CUDA-free | tolerance file reader (classes `exact`, `one_rounding`, `accumulation_order`, `fused`, `fp32_reduction`, `probability`; 2x-of-three rule; a kernel with no row fails), scaled-excess metric, `.npy` reader, planted-defect helpers | extract from `ot-whisper::parity` and `ot-nn` `tests/kernel_numerics/` |
 | `gpu_kernels_ptx_sm75`, `_sm80`, `_sm120` | generated, `#![no_std]` | committed PTX per tier and exact cubins (80, 86, 89, 90 in sm80; 120 in sm120; 75 only if question 6 says yes), embedded with `include_bytes!`, no build.rs | the shape of `ot-nn-ptx-sm75`/`sm80` |
-| `native/kernels/op-nn-kernels` | kernel source, own workspace | `#[kernel]` Rust for cuda-oxide, one Cargo feature per area (`conv`, `yolo`, `attn`, `norm`, `ocr`, `frame`, `track`) | new, ported from the sources in 02_sources §C |
+| `engine/kernels/op-nn-kernels` | kernel source, own workspace | `#[kernel]` Rust for cuda-oxide, one Cargo feature per area (`conv`, `yolo`, `attn`, `norm`, `ocr`, `frame`, `track`) | new, ported from the sources in 02_sources §C |
 | `xtask` | tool | `cargo xtask kernels build|build-cubins|embeds|check [--rebuild]` in a pinned offline kernel-builder image; per-area hash manifests | copy `engine/xtask/src/kernels/`, `engine/docker/Dockerfile.kernel-builder` |
 | `gpu_nn` | generic | launchers and blocks: conv (implicit GEMM `mma.sync`, FP32 SIMT, 3xTF32, depthwise, uint8 first layer), pool, upsample, layer norm, softmax, rope, flash attention FP16, PSA attention, fused epilogues, top-k, NMS, DFL, arg-max; an f64/FP32 host reference for each | port `ot-nn` (`nattn`, `nconv`, `npool`), `ot-whisper` (`wenc_layernorm`, `wgelu_erf`, `wattn_enc_flash_f16`), yolo.cu kernels, speakrs conv layouts |
 | `gpu_runtime` | generic | device by PCI bus id; `EvictingGovernor` (leases, NVML shrink, never over-commit); typed pinned staging; content-addressed weight store (safetensors, sha256 per tensor); scratch arena and memory planner; registry with one runner thread per model; `Model` trait; cuBLASLt plan cache with persisted algorithms; CUDA graph per shape; fake backend for GPU-free tests | copy design of `ot-engine-gpu` (`governor`, `staging`, `registry`, `runner`, `select`, `nvml`, `fake.rs`); `pcm.rs` becomes an image tensor arena; on `cudakit` 0.3.0 |
@@ -132,7 +134,7 @@ question 5 changes it; ported files keep their Apache-2.0 or MIT notice in `ATTR
 | `op_segment`, `op_segmenter` | product | SAM 3 candidate building and polygons (library); axum service on `sam3rs` (binary) | new (S lanes) |
 | `sam3rs` | external | SAM 3 runtime, crates.io pinned | Apache-2.0 |
 
-**Not created:** no config crate (settings stay in `native/op_config` and `frame_engine/src/settings.rs`,
+**Not created:** no config crate (settings stay in `engine/crates/op_config` and `frame_engine/src/settings.rs`,
 GPU profiles in `config_templates/profiles/`); no proto crate (the frame engine's front and
 `contracts/json/frame_engine_v1.json` exist); no playback crate (section 6.10).
 
@@ -282,7 +284,7 @@ The front already serves `ServerLive`, `ServerReady`, `ModelReady`, `ModelMetada
 `frame_engine`. Phase 4/5 add `ModelInfer` for tensor models (text towers; Triton's binary layout),
 `RepositoryIndex`, `RepositoryModelLoad`, `RepositoryModelUnload`, `ModelConfig` and a `ModelStatistics`
 subset; every other call answers `UNIMPLEMENTED`. `models/<name>/config.pbtxt` is parsed with
-`prost-reflect` text format against the vendored `model_config.proto` (`native/gpu_frame/proto/`); a set
+`prost-reflect` text format against the vendored `model_config.proto` (`engine/crates/gpu_frame/proto/`); a set
 field outside the subset refuses the model; a golden test parses every tracked config. Each model version
 is `models/<name>/<version>/model.safetensors` plus `model.json` (architecture, scale, input shape, class
 names: identity is the name, precision per tensor, sha256 of file and of every tensor, source file sha256,
@@ -301,7 +303,7 @@ passing verification and whose hashes match (fail closed, naming both hashes).
   `OP_FRAME_ENGINE_MODEL_DIR`, `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`,
   `OP_MODEL_PRELOAD`, `OP_MODEL_ON_DEMAND`, `OP_MODEL_IDLE_UNLOAD_S`.
 - Retired at the switch (into `src/config/retired_env.py` with "removed:" messages, refused by the
-  engine through `native/op_config/src/retired.rs`): `OP_FRAME_ENGINE_TRITON_URL`,
+  engine through `engine/crates/op_config/src/retired.rs`): `OP_FRAME_ENGINE_TRITON_URL`,
   `OP_FRAME_ENGINE_TRITON_CHANNELS`, `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`,
   `OP_FRAME_ENGINE_TRITON_DEVICE_ID`, `OP_FRAME_ENGINE_TRANSPORT`, `OP_TRITON_PRELOAD`,
   `OP_TRITON_ON_DEMAND`, `OP_TRITON_IDLE_UNLOAD_S`, and `OP_TRITON_URL`, `OP_TRITON_HTTP_URL`,
@@ -329,7 +331,7 @@ file -> demux (mp4-atom; MP4/MOV with Annex-B; WebM/Ogg for the codecs accepted 
 ```
 
 K slots, `fresh_slots`, `solo`, seek-based resume and today's closed refusal codes are kept behind the
-unchanged `native/video_engine/proto/video_engine_v1.proto`, now served by tonic from `frame_engine`. The
+unchanged `engine/video_engine/proto/video_engine_v1.proto`, now served by tonic from `frame_engine`. The
 tracker is written from NVIDIA's published Gst-nvtracker documentation and the papers it builds on (SORT,
 DeepSORT, correlation filters), with black-box output comparison: **no disassembly of DeepStream
 binaries**. `gpu_track` reads the keys `tracker_nvdcf_perf.yml` sets so today's values carry over. One
@@ -364,7 +366,7 @@ cuBLAS reproducibility holds only for the same architecture, library version and
 | Rung | Compared | Reference | Bar |
 |---|---|---|---|
 | 1 around the model | decode, orientation, colour, letterbox, model input tensors, NMS, anchor decode, DB, Clipper, CTC, alignment, L2 norm, arg-max, YOLO top-k decode | Python functions via `scripts/codegen/frame_engine_*_goldens.py` and plan 17 capture tools | **bit-identical** (true today; kept) |
-| 2 per kernel | every new kernel, several shapes incl. odd sizes | FP32/f64 host reference in Rust plus host emulation of the kernel as written | per-kernel row in `native/kernels/tolerances.toml` (classes of §4.1, 2x the largest of device agreement, emulation and reference error); `exact` kernels to the bit; planted defects fail by at least 2x |
+| 2 per kernel | every new kernel, several shapes incl. odd sizes | FP32/f64 host reference in Rust plus host emulation of the kernel as written | per-kernel row in `engine/kernels/tolerances.toml` (classes of §4.1, 2x the largest of device agreement, emulation and reference error); `exact` kernels to the bit; planted defects fail by at least 2x |
 | 3 per model FP32 | our FP32 forward (TF32 off, fixed cuBLASLt algorithm) | frozen golden: ONNX Runtime CPU FP32 (`intra_op_num_threads=1`, `ORT_DISABLE_ALL`) on the exact ONNX each TensorRT plan is built from (uint8-prefixed), with extra outputs at module cut points; PyTorch FP32 checks the export where a checkpoint exists | per family below; plus **our FP32 outputs bit-identical between two runs and between batch 1 and 8 (BI-1)** |
 | 4 product FP16 | our FP16 runtime through the engine on real photos | v0.7.0 Triton through `Routed`, same photos, same hold; floor = Triton against Triton | `precision` profile of `scripts/bench/parity_gates.json` (P-box, P-item, P-pe-p01, P-pe-median, P-pew-*, P-clip, P-face, P-ocr) plus the family bars of §9.3 and ground truth |
 
@@ -412,8 +414,8 @@ section 10. Lanes list owed GPU rows; nothing is measured twice.
 
 | Phase | Work | Exit gate |
 |---|---|---|
-| **0 Ground** | workspace on `cudakit::cudarc`; `gpu_parity`; `xtask` and kernel-builder image; `native/kernels/` skeleton and tolerance file; layering rows and `--crate-externals`; `scripts/native_parity/`; L0 inventory; converter framework | frame-engine goldens green after the move; layering red on a planted edge; `xtask kernels check --rebuild` byte for byte; ORT golden reproduces byte for byte; gate script fails on a missing metric |
-| **1 Runtime core** | `gpu_sched`, `gpu_runtime`, `gpu_nn` base, PTX crates; frame-engine `.cu` kernels built offline with `gpu_frame`'s NVRTC options (C3), NVRTC removed; `frame_engine/src/models/` with a stub model; nvJPEG lane cap and hardware-backend probe | batcher property tests; governor and OOM-once on the fake backend; **offline cubins byte-identical to run-time NVRTC on sm_86 and every `native/frame_engine/tests/golden_*.rs` green**; image without NVRTC starts |
+| **0 Ground** | workspace on `cudakit::cudarc`; `gpu_parity`; `xtask` and kernel-builder image; `engine/kernels/` skeleton and tolerance file; layering rows and `--crate-externals`; `scripts/native_parity/`; L0 inventory; converter framework | frame-engine goldens green after the move; layering red on a planted edge; `xtask kernels check --rebuild` byte for byte; ORT golden reproduces byte for byte; gate script fails on a missing metric |
+| **1 Runtime core** | `gpu_sched`, `gpu_runtime`, `gpu_nn` base, PTX crates; frame-engine `.cu` kernels built offline with `gpu_frame`'s NVRTC options (C3), NVRTC removed; `frame_engine/src/models/` with a stub model; nvJPEG lane cap and hardware-backend probe | batcher property tests; governor and OOM-once on the fake backend; **offline cubins byte-identical to run-time NVRTC on sm_86 and every `engine/crates/frame_engine/tests/golden_*.rs` green**; image without NVRTC starts |
 | **2 Detection** | `yolors` Y0 to Y3 (Y-spike in W0 first) | rungs 1 to 4 on YOLO26 s and the plate detector; BI-1; COCO mAP within 0.3; sanitizer clean; YOLO26 s VRAM row |
 | **3 ViT family** | `vit_rs`: PE 336/224, plate reader | rung 3 cosine 0.99999 FP32; rung 4 P-pe-*, P-pew-*; stored-vector min cosine 0.999; retrieval recall; PE VRAM row |
 | **4 Remaining** | `yolors` Y4, `faces_rs`, `ppocr_rs`, `vit_rs` MobileCLIP and text towers, tensor front | each family's rungs 2 to 4 and ground truth (§9.3); **both encoders native** (owner: PE and MobileCLIP fully usable) |

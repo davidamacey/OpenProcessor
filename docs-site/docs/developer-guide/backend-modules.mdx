@@ -40,7 +40,7 @@ enforces, with no baseline.
 6. `src/tasks` imports no router and no HTTP library. `src/tasks/runtime/` is a leaf layer: it imports only
    `src.db`, `config`, `domain`, `utils` and itself, so the trainer, export and evaluator images carry
    it without FastAPI or torch, and anything outside `src/tasks/` may import it and no other task module.
-7. Nothing imports `frame_engine`: the engine is the Rust build in `native/frame_engine/` and Python
+7. Nothing imports `frame_engine`: the engine is the Rust build in `engine/crates/frame_engine/` and Python
    reaches it over gRPC through `src/domain/frame_engine_wire.py`.
 8. `src/services/sharing/` never imports a knowledge-graph repository, so a share cannot read a
    relation that names people.
@@ -48,7 +48,7 @@ enforces, with no baseline.
 
 ## The path of a request
 
-1. **Front.** The Rust `api` forwards to `api-py` (`native/op_api/src/forward/`).
+1. **Front.** The Rust `api` forwards to `api-py` (`engine/crates/op_api/src/forward/`).
 2. **Dependencies.** `create_app` installs `authenticate` and `enforce_file_cap` on every router.
    `authenticate` (`src/core/auth.py`) turns a session cookie or an `op_<prefix>_<secret>` bearer
    key into a `Principal`; a route with no entry in `ROUTE_ACCESS` (`src/routers/_access.py`) is
@@ -103,7 +103,7 @@ job runner reads the same table.
 | A core route | `src/routers/<capability>.py`, then its service in `src/services/` |
 | A curation route | `src/routers/curation/<name>.py` and `src/services/curation/` |
 | A library feature | `src/routers/curation/library_*.py`, `src/services/library/`, `src/tasks/library_*.py` |
-| A table or column | `src/db/models/`, a revision under `src/db/migrations/versions/`, then `native/op_db/schema/head.sql` (see [data model](./data-model.mdx)) |
+| A table or column | `src/db/models/`, a revision under `src/db/migrations/versions/`, then `engine/crates/op_db/schema/head.sql` (see [data model](./data-model.mdx)) |
 | A claim kind or fold rule | `src/domain/claim_kinds.py`, `claim_payloads.py`, `fold*.py` |
-| An engine plan field | `src/domain/frame_engine_wire.py`, `native/frame_engine/src/wire/`, `contracts/json/frame_engine_v1.json` |
+| An engine plan field | `src/domain/frame_engine_wire.py`, `engine/crates/frame_engine/src/wire/`, `contracts/json/frame_engine_v1.json` |
 | A setting | `src/config/`, `env.template`, the [configuration pages](../configuration/basic.mdx) |

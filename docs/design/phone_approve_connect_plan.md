@@ -91,9 +91,9 @@ gains `device_pairing_approved` and `device_pairing_denied`. Plan tests: `tests/
   choice), `tests/phone/test_device_pairing.py` (`-m db`: a used code, an expired code, a denied pairing, a
   second claim, a wrong verifier, approval needing step-up, another person's pairing being invisible,
   `slow_down`, no secret in logs or audit rows, the key being revocable).
-- Rust phone core (shared by both apps through the FFI): `native/op_phone_core/src/wire.rs` (the payloads),
+- Rust phone core (shared by both apps through the FFI): `engine/crates/op_phone_core/src/wire.rs` (the payloads),
   `src/client/devices.rs` and `src/client/mod.rs` (preview, claim and token routes), and a stub test in
-  `native/op_phone_core/tests/net/client.rs`; then the FFI records in `native/op_phone_ffi/src/records.rs`.
+  `engine/crates/op_phone_core/tests/net/client.rs`; then the FFI records in `engine/crates/op_phone_ffi/src/records.rs`.
 - iOS: `phone/ios/Cropwright/Support/ServerAddress.swift` (`ConnectPayload.pairing`),
   `phone/ios/Cropwright/Connect/ConnectView.swift` (confirm screen, waiting state, the "Sign in instead"
   fallback), and tests in `phone/ios/CropwrightTests/ConnectTests.swift`. Build and run unit tests only, on the

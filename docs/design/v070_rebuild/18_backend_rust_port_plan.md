@@ -4,7 +4,7 @@
 |---|---|
 | Status | plan, revision 1 (2026-11-15), brought in step on 2026-11-16 with the coordinator's decisions 14 to 20 (contract-first, one owner per landing file, the env-surface test reading Rust, the metadata reader's deviations, one TLS stack, the derived-file cache, the closed API capacity rows), the labelling plan's changes (16a sections 4 and 5) and what stage 0 built. Revision 0 (`5763a2d04`) reworked after an independent review (4 blocker, 9 major, 9 minor findings) and the coordinator's 13 decisions; section 13 traces every finding and decision to the text that now answers it. Covers roadmap gaps G5 (core routes on the engine and the record) and G14 (deploy, the parts this port changes) of [14](14_roadmap.md) |
 | Companions | [18a_backend_rust_port_slices.md](18a_backend_rust_port_slices.md): how a slice runs, the Cargo workspace and crates, the test and parity rules, and the slices that start now, each complete. `18b_backend_rust_port_later_slices.md`: the slices after the record exists, the mapping from the storage slices of plan 15c to this plan, and the traceability tables |
-| Code base read | `int/b4-stateless` at `7614a8648` (this worktree); `int/storage` at `0d9412024` (plans 15b, 15c, the Python step 1); `int/native` at `1a3311290` (the `native/` workspace of plan 17). API facts come from the port inventory of 2026-11-15 (gitignored, `artifacts_local/speed_1113/api_port/inventory.md`); its "inferred" rows are used only where re-read in code or marked as hypotheses |
+| Code base read | `int/b4-stateless` at `7614a8648` (this worktree); `int/storage` at `0d9412024` (plans 15b, 15c, the Python step 1); `int/native` at `1a3311290` (the `engine/` workspace of plan 17). API facts come from the port inventory of 2026-11-15 (gitignored, `artifacts_local/speed_1113/api_port/inventory.md`); its "inferred" rows are used only where re-read in code or marked as hypotheses |
 | Numbers | every number names its source; estimates say "estimate". "Capacity rows" = the partial grid of 2026-11-15 (gitignored `artifacts_local/speed_1113/api_capacity/results.md`, `summary_w8_partial.txt`). "Ingest timeline" = gitignored `artifacts_local/speed_1113/ingest_timeline/timeline_clean.md`. Measurement ids M1 to M18 are this plan's (section 8); the storage measurements of plan 15b section 13 are written "15b M1" and so on |
 | Not in scope | the engine's internals (plan 17), the storage schema and its design (plans 15, 15a, 15b, 15c: kept as design, section 3.2), the cluster, label and train logic (plan 16), the gallery's views (photo-library plans), authentication |
 
@@ -124,18 +124,18 @@ one card plan C at 70/s fits in 24 cores; two cards plan C at 140/s needs 27 to 
 | Search | SQL on the record (gate A) and the vector index gate B picks; if gate A or B keeps OpenSearch as a derived store, the `opensearch` crate 2.4.0 | no OpenSearch code is ported before gates A and B decide (R2b, 18b) |
 | Contract | contract-first: the committed `contracts/openapi/*.json` are the source of truth and hand-written serde types are checked against them (decided by the spike M15; section 2.4) | decision 14 |
 | Metrics, logs | prometheus-client 0.26.0 (as the engine), same metric names and labels as today; tracing 0.1.44 with tracing-subscriber 0.3.23 JSON output, same field names (`request_id`) | |
-| Workspace | one Cargo workspace, `native/`, engine and server crates side by side; the crate list, owners and rules are in 18a section 2 | 18a section 2.1 gives the reasons |
+| Workspace | one Cargo workspace, `engine/`, engine and server crates side by side; the crate list, owners and rules are in 18a section 2 | 18a section 2.1 gives the reasons |
 
 ### 2.2 Library choices, each against its alternative
 
 Versions are the latest stable on 2026-11-15, read from the crates.io records
 (`https://crates.io/api/v1/crates/<name>`) or the docs.rs page named, pinned exactly in
-`native/Cargo.lock` as plan 17 does. `cargo deny` with plan 17's allow list (`native/deny.toml`) is
+`engine/Cargo.lock` as plan 17 does. `cargo deny` with plan 17's allow list (`engine/deny.toml`) is
 the licence proof at each lane's first commit.
 
 | Need | Choice | Alternatives and why not | Documentation read |
 |---|---|---|---|
-| HTTP server | axum 0.8.9, tower-http 0.7.1 (request id, CORS, trace, body limit, timeouts), hyper-util 0.1.21 (already in `native/Cargo.lock`) | actix-web 4.19.0 brings its own runtime model and middleware; axum uses `tower::Service`, the stack tonic already uses for the engine client | https://docs.rs/axum/0.8.9/axum/ |
+| HTTP server | axum 0.8.9, tower-http 0.7.1 (request id, CORS, trace, body limit, timeouts), hyper-util 0.1.21 (already in `engine/Cargo.lock`) | actix-web 4.19.0 brings its own runtime model and middleware; axum uses `tower::Service`, the stack tonic already uses for the engine client | https://docs.rs/axum/0.8.9/axum/ |
 | Streaming uploads | `axum::extract::Multipart` (`next_field`, then `Field::chunk()` per part); `DefaultBodyLimit::disable()` on the upload route only, replaced by tower-http's `RequestBodyLimitLayer` at the served byte cap and its `RequestBodyTimeoutLayer` as the idle-body limit (its deadline resets per frame) | buffering extractors stop at 2 MB by default and hold the body in memory | https://docs.rs/axum/0.8.9/axum/extract/multipart/struct.Multipart.html ; https://docs.rs/tower-http/0.7.1/tower_http/timeout/index.html |
 | CPU-bound work in the server | a dedicated rayon 1.12.0 pool, results back through a oneshot channel | `spawn_blocking`: tokio recommends "a separate thread pool dedicated to CPU bound tasks", naming rayon | https://docs.rs/tokio/1.54.1/tokio/index.html |
 | PostgreSQL | tokio-postgres 0.7.18 (pipelining "when futures are polled concurrently"), deadpool-postgres 0.14.2, pgvector 0.4.2. Vector bulk loads: `COPY` into an `ON COMMIT DROP` temporary table, then one `INSERT ... SELECT`, because `COPY FROM` is refused on tables with row-level security (15a section 1) | sqlx 0.9.0's checked `query!` macros need a database or a committed `.sqlx` directory at build time; lanes run no database. A database-tier test prepares every registered statement instead (section 7) | https://docs.rs/tokio-postgres/0.7.18/tokio_postgres/ ; https://docs.rs/sqlx/0.9.0/sqlx/macro.query.html |
@@ -143,13 +143,13 @@ the licence proof at each lane's first commit.
 | Row-level security | a `ProjectTx` type: repositories of project tables take `&mut ProjectTx`, made only by `project_tx(pool, project)`, which sets the scope as `src/db/session.py` does; the pool is private to `op_db` so a handler cannot open a bare transaction | a runtime check per call can be forgotten; a type cannot | (pattern; PostgreSQL row security as 02a and 15 R10) |
 | Job queue | our own runner on the existing tables (section 2.5) | section 2.5's library table | https://www.postgresql.org/docs/18/sql-select.html (`SKIP LOCKED`) |
 | Object storage | object_store 0.14.2 (MIT or Apache-2.0, 2026-09-15): `LocalFileSystem::new_with_prefix` and `AmazonS3Builder` (`with_endpoint` for S3-compatible servers, `with_allow_http` for a local test server, `with_url` for Cloudflare R2, `with_checksum_algorithm` for an integrity check on upload, `with_conditional_put`). "All operations are atomic, and readers cannot observe partial and/or failed writes"; `put_multipart_opts` writes "without buffering the entire object in memory"; `PutMode::Create` fails with `AlreadyExists` on an existing object; `Path::parse` refuses `.`, `..`, empty segments and control characters. `LocalFileSystem` follows symlinks that leave its root, so the key layout never creates one and local read paths are checked (section 4.4). The 0.13 upgrade guide renamed `copy`, `rename` and `delete` to `copy_opts`, `rename_opts` (default: copy, then delete) and `delete_stream`; the lane reads it | `aws-sdk-s3` 1.159.0 (Apache-2.0): S3 only, a second mechanism for the local store; cap-std 4.0.3: local only. Decision 4: one interface | https://docs.rs/object_store/0.14.2/object_store/ ; https://docs.rs/object_store/0.14.2/object_store/aws/struct.AmazonS3Builder.html ; https://docs.rs/object_store/0.14.2/object_store/local/struct.LocalFileSystem.html ; https://docs.rs/object_store/0.14.2/object_store/path/struct.Path.html ; https://docs.rs/object_store/0.14.2/object_store/enum.PutMode.html |
-| Content hash on write | SHA-256 while streaming, `sha2` 0.11.1 (already pinned in `native/Cargo.lock`); the host's Haswell CPUs have no SHA instructions, so M18 measures the cost at 20 MP | BLAKE3 is faster in software but 15a's `photos.content_sha256` is SHA-256 | https://docs.rs/sha2/0.11.1/sha2/ |
+| Content hash on write | SHA-256 while streaming, `sha2` 0.11.1 (already pinned in `engine/Cargo.lock`); the host's Haswell CPUs have no SHA instructions, so M18 measures the cost at 20 MP | BLAKE3 is faster in software but 15a's `photos.content_sha256` is SHA-256 | https://docs.rs/sha2/0.11.1/sha2/ |
 | Duplicate probe | a port of py-imohash (about 30 lines: 16 KiB samples at start, middle and end, MurmurHash3 x64 128, size as a varint over the first bytes), checked against goldens from the Python `imohash` on the standard lists; `murmur3` 0.5.2 (MIT or Apache-2.0, last release 2022-10-10) for the hash, or a port of the reference function if the goldens disagree | the `imohash` crate 0.1.2 (last release 2024-08-28, about 10,000 downloads): the port is the default | https://crates.io/api/v1/crates/murmur3 ; https://crates.io/api/v1/crates/imohash |
-| ExifTool | a driver for `exiftool -stay_open True -@ -` by path, written here (about 200 lines, estimate), as `src/clients/exiftool_client.py` is today | `exiftool` 0.3.1 and other wrappers have few users. `exiftool-rs` 1.0.0 (2026-10-30, GPL-3.0-or-later: compatible with AGPL, but outside `native/deny.toml`'s allow list, so an explicit `cargo deny` exception would be needed) is not chosen | https://crates.io/api/v1/crates?q=exiftool |
+| ExifTool | a driver for `exiftool -stay_open True -@ -` by path, written here (about 200 lines, estimate), as `src/clients/exiftool_client.py` is today | `exiftool` 0.3.1 and other wrappers have few users. `exiftool-rs` 1.0.0 (2026-10-30, GPL-3.0-or-later: compatible with AGPL, but outside `engine/deny.toml`'s allow list, so an explicit `cargo deny` exception would be needed) is not chosen | https://crates.io/api/v1/crates?q=exiftool |
 | Capture fast path (candidate, M16) | kamadak-exif 0.6.2 (BSD-2-Clause, 2026-11-05): reads Exif "directly from some image formats including TIFF, JPEG, HEIF, PNG, and WebP" through `Reader::read_from_container`; time, GPS, orientation and camera tags on JPEG. Accepted only if M16 shows equal values to ExifTool on the corpus; ExifTool stays for the formats and tags the fast path does not cover | nom-exif 3.8.0: licence "non-standard" on crates.io | https://docs.rs/kamadak-exif/0.6.2/exif/ |
 | Text tokens for text search | tokenizers 0.23.2, checked token for token against today's tokenizer | | https://crates.io/api/v1/crates/tokenizers |
 | HTTP clients (segmenter, VLM, model-server HTTP) | reqwest 0.13.5 | | https://crates.io/api/v1/crates/reqwest |
-| TLS (S3, PostgreSQL, a cloud VLM endpoint) | one stack: rustls 0.23.46 with the ring provider (`object_store` with its `aws-base`, `reqwest` and `ring` features and reqwest's `rustls-no-provider`; `tokio-postgres-rustls` 0.14.0 for the database), the provider installed once by `op_config::install_tls_provider`; roots from the platform verifier, or the file `OP_DB_SSLROOTCERT` names for the database. `native/deny.toml` checks only the two targets we ship (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`); no licence is added for it | no system OpenSSL (a libssl in every image and a second stack beside the engine's), no aws-lc (its `aws-lc-sys` build and the OpenSSL-licence text it carries) | https://docs.rs/rustls/0.23.46/rustls/crypto/struct.CryptoProvider.html#method.install_default (decision 18) |
+| TLS (S3, PostgreSQL, a cloud VLM endpoint) | one stack: rustls 0.23.46 with the ring provider (`object_store` with its `aws-base`, `reqwest` and `ring` features and reqwest's `rustls-no-provider`; `tokio-postgres-rustls` 0.14.0 for the database), the provider installed once by `op_config::install_tls_provider`; roots from the platform verifier, or the file `OP_DB_SSLROOTCERT` names for the database. `engine/deny.toml` checks only the two targets we ship (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`); no licence is added for it | no system OpenSSL (a libssl in every image and a second stack beside the engine's), no aws-lc (its `aws-lc-sys` build and the OpenSSL-licence text it carries) | https://docs.rs/rustls/0.23.46/rustls/crypto/struct.CryptoProvider.html#method.install_default (decision 18) |
 | Graph and assignment (near-duplicate groups, lineage) | petgraph 0.8.3 (MIT or Apache-2.0: connected components, union-find); pathfinding 4.16.0 (Apache-2.0 or MIT: `kuhn_munkres_min`, the Hungarian method; weights must be `Ord`, so float costs are scaled to integers, checked against SciPy's `linear_sum_assignment` on recorded inputs) | | https://crates.io/api/v1/crates/petgraph ; https://docs.rs/pathfinding/4.16.0/pathfinding/kuhn_munkres/fn.kuhn_munkres.html |
 | k-means and kNN at scale | k-means: `op_numeric` (plan 16a L16-1): our own spherical Lloyd's loop on faer products on the CPU, behind a whole-fit interface; a GPU backend (cuBLAS through cudarc in `gpu_frame`) only if plan 16's B2 needs it. linfa-clustering 0.8.1 is not today's algorithm (L2 distance, no re-normalisation). The exact all-pairs top-k kinds: decided by M13 | section 2.3 | plan 16a section 2 for the pages read; review evidence, section 2.3 |
 | Tests | proptest 1.12.0; testcontainers-modules 0.15.0 (PostgreSQL) for the database tier | cargo-fuzz needs nightly, against the pinned stable toolchain | https://crates.io/api/v1/crates/proptest |
@@ -187,7 +187,7 @@ discriminator works only on untagged enums. So the committed `contracts/openapi/
 of truth, frozen per family at its switch (the FastAPI generator stops writing a family when Rust owns
 it). Rust wire types are hand-written natural serde types, checked three ways: (a) in each family's
 Rust tests, serialised samples and negative cases are validated against the committed schema with the
-`jsonschema` crate (a dev-dependency; its transitive licence, MIT-0, is added to `native/deny.toml` by
+`jsonschema` crate (a dev-dependency; its transitive licence, MIT-0, is added to `engine/deny.toml` by
 the coordinator when the first lane needs it: MIT-0 is MIT without the attribution duty); (b) in the
 sweep, Schemathesis's response-schema conformance on every operation of the family against the Rust
 server (R0d's runner generates cases for every operation and checks answers with `--check-schema`);
@@ -295,7 +295,7 @@ Rust database tests get the schema from a committed dump (18a section 3.3).
 ### 3.3 Windows: what does not work when, and what the full sweep runs against
 
 The Rust slices merge into one integration branch for the programme (question Q1: `int/native`, which
-holds the engine and the server in the workspace `native/`). The reference stack is `int/b4-stateless`
+holds the engine and the server in the workspace `engine/`). The reference stack is `int/b4-stateless`
 at a pinned commit.
 
 | Window | On the integration branch, works | On the integration branch, does not work | The full sweep (once per large merge) runs |
@@ -558,13 +558,13 @@ below is built by this plan.
 ## 7. Gates for Rust code
 
 Plan 17 section 3.1 applies unchanged, as it stands on `int/native` today: `cargo fmt`, `cargo clippy
--D warnings` with the workspace lints of `native/Cargo.toml` (`missing_docs`, `unsafe_op_in_unsafe_fn`,
+-D warnings` with the workspace lints of `engine/Cargo.toml` (`missing_docs`, `unsafe_op_in_unsafe_fn`,
 rustdoc broken and private intra-doc links, `allow_attributes` and `allow_attributes_without_reason`
 denied so every suppression is an `#[expect(.., reason = "..")]`, `cognitive_complexity` at 15,
-`too_many_lines` at 100, `too_many_arguments` at 7 from `native/clippy.toml`, `unwrap_used` denied
+`too_many_lines` at 100, `too_many_arguments` at 7 from `engine/clippy.toml`, `unwrap_used` denied
 outside tests, `missing_errors_doc`, `missing_panics_doc`), `cargo doc` with warnings denied, `cargo
 test` with no GPU and no network, `cargo deny` licences, bans, sources (advisories at pre-push), the
-jscpd duplication check over `native/**/*.rs`, the file-size ratchet, Dependabot. The server adds:
+jscpd duplication check over `engine/**/*.rs`, the file-size ratchet, Dependabot. The server adds:
 
 | Gate | Rule |
 |---|---|
@@ -572,7 +572,7 @@ jscpd duplication check over `native/**/*.rs`, the file-size ratchet, Dependabot
 | Layering | `scripts/codegen/check_layering.py` gains a rule over `cargo metadata` that holds 18a section 2.2's dependency table |
 | Contract drift | for families still generated by FastAPI, the drift hooks regenerate and compare; for a family Rust owns, its tests check the Rust types against the frozen file (section 2.4); stale fails |
 | Breaking changes | `oasdiff breaking` of a hand-edited contract file against the integration head; anything outside the slice's intended-change file fails |
-| Settings surface | `tests/test_env_surface.py` reads `native/**/*.rs` as well: an `OP_*` variable read through `op_config::Env` counts as read by code, and every one must be documented in `env.template` (decision 16); a lane adds no allowlist line for a Rust-read variable |
+| Settings surface | `tests/test_env_surface.py` reads `engine/**/*.rs` as well: an `OP_*` variable read through `op_config::Env` counts as read by code, and every one must be documented in `env.template` (decision 16); a lane adds no allowlist line for a Rust-read variable |
 | Case contracts | the fold cases, plan-build cases, capture goldens and every other generated case file replayed by Rust tests; drift fails |
 | Statements | a database-tier test prepares every statement of the registry against the head schema (wave sweep) |
 | Property tests | the fold (any order of machine writes around a claim gives the same row), the filter grammar, the cursor codec, local key resolution (no key leaves its root) |
@@ -642,11 +642,11 @@ frontend beyond the edits named per slice; video; the desktop application; orche
 
 | # | Question | Recommended answer |
 |---|---|---|
-| Q1 | The integration branch for the Rust slices | Answered 2026-11-15: `int/native`; there is no `int/rust` branch. Engine and server share the workspace `native/`; the reference stack is `int/b4-stateless` at a pinned commit |
+| Q1 | The integration branch for the Rust slices | Answered 2026-11-15: `int/native`; there is no `int/rust` branch. Engine and server share the workspace `engine/`; the reference stack is `int/b4-stateless` at a pinned commit |
 | Q2 | Decision 4 asks for "shared-file reference counts"; 15a (binding) has no counter table, and per-project keys leave sharing only inside a project | a reference check by query over the erasure catalogue's file-key columns under the imohash advisory lock (section 4.5); a stored counter would be a 15a schema change |
-| Q3 | `frame_engine` enables serde_json's `arbitrary_precision` and `preserve_order` features (`native/frame_engine/Cargo.toml`); Cargo unifies features across the packages of one build, so `cargo test --workspace` builds the server with them too | R0w adds a test that round-trips an internally tagged enum and a `flatten` struct with numbers. Result: it failed, so the engine's plan reader is its own and the features are gone; one workspace stands (18a section 2.1) |
+| Q3 | `frame_engine` enables serde_json's `arbitrary_precision` and `preserve_order` features (`engine/crates/frame_engine/Cargo.toml`); Cargo unifies features across the packages of one build, so `cargo test --workspace` builds the server with them too | R0w adds a test that round-trips an internally tagged enum and a `flatten` struct with numbers. Result: it failed, so the engine's plan reader is its own and the features are gone; one workspace stands (18a section 2.1) |
 | Q4 | SHA-256 of every upload on a host with no SHA instructions | keep it (decision 4) and record M18; if it exceeds the B1 budget at 20 MP, the owner chooses between a faster content hash (a 15a column change) and the cost |
-| Q5 | The engine-client lane shares one BYTES-tensor codec with `frame_engine_loadgen` (an edit of `native/frame_engine_loadgen/src/client.rs`, plan 17's crate) | yes, in one commit, with plan 17 lanes holding that file for that wave (18a section 2.3); the engine's own decoder stays separate on purpose |
+| Q5 | The engine-client lane shares one BYTES-tensor codec with `frame_engine_loadgen` (an edit of `engine/crates/frame_engine_loadgen/src/client.rs`, plan 17's crate) | yes, in one commit, with plan 17 lanes holding that file for that wave (18a section 2.3); the engine's own decoder stays separate on purpose |
 
 ## 12. Items for plan 17 (decision 6: written here, plan 17 is not edited)
 
@@ -654,7 +654,7 @@ frontend beyond the edits named per slice; video; the desktop application; orche
 |---|---|
 | Read the photo by key (phase N2) | an optional input beside `IMAGE` (as `BOXES` is optional in protocol version 1), or a protocol revision: plan 17 decides. It names a landing or source key and the content claim (size, imohash); the engine resolves it under configured read-only roots, answers new statuses for a missing or changed file and plan faults for an unknown root or bad key, in the generator of `contracts/json/frame_engine_v1.json` and the plan cases. Compose mounts the landing zone and source roots read-only into `frame-engine` (no mounts today). Priority from M3 |
 | Hardware JPEG decode on the L4 | a test on the card (section 5.3) |
-| The proto copy | if `gpu_frame` leaves the workspace, the one copy of the KServe protos (`native/gpu_frame/proto`, read by three crates' `build.rs`) moves to a neutral directory first |
+| The proto copy | if `gpu_frame` leaves the workspace, the one copy of the KServe protos (`engine/crates/gpu_frame/proto`, read by three crates' `build.rs`) moves to a neutral directory first |
 | serde_json features | Q3 |
 
 ## 13. Review trace
