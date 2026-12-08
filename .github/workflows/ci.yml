@@ -404,6 +404,25 @@ jobs:
             https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64
           sudo chmod +x /usr/local/bin/hadolint
 
+      # The helm-chart hook (scripts/deploy/validate_helm_chart.sh, `language: system`) fails when helm or
+      # kubeconform is missing. Both are the release binaries the chart was checked with locally, verified
+      # against the SHA-256 their projects publish (helm: the release's .sha256sum file; kubeconform: its
+      # CHECKSUMS file, https://github.com/yannh/kubeconform/releases/tag/v0.8.0).
+      - name: "Install helm and kubeconform (helm-chart hook is `language: system`)"
+        run: |
+          tools="$(mktemp -d)"
+          curl -sSfL -o "$tools/helm.tar.gz" https://get.helm.sh/helm-v4.3.0-linux-amd64.tar.gz
+          echo "86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb  $tools/helm.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/helm.tar.gz" -C "$tools" linux-amd64/helm
+          sudo install -m 0755 "$tools/linux-amd64/helm" /usr/local/bin/helm
+          curl -sSfL -o "$tools/kubeconform.tar.gz" \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  $tools/kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/kubeconform.tar.gz" -C "$tools" kubeconform
+          sudo install -m 0755 "$tools/kubeconform" /usr/local/bin/kubeconform
+          helm version --short
+          kubeconform -v
+
       # frontend-prettier, -eslint, -knip, the complexity ratchet and the duplication
       # ratchet run from frontend/node_modules.
       - uses: actions/setup-node@v7
