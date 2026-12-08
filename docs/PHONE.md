@@ -153,7 +153,10 @@ call `build_core.sh`, which builds the Rust core for the targets; nothing else h
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
 scripts on a pull request or a push to main that touches `phone/ios/`, `phone/android/`, the phone core crates,
 `native/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
-Neither workflow signs anything.
+Neither workflow signs anything. The iOS workflow has two jobs on two runners: `test.sh --skip-screens` (lint, Periphery,
+unit tests, the UI tests) and `test.sh --screens-only` (the `*ScreenshotTests` walk through every screen in every
+state, about half an hour on a runner). Every UI test has a time allowance and the log shows one line per test, so a
+stalled test fails by name.
 
 ### Releasing
 

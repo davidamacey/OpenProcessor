@@ -58,7 +58,9 @@ are `tests/phone/`.
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux, KVM) run the same scripts on a
 change to `phone/ios/`, `phone/android/`, the core crates, `native/Cargo.lock`, `contracts/` or the workflow;
-neither signs anything, and the core's cargo tests run once, in the `native` job of `ci.yml`.
+neither signs anything, and the core's cargo tests run once, in the `native` job of `ci.yml`. The iOS workflow runs
+`test.sh --skip-screens` and, on a second runner, `test.sh --screens-only` (the screen walk-through, about half an
+hour). Each UI test has a time allowance, so a stalled one fails by name.
 
 Releases never run on a push. `bundle exec fastlane beta` (iOS, TestFlight, certificates by `match` read-only)
 and `bundle exec fastlane internal` (Android, Play internal testing) are run by hand on the owner's word; each

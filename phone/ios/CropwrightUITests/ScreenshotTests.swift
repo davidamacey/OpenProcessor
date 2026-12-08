@@ -3,7 +3,7 @@ import XCTest
 /// Takes every screen of this lane in every state, at the default and the largest text size, in portrait
 /// and landscape. Run by `scripts/screens.sh` (one run per simulator); the files go to `OP_SHOT_DIR`.
 @MainActor
-final class ScreenshotTests: CropwrightUITestCase {
+final class ScreenshotTests: ScreenshotUITestCase {
   private struct Shot {
     let name: String
     let arguments: [String]
