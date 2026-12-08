@@ -17,6 +17,7 @@
 pub mod cuda;
 pub mod host;
 mod program;
+pub mod vit;
 
 pub use program::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program,

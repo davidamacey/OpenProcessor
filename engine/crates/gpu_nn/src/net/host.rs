@@ -13,6 +13,8 @@ use crate::reference::yolo::{
 };
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
+mod vit;
+
 use super::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
 };
@@ -183,6 +185,7 @@ pub fn run_with(
             Step::Upsample2(p) => pool(&mut mem, p, true),
             Step::Attn(a) => attention(&mut mem, a),
             Step::Decode(d) => decode(&mut mem, d),
+            other => vit::run(&mut mem, weights, other),
         }
     }
     let out = program.output;

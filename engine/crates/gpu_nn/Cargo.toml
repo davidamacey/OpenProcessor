@@ -15,7 +15,8 @@ workspace = true
 # The CUDA driver through cudakit (guide: https://github.com/avencera/cudakit/blob/master/docs/guide.md):
 # the area enum and its build policy. Loaded at run time, so the crate builds and its CPU tests run
 # without a toolkit or a GPU. Docs: https://docs.rs/cudakit/0.3.0.
-cudakit.workspace = true
+# `libraries` for the cuBLASLt products of the linear layers ([`kernels::linear`]); it loads at run time only.
+cudakit = { workspace = true, features = ["libraries"] }
 # Host references and emulations of the kernels (`reference`): FP16 values and `erf`.
 half.workspace = true
 libm.workspace = true

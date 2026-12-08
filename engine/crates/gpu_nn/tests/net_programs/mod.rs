@@ -3,6 +3,7 @@
 //! pool and an upsample over an offset view, and a decode.
 
 use gpu_nn::net::host::Arena;
+use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use gpu_nn::net::{
     BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program, Step,
     View, WeightDesc, WeightId,
@@ -163,6 +164,155 @@ pub fn decode(nc: usize, anchors: usize, k: usize, scratch: usize) -> (Program, 
         .collect();
     (
         program,
+        Arena {
+            offsets,
+            total_bytes: at,
+        },
+    )
+}
+
+/// The steps of [`transformer`]: 4 tokens of 32 channels.
+fn transformer_steps(t: usize, w: usize) -> Vec<Step> {
+    let ch = |b: u32, off: usize, c: usize| view(b, off, c, 0);
+    let wt = WeightId;
+    let linear = |src: View, dst: View, residual: bool, weight: u32, rows: usize| {
+        Step::Linear(Linear {
+            src,
+            dst,
+            residual: residual.then_some(dst),
+            weight: wt(weight),
+            bias: wt(weight + 1),
+            rows,
+        })
+    };
+    let x = ch(0, 0, w);
+    let norm = |src: View, dst: View| {
+        Step::LayerNorm(LayerNorm {
+            src,
+            dst,
+            weight: wt(2),
+            bias: wt(3),
+            rows: t,
+            eps: 1e-5,
+        })
+    };
+    vec![
+        Step::SetRows(Rows {
+            x,
+            rows: 1,
+            table: wt(0),
+        }),
+        Step::AddRows(Rows {
+            x: view(0, 0, w, 1),
+            rows: t - 1,
+            table: wt(1),
+        }),
+        norm(x, x),
+        norm(x, ch(1, 0, w)),
+        linear(ch(1, 0, w), ch(2, 0, 3 * w), false, 4, t),
+        Step::Rope(Rope {
+            x: ch(2, 0, 2 * w),
+            rows: t,
+            heads: 2,
+            head_dim: w,
+            cos: wt(6),
+            sin: wt(7),
+        }),
+        Step::Sdpa(Sdpa {
+            q: ch(2, 0, w),
+            k: ch(2, w, w),
+            v: ch(2, 2 * w, w),
+            out: ch(3, 0, w),
+            lq: t,
+            lk: t,
+            heads: 1,
+            head_dim: w,
+            scale: (w as f32).powf(-0.5),
+        }),
+        linear(ch(3, 0, w), x, true, 8, t),
+        linear(x, ch(4, 0, 2 * w), false, 10, t),
+        Step::Gelu(InPlace {
+            x: ch(4, 0, 2 * w),
+            rows: t,
+        }),
+        linear(ch(4, 0, 2 * w), x, true, 12, t),
+        linear(x, ch(5, 0, w), false, 14, 1),
+        Step::L2Norm(L2Norm {
+            src: ch(5, 0, w),
+            dst: ch(6, 0, w),
+            rows: 1,
+            eps: 1e-12,
+        }),
+    ]
+}
+
+/// One transformer block over 4 tokens of 32 channels (one head of 32, fed by the host runner's
+/// `Feed`, no input planes): the class row and a position table into the stream, an in-place and a
+/// separate layer norm, the fused product, the rotary embedding on its first 64 channels,
+/// attention, the output product with the stream as its residual, the MLP with its GELU, a
+/// product over the first token only, and the L2 normalisation of that row. Every vit step.
+pub fn transformer() -> (Program, Vec<Vec<f32>>, Arena) {
+    let (t, w) = (4usize, 32usize);
+    let buffers = [
+        (t, w),
+        (t, w),
+        (t, 3 * w),
+        (t, w),
+        (t, 2 * w),
+        (1, w),
+        (1, w),
+    ];
+    let lens = [
+        w,
+        (t - 1) * w,
+        w,
+        w,
+        3 * w * w,
+        3 * w,
+        t * w,
+        t * w,
+        w * w,
+        w,
+        2 * w * w,
+        2 * w,
+        w * 2 * w,
+        w,
+        w * w,
+        w,
+    ];
+    let program = Program {
+        buffers: buffers
+            .iter()
+            .map(|&(rows, c)| BufferDesc { rows, c })
+            .collect(),
+        weights: lens.iter().map(|&len| WeightDesc { len }).collect(),
+        steps: transformer_steps(t, w),
+        input_hw: (0, 0),
+        output: BufferId(6),
+    };
+    let weights = program
+        .weights
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            (0..d.len)
+                .map(|j| (((i * 29 + j * 11) % 17) as f32 - 8.0) / 40.0)
+                .collect()
+        })
+        .collect();
+    let mut at = 0u64;
+    let offsets = (0..program.buffers.len())
+        .map(|i| {
+            let here = at;
+            at += program
+                .buffer_bytes(BufferId(i as u32), BATCH)
+                .next_multiple_of(256);
+            here
+        })
+        .collect();
+    (
+        program,
+        weights,
         Arena {
             offsets,
             total_bytes: at,

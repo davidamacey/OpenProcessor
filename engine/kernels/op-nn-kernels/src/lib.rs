@@ -23,6 +23,8 @@
 
 pub mod common;
 
+#[cfg(feature = "attn")]
+pub mod attn;
 #[cfg(feature = "conv")]
 pub mod conv;
 #[cfg(feature = "elementwise")]

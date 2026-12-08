@@ -14,32 +14,7 @@ use serde::Deserialize;
 use crate::SpecError;
 use crate::arch::LiveSpec;
 
-/// One tensor of the weight file.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct TensorEntry {
-    /// The shape.
-    pub shape: Vec<usize>,
-    /// `fp32` or `fp16`.
-    pub precision: String,
-    /// The SHA-256 of the tensor's bytes, lower-case hex.
-    pub sha256: String,
-}
-
-/// The weight file's identity.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct FileEntry {
-    /// The file name, `model.safetensors`.
-    pub name: String,
-    /// The SHA-256 of the file.
-    pub sha256: String,
-}
-
-/// What verification found.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Verification {
-    /// True only when structure and every numeric check passed.
-    pub passed: bool,
-}
+pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
 /// `model.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

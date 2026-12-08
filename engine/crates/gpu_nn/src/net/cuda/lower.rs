@@ -18,11 +18,15 @@ use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::host::Arena;
+use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
     WeightId,
 };
-use crate::shape::{Activation, AttnShape, ConvShape, Layout, Levels, MapShape};
+use crate::shape::{
+    Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
+    SdpaShape,
+};
 
 /// A run of arena memory, in elements of the type a launcher reads it as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +147,99 @@ pub struct AttnOp {
     pub v: Operand,
 }
 
+/// A linear layer over the tokens of a view: one cuBLASLt product per image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearOp {
+    /// Images, tokens, inputs and outputs.
+    pub shape: LinearShape,
+    /// The input view.
+    pub src: Operand,
+    /// The output view; with `accumulate` it also holds the residual.
+    pub dst: Operand,
+    /// Add the product to what the output holds (the residual is the output itself).
+    pub accumulate: bool,
+    /// The weight `[n][k]`.
+    pub weight: WeightId,
+    /// The bias, `n` values.
+    pub bias: WeightId,
+}
+
+/// Layer norm of every token of two whole buffers (or one, in place).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerNormOp {
+    /// The input, index into the `f32` read pool.
+    pub src: usize,
+    /// The output, index into the `f32` write pool.
+    pub dst: usize,
+    /// The gain; its length is the channels of a token.
+    pub weight: WeightId,
+    /// The bias.
+    pub bias: WeightId,
+    /// Added to the variance.
+    pub eps: f32,
+}
+
+/// L2 normalisation of every token of two whole buffers (or one, in place).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct L2NormOp {
+    /// Channels of a token.
+    pub d: usize,
+    /// The input, index into the `f32` read pool.
+    pub src: usize,
+    /// The output, index into the `f32` write pool.
+    pub dst: usize,
+    /// The floor of the norm.
+    pub eps: f32,
+}
+
+/// The exact-erf GELU in place over a whole buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GeluOp {
+    /// The buffer, index into the `f32` write pool.
+    pub x: usize,
+}
+
+/// The half-split rotary embedding in place.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RopeOp {
+    /// The geometry.
+    pub shape: RopeShape,
+    /// The rotated channels.
+    pub x: Operand,
+    /// The cosine table.
+    pub cos: WeightId,
+    /// The sine table.
+    pub sin: WeightId,
+}
+
+/// Attention of the queries over the keys, per head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SdpaOp {
+    /// The geometry.
+    pub shape: SdpaShape,
+    /// The queries.
+    pub q: Operand,
+    /// The keys.
+    pub k: Operand,
+    /// The values (the keys' layout).
+    pub v: Operand,
+    /// The context.
+    pub out: Operand,
+}
+
+/// A table added to, or written into, the first tokens of every image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsOp {
+    /// Add instead of write.
+    pub add: bool,
+    /// The geometry.
+    pub shape: RowsShape,
+    /// The tokens, in place.
+    pub x: Operand,
+    /// The table `[rows][c]`.
+    pub table: WeightId,
+}
+
 /// A span a launch writes and a later launch reads: its index in the write and the read pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rw {
@@ -195,15 +292,39 @@ pub enum Op {
     Attn(AttnOp),
     /// Argmax, two top-k, gather and rows.
     Decode(DecodeOp),
+    /// One cuBLASLt product per image.
+    Linear(LinearOp),
+    /// `norm_layernorm_f32`.
+    LayerNorm(LayerNormOp),
+    /// `gelu_erf_f32`.
+    Gelu(GeluOp),
+    /// `attn_rope_f32`.
+    Rope(RopeOp),
+    /// `attn_sdpa_f32`.
+    Sdpa(SdpaOp),
+    /// `attn_addrows_f32` or `attn_setrows_f32`.
+    Rows(RowsOp),
+    /// `norm_l2_f32`.
+    L2Norm(L2NormOp),
 }
 
 impl Op {
+    /// Whether the op needs the launchers [`super::Runner::with_transformer`] loads (the layer
+    /// norms are the `norm` area's, which every runner has).
+    #[must_use]
+    pub fn needs_transformer(&self) -> bool {
+        matches!(
+            self,
+            Self::Linear(_) | Self::Gelu(_) | Self::Rope(_) | Self::Sdpa(_) | Self::Rows(_)
+        )
+    }
+
     /// The kernels this op launches, in launch order, as `(area, entry point)`; every entry is
     /// listed in its area's `ENTRIES` and `ABI` tables, which `tests/kernel_abi.rs` holds to the
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Conv, Norm, Yolo};
+        use NnKernels::{Attn, Conv, Gelu, Norm, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -220,6 +341,15 @@ impl Op {
                 (Norm, "norm_topk_merge"),
                 (Yolo, "yolo_decode_rows_f32"),
             ],
+            // cuBLASLt, not a kernel of an area.
+            Self::Linear(_) => &[],
+            Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
+            Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
+            Self::Rope(_) => &[(Attn, "attn_rope_f32")],
+            Self::Sdpa(_) => &[(Attn, "attn_sdpa_f32")],
+            Self::Rows(r) if r.add => &[(Attn, "attn_addrows_f32")],
+            Self::Rows(_) => &[(Attn, "attn_setrows_f32")],
+            Self::L2Norm(_) => &[(Norm, "norm_l2_f32")],
         }
     }
 }
@@ -237,6 +367,14 @@ pub enum LowerError {
     /// The plan does not place the program's buffers in the arena.
     #[error("{0}")]
     Plan(String),
+    /// A step the device launchers cannot take as the program names it; the host runner does.
+    #[error("step {step}: {reason}")]
+    Unsupported {
+        /// The step index.
+        step: usize,
+        /// What the launcher needs.
+        reason: &'static str,
+    },
 }
 
 /// A program lowered for one batch size on one memory plan.
@@ -275,7 +413,8 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
     let ops = program
         .steps
         .iter()
-        .map(|step| lower_step(&at, &mut pools, step))
+        .enumerate()
+        .map(|(index, step)| lower_step(&at, &mut pools, (index, step)))
         .collect::<Result<Vec<_>, _>>()?;
     let (h, w) = program.input_hw;
     Ok(LaunchPlan {
@@ -367,7 +506,11 @@ fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand {
     }
 }
 
-fn lower_step(at: &Places<'_>, pools: &mut Pools, step: &Step) -> Result<Op, LowerError> {
+fn lower_step(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (index, step): (usize, &Step),
+) -> Result<Op, LowerError> {
     Ok(match step {
         Step::First(f) => Op::First(first(at, pools, f)),
         Step::Conv(c) => Op::Conv(conv_op(at, pools, c)),
@@ -375,7 +518,168 @@ fn lower_step(at: &Places<'_>, pools: &mut Pools, step: &Step) -> Result<Op, Low
         Step::Upsample2(p) => Op::Pool(pool_op(at, pools, p, true)),
         Step::Attn(a) => Op::Attn(attn(at, pools, a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
+        Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),
+        Step::LayerNorm(n) => Op::LayerNorm(layer_norm(at, pools, index, n)?),
+        Step::Gelu(g) => Op::Gelu(gelu(at, pools, index, g)?),
+        Step::Rope(r) => Op::Rope(rope(at, pools, r)),
+        Step::Sdpa(a) => Op::Sdpa(sdpa(at, pools, a)),
+        Step::AddRows(r) => Op::Rows(rows(at, pools, r, true)),
+        Step::SetRows(r) => Op::Rows(rows(at, pools, r, false)),
+        Step::L2Norm(n) => Op::L2Norm(l2_norm(at, pools, index, n)?),
     })
+}
+
+/// The bytes a product's operand addresses must be a multiple of: cudakit's `MATMUL_ALIGNMENT`.
+const MATMUL_ALIGNMENT: u64 = 16;
+
+fn refuse(step: usize, reason: &'static str) -> LowerError {
+    LowerError::Unsupported { step, reason }
+}
+
+/// Fails unless `view` is its whole buffer over `rows` tokens: the norm and GELU launchers take
+/// contiguous rows and know nothing of strides.
+fn whole_buffer(at: &Places<'_>, step: usize, view: View, rows: usize) -> Result<(), LowerError> {
+    let b = at.desc(view.buf);
+    if view.c_off == 0 && view.c == b.c && view.row_off == 0 && rows == b.rows {
+        Ok(())
+    } else {
+        Err(refuse(
+            step,
+            "a norm or GELU launcher takes a whole buffer, not a channel or row range",
+        ))
+    }
+}
+
+fn linear(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    l: &Linear,
+) -> Result<LinearOp, LowerError> {
+    if l.residual.is_some_and(|r| r != l.dst) {
+        return Err(refuse(
+            step,
+            "a product's residual must be its own output (cuBLASLt reads and writes one c)",
+        ));
+    }
+    let aligned = |v: View| {
+        let layout = at.layout(v.buf);
+        [
+            at.view(v).byte,
+            4 * layout.pix as u64,
+            4 * layout.img as u64,
+        ]
+        .iter()
+        .all(|n| n % MATMUL_ALIGNMENT == 0)
+    };
+    if !aligned(l.src) || !aligned(l.dst) {
+        return Err(refuse(
+            step,
+            "a product's operand, row stride or image stride is not 16-byte aligned",
+        ));
+    }
+    Ok(LinearOp {
+        shape: LinearShape {
+            batch: at.batch,
+            rows: l.rows,
+            k: l.src.c,
+            n: l.dst.c,
+        },
+        src: operand(at, &mut pools.f32_read, l.src),
+        dst: operand(at, &mut pools.f32_write, l.dst),
+        accumulate: l.residual.is_some(),
+        weight: l.weight,
+        bias: l.bias,
+    })
+}
+
+fn layer_norm(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    n: &LayerNorm,
+) -> Result<LayerNormOp, LowerError> {
+    whole_buffer(at, step, n.src, n.rows)?;
+    whole_buffer(at, step, n.dst, n.rows)?;
+    Ok(LayerNormOp {
+        src: pools.f32_read.slot(at.view(n.src)),
+        dst: pools.f32_write.slot(at.view(n.dst)),
+        weight: n.weight,
+        bias: n.bias,
+        eps: n.eps,
+    })
+}
+
+fn l2_norm(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    n: &L2Norm,
+) -> Result<L2NormOp, LowerError> {
+    whole_buffer(at, step, n.src, n.rows)?;
+    whole_buffer(at, step, n.dst, n.rows)?;
+    Ok(L2NormOp {
+        d: n.src.c,
+        src: pools.f32_read.slot(at.view(n.src)),
+        dst: pools.f32_write.slot(at.view(n.dst)),
+        eps: n.eps,
+    })
+}
+
+fn gelu(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    step: usize,
+    g: &InPlace,
+) -> Result<GeluOp, LowerError> {
+    whole_buffer(at, step, g.x, g.rows)?;
+    Ok(GeluOp {
+        x: pools.f32_write.slot(at.view(g.x)),
+    })
+}
+
+fn rope(at: &Places<'_>, pools: &mut Pools, r: &Rope) -> RopeOp {
+    RopeOp {
+        shape: RopeShape {
+            batch: at.batch,
+            tokens: r.rows,
+            heads: r.heads,
+            head_dim: r.head_dim,
+        },
+        x: operand(at, &mut pools.f32_write, r.x),
+        cos: r.cos,
+        sin: r.sin,
+    }
+}
+
+fn sdpa(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> SdpaOp {
+    SdpaOp {
+        shape: SdpaShape {
+            batch: at.batch,
+            lq: a.lq,
+            lk: a.lk,
+            heads: a.heads,
+            head_dim: a.head_dim,
+            scale: a.scale,
+        },
+        q: operand(at, &mut pools.f32_read, a.q),
+        k: operand(at, &mut pools.f32_read, a.k),
+        v: operand(at, &mut pools.f32_read, a.v),
+        out: operand(at, &mut pools.f32_write, a.out),
+    }
+}
+
+fn rows(at: &Places<'_>, pools: &mut Pools, r: &Rows, add: bool) -> RowsOp {
+    RowsOp {
+        add,
+        shape: RowsShape {
+            batch: at.batch,
+            rows: r.rows,
+            c: r.x.c,
+        },
+        x: operand(at, &mut pools.f32_write, r.x),
+        table: r.table,
+    }
 }
 
 fn first(at: &Places<'_>, pools: &mut Pools, f: &FirstConv) -> FirstOp {

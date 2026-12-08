@@ -42,3 +42,19 @@ pub fn softmax(x: &[f64], d: usize) -> Vec<f64> {
     }
     out
 }
+
+/// L2 normalisation of each row of `d` values, in f64: `x / max(sqrt(sum x^2), eps)`.
+///
+/// # Panics
+///
+/// When `d` is zero or `x` is not whole rows.
+pub fn l2norm(x: &[f64], d: usize, eps: f64) -> Vec<f64> {
+    assert!(d > 0 && x.len().is_multiple_of(d), "l2norm shape");
+    let mut out = Vec::with_capacity(x.len());
+    for row in x.chunks(d) {
+        let norm = row.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let denominator = norm.max(eps);
+        out.extend(row.iter().map(|v| v / denominator));
+    }
+    out
+}

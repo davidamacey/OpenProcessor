@@ -1,4 +1,4 @@
-//! The kernels of `elementwise`, `gelu` and `norm` on a real device, through `cudakit::Runtime`:
+//! The kernels of `elementwise`, `gelu`, `norm` and `attn` on a real device, through `cudakit::Runtime`:
 //! each result against the f64 oracle under the kernel's row of `engine/kernels/tolerances.toml`
 //! (the device's figure, which with the host emulation's and the oracle's against the framework
 //! sets the limit, plan section 7 rung 2), and against the host emulation (printed).
@@ -8,6 +8,7 @@
 //! touch a shared device; without it every test returns at once.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture`
 
+mod attn;
 #[expect(
     dead_code,
     reason = "the device legs plant no defects and need no measuring switch"
@@ -18,7 +19,10 @@ mod device;
 mod elementwise;
 mod gelu;
 mod net_cuda;
-#[expect(dead_code, reason = "the device legs run the convolution program only")]
+#[expect(
+    dead_code,
+    reason = "the device legs run the convolution and transformer programs only"
+)]
 #[path = "../net_programs/mod.rs"]
 mod net_programs;
 mod norm;

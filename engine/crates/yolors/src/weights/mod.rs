@@ -10,9 +10,9 @@
 
 pub mod layout;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
+use gpu_runtime::manifest::check_tensor_table;
 use gpu_runtime::{Dtype, Sha256Digest, WeightError, WeightFile};
 
 use crate::SpecError;
@@ -46,34 +46,11 @@ pub enum LoadError {
 ///
 /// [`SpecError::Tensors`] naming the first difference: a missing tensor, an extra one, a shape.
 pub fn check_manifest(manifest: &Manifest, plan: &[WeightPlan]) -> Result<(), SpecError> {
-    let wanted: BTreeSet<&str> = plan.iter().map(|w| w.name.as_str()).collect();
-    let listed: BTreeSet<&str> = manifest.tensors.keys().map(String::as_str).collect();
-    if let Some(missing) = wanted.difference(&listed).next() {
-        return Err(SpecError::Tensors(format!(
-            "`{missing}` is missing from the manifest"
-        )));
-    }
-    if let Some(extra) = listed.difference(&wanted).next() {
-        return Err(SpecError::Tensors(format!(
-            "`{extra}` is in the manifest but the architecture does not use it"
-        )));
-    }
-    for w in plan {
-        let entry = &manifest.tensors[&w.name];
-        if entry.shape != w.shape {
-            return Err(SpecError::Tensors(format!(
-                "`{}` has shape {:?}, the architecture needs {:?}",
-                w.name, entry.shape, w.shape
-            )));
-        }
-        if entry.precision != "fp32" {
-            return Err(SpecError::Tensors(format!(
-                "`{}` is {}, not fp32",
-                w.name, entry.precision
-            )));
-        }
-    }
-    Ok(())
+    check_tensor_table(
+        &manifest.tensors,
+        plan.iter().map(|w| (w.name.as_str(), w.shape.as_slice())),
+    )
+    .map_err(|e| SpecError::Tensors(e.to_string()))
 }
 
 /// Reads `folder/model.safetensors`, verifies every tensor of `plan` against the manifest and

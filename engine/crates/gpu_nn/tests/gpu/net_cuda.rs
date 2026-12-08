@@ -1,9 +1,10 @@
 //! The device runner on a real device: a program with a concatenation, an offset view, a pool, an
 //! upsample and a residual run by `Runner` and `Bound` on the arena offsets of a plan, against the
-//! host runner on the same program, plan and weights.
+//! host runner on the same program, plan and weights, and a transformer block (every vit step,
+//! the products on cuBLASLt) the same way.
 //!
-//! Pending wave run: needs `--features kernels`, the `conv` and `yolo` areas built in the pinned
-//! builder image (`engine/kernels/manifest.toml`) and `CUDAKIT_REQUIRE_GPU=1`; without the switch
+//! Pending wave run: needs `--features kernels`, the `conv`, `yolo`, `norm`, `gelu` and `attn` areas
+//! built in the pinned builder image (`engine/kernels/manifest.toml`) and `CUDAKIT_REQUIRE_GPU=1`; without the switch
 //! the test returns at once.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- net_cuda`
 
@@ -13,7 +14,7 @@ use gpu_nn::net::host;
 
 use crate::device::open;
 
-use crate::net_programs::{BATCH, concat};
+use crate::net_programs::{BATCH, concat, transformer};
 
 #[test]
 fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), cudakit::Error> {
@@ -23,6 +24,7 @@ fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), 
     let (program, weights, arena) = concat();
     let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 37 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
+    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime).expect("the areas are built");
     let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
     let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
@@ -49,6 +51,47 @@ fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), 
         .fold(0.0_f32, f32::max);
     assert!(worst < 1e-4, "worst relative difference {worst}");
     // The same run again gives the same bits: the aliases hold no state.
+    bound.run(&runner, &staged, &refs).expect("a second run");
+    assert_eq!(bound.read_output(&runner).expect("output"), got);
+    Ok(())
+}
+
+#[test]
+fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<(), cudakit::Error>
+{
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let (program, weights, arena) = transformer();
+    let want = host::run(&program, &weights, &arena, BATCH, &[]).expect("the host run");
+    let runtime = std::sync::Arc::new(runtime);
+    let runner = Runner::load(&runtime)
+        .and_then(Runner::with_transformer)
+        .expect("the areas are built and cuBLASLt loads");
+    let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
+    let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
+    // The program reads no input planes.
+    let staged = runner.alloc_input(1).expect("an input buffer");
+    let stream = runner.stream();
+    let uploaded: Vec<CudaSlice<u8>> = weights
+        .iter()
+        .map(|w| {
+            let bytes: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect();
+            stream.clone_htod(&bytes).expect("a weight")
+        })
+        .collect();
+    let refs: Vec<&CudaSlice<u8>> = uploaded.iter().collect();
+    bound.run(&runner, &staged, &refs).expect("a run");
+    let got = bound.read_output(&runner).expect("the output");
+    assert_eq!(got.len(), want.len());
+    // cuBLASLt's and the attention kernel's summation orders differ from the host's sequential
+    // sums; a mis-addressed view or a wrong residual would be off by far more.
+    let worst = got
+        .iter()
+        .zip(&want)
+        .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "worst relative difference {worst}");
     bound.run(&runner, &staged, &refs).expect("a second run");
     assert_eq!(bound.read_output(&runner).expect("output"), got);
     Ok(())

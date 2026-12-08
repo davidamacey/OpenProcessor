@@ -34,6 +34,9 @@ conv = []
 # The detection family's own kernels: max pool 5x5, upsample 2x, position-sensitive attention, the
 # DFL decode and the end-to-end head's gather and box rows (K5 to K9).
 yolo = []
+# The vision transformer's token-side kernels (card P3.1): half-split 2-D rotary embedding, scaled
+# dot-product attention with an online softmax, row tables (class token, position embedding).
+attn = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

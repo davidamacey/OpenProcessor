@@ -7,6 +7,7 @@ use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, Op, PoolOp, launches};
+use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights};
 use crate::kernels::NnRuntime;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
@@ -56,18 +57,37 @@ pub enum CudaRunError {
     /// The weights, input or arena do not fit the program.
     #[error("{0}")]
     Operands(String),
+    /// The program has transformer steps and the runner was not given their launchers.
+    #[error("the program has transformer steps; load the runner with `Runner::with_transformer`")]
+    TransformerNotLoaded,
 }
 
 /// The areas the runner launches from, in the order it loads them.
 const AREAS: [NnKernels; 3] = [NnKernels::Conv, NnKernels::Yolo, NnKernels::Norm];
 
+/// Fails naming the first of `areas` this binary embeds no PTX for.
+pub(super) fn check_areas(areas: &[NnKernels]) -> Result<(), CudaRunError> {
+    match areas
+        .iter()
+        .find(|area| area.variants().iter().next().is_none())
+    {
+        Some(area) => Err(CudaRunError::AreaNotBuilt {
+            area: area.name(),
+            feature: "kernels",
+        }),
+        None => Ok(()),
+    }
+}
+
 /// The kernels of a device, loaded once, and the stream every launch runs on.
 #[derive(Debug)]
 pub struct Runner {
+    runtime: Arc<NnRuntime>,
     stream: Arc<CudaStream>,
     conv: Conv,
     yolo: Yolo,
     norm: Norm,
+    transformer: Option<Transformer>,
 }
 
 impl Runner {
@@ -79,32 +99,73 @@ impl Runner {
     ///
     /// [`CudaRunError::AreaNotBuilt`] naming the first area with no embedded variant.
     pub fn check_built() -> Result<(), CudaRunError> {
-        match AREAS
-            .iter()
-            .find(|area| area.variants().iter().next().is_none())
-        {
-            Some(area) => Err(CudaRunError::AreaNotBuilt {
-                area: area.name(),
-                feature: "kernels",
-            }),
-            None => Ok(()),
-        }
+        check_areas(&AREAS)
+    }
+
+    /// [`Self::check_built`] for the areas [`Self::with_transformer`] adds (`gelu` and `attn`).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] naming the first area with no embedded variant.
+    pub fn check_transformer_built() -> Result<(), CudaRunError> {
+        check_areas(&transformer::AREAS)
     }
 
     /// Loads the `conv`, `yolo` and `norm` areas on `runtime`; the runner launches on its stream.
+    /// The runner keeps the runtime: the cuBLASLt products of [`Self::with_transformer`] are
+    /// launched through its device handle.
     ///
     /// # Errors
     ///
     /// [`CudaRunError::AreaNotBuilt`] (see [`Self::check_built`]); cudakit's error when an area is
     /// not built for this device.
-    pub fn load(runtime: &NnRuntime) -> Result<Self, CudaRunError> {
+    pub fn load(runtime: &Arc<NnRuntime>) -> Result<Self, CudaRunError> {
         Self::check_built()?;
         Ok(Self {
+            runtime: Arc::clone(runtime),
             stream: Arc::clone(runtime.stream()),
             conv: Conv::load(runtime)?,
             yolo: Yolo::load(runtime)?,
             norm: Norm::load(runtime)?,
+            transformer: None,
         })
+    }
+
+    /// Adds the launchers of the vision-transformer steps (the `gelu` and `attn` areas and the
+    /// cuBLASLt linear layers), so a program with those steps can be bound. cuBLASLt is prepared
+    /// here, not during a launch.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] naming the first of the two areas the binary does not embed;
+    /// cudakit's error when cuBLASLt cannot be prepared or an area is not built for this device.
+    pub fn with_transformer(mut self) -> Result<Self, CudaRunError> {
+        self.transformer = Some(Transformer::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    /// The linear layers' plan cache: the engine inserts persisted algorithms into it
+    /// (cudakit's `MatmulCache::insert`) before the first run.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::TransformerNotLoaded`] before [`Self::with_transformer`].
+    pub fn linear_plans(&self) -> Result<&cudakit::MatmulCache, CudaRunError> {
+        Ok(self.transformer()?.plans())
+    }
+
+    pub(super) fn transformer(&self) -> Result<&Transformer, CudaRunError> {
+        self.transformer
+            .as_ref()
+            .ok_or(CudaRunError::TransformerNotLoaded)
+    }
+
+    pub(super) fn runtime(&self) -> &NnRuntime {
+        &self.runtime
+    }
+
+    pub(super) fn norm(&self) -> &Norm {
+        &self.norm
     }
 
     /// The stream every launch and copy of this runner is queued on.
@@ -213,6 +274,9 @@ impl Bound {
         arena: &DeviceArena,
     ) -> Result<Self, CudaRunError> {
         let plan = launches(program, plan, batch)?;
+        if plan.ops.iter().any(Op::needs_transformer) {
+            runner.transformer()?;
+        }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(
                 "the plan needs {} arena bytes, the arena has {}",
@@ -320,6 +384,13 @@ impl Bound {
                     )?;
                 }
                 Op::Decode(d) => decode(runner, table, d)?,
+                Op::Linear(l) => transformer::linear(runner, table, l, &views)?,
+                Op::LayerNorm(n) => transformer::layer_norm(runner, table, n, &views)?,
+                Op::Gelu(g) => transformer::gelu(runner, table, *g)?,
+                Op::Rope(r) => transformer::rope(runner, table, r, &views)?,
+                Op::Sdpa(a) => transformer::sdpa(runner, table, a)?,
+                Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
+                Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
             }
         }
         Ok(())

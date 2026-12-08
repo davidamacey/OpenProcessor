@@ -9,7 +9,8 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`] and [`yolo`], over the helpers of [`launch`]. They are
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`] and [`attn`], over the helpers of [`launch`];
+//! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
 //! unchecked. cuda-oxide passes every `&[T]` and `DisjointSlice<T>` parameter as a device pointer
@@ -26,6 +27,11 @@ use cudakit::{
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
+pub mod attn;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
 pub mod conv;
 #[expect(
     unsafe_code,
@@ -34,6 +40,7 @@ pub mod conv;
 pub mod elementwise;
 pub mod gelu;
 pub mod launch;
+pub mod linear;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -53,7 +60,9 @@ pub mod yolo;
 mod embedded;
 
 /// The build policy: the tiers the `kernels-*` features embed, the tiers with shipped kernels,
-/// and the feature to name when a tier is missing. Driver only until a kernel needs cuBLASLt.
+/// and the feature to name when a tier is missing. Libraries are allowed for cuBLASLt, which the linear layers of
+/// the transformer families run on ([`linear`]); cudakit's `Gpu::open` then no longer refuses a card whose native tier
+/// is not embedded, and runs a lower embedded tier's PTX instead, which a driver-only profile never does.
 pub static PROFILE: Profile = Profile {
     consumer: "gpu_nn",
     compiled: TierSet::EMPTY
@@ -66,7 +75,7 @@ pub static PROFILE: Profile = Profile {
         (PtxTier::Sm80, "kernels-sm80"),
         (PtxTier::Sm120, "kernels-sm120"),
     ],
-    libraries: LibraryPolicy::DriverOnly,
+    libraries: LibraryPolicy::Allowed,
     extra_symbols: ExtraSymbols::NONE,
 };
 
@@ -92,17 +101,20 @@ pub enum NnKernels {
     Conv,
     /// The detection family: pool, upsample, attention, DFL and the end-to-end head's decode.
     Yolo,
+    /// The vision transformer's token-side kernels: rotary embedding, attention, row tables.
+    Attn,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
         Self::Norm,
         Self::Conv,
         Self::Yolo,
+        Self::Attn,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -115,6 +127,7 @@ impl NnKernels {
             Self::Norm => norm::ENTRIES,
             Self::Conv => conv::ENTRIES,
             Self::Yolo => yolo::ENTRIES,
+            Self::Attn => attn::ENTRIES,
         }
     }
 }
@@ -133,6 +146,7 @@ impl KernelArea for NnKernels {
             Self::Norm => "norm",
             Self::Conv => "conv",
             Self::Yolo => "yolo",
+            Self::Attn => "attn",
         }
     }
 
@@ -160,5 +174,6 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Norm => embedded::norm(),
         NnKernels::Conv => embedded::conv(),
         NnKernels::Yolo => embedded::yolo(),
+        NnKernels::Attn => embedded::attn(),
     }
 }

@@ -19,10 +19,10 @@ use super::storage::Storage;
 pub const ROW_THREADS: usize = 256;
 
 /// Lanes of a warp.
-const WARP: usize = 32;
+pub(crate) const WARP: usize = 32;
 
 /// What every lane holds after an xor butterfly over `lanes` (all lanes equal, as the device's).
-fn butterfly(mut lanes: [f32; WARP], combine: impl Fn(f32, f32) -> f32) -> f32 {
+pub(crate) fn butterfly(mut lanes: [f32; WARP], combine: impl Fn(f32, f32) -> f32) -> f32 {
     let mut offset = WARP / 2;
     while offset > 0 {
         let previous = lanes;
@@ -180,6 +180,23 @@ pub fn softmax<S: Storage>(x: &[S], d: usize) -> Vec<S> {
             row.iter()
                 .map(|v| S::store((v.load() - largest).exp() / sum)),
         );
+    }
+    out
+}
+
+/// L2 normalisation of each row of `d` values: the sum of squares in the block's order, its
+/// square root floored at `eps`, one division per element, one rounding.
+///
+/// # Panics
+///
+/// When `d` is zero or `x` is not whole rows.
+pub fn l2norm<S: Storage>(x: &[S], d: usize, eps: f32) -> Vec<S> {
+    assert!(d > 0 && x.len().is_multiple_of(d), "l2norm shape");
+    let mut out = Vec::with_capacity(x.len());
+    for row in x.chunks(d) {
+        let norm = block_sum(&strided_sums(d, |i| row[i].load() * row[i].load())).sqrt();
+        let denominator = norm.max(eps);
+        out.extend(row.iter().map(|v| S::store(v.load() / denominator)));
     }
     out
 }

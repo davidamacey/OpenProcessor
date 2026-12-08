@@ -1,0 +1,33 @@
+[package]
+name = "vit_rs"
+description = "The vision-transformer family of the native engine: PE-Core image encoder at two shape buckets from a model manifest, weights, memory plan, execution on gpu_nn and an FP32 host reference of every block."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpu_nn = { path = "../gpu_nn" }
+gpu_runtime = { path = "../gpu_runtime" }
+# erf in f64: the oracle of the exact GELU.
+libm.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[features]
+# The device tests need the kernel areas built into the binary (`gpu_nn`'s `kernels` feature).
+kernels = ["gpu_nn/kernels"]
+
+[[test]]
+name = "device_gpu"
+required-features = ["kernels"]
+
+[dev-dependencies]
+safetensors.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

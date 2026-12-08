@@ -23,7 +23,7 @@ use yolors::exec::{DeviceSession, HostSession, ModelFiles};
 use yolors::weights;
 
 struct Card {
-    runtime: NnRuntime,
+    runtime: Arc<NnRuntime>,
     store: WeightStore<CudaDevice>,
 }
 
@@ -49,7 +49,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    let runtime = NnRuntime::open(0, Options::default()).expect("the kernel runtime");
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
     Some(Card { runtime, store })
 }
 

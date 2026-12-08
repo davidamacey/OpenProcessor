@@ -17,6 +17,8 @@ use super::{NnKernels, NnRuntime};
 pub const ENTRIES: &[&str] = &[
     "norm_layernorm_f16",
     "norm_layernorm_f32",
+    "norm_l2_f16",
+    "norm_l2_f32",
     "norm_softmax_f16",
     "norm_softmax_f32",
     "norm_argmax_f16",
@@ -31,6 +33,10 @@ pub const ABI: &[(&str, &str)] = &[
     (
         "norm_layernorm",
         "x: &[{T}], w: &[{T}], b: &[{T}], out: DisjointSlice<{T}>, d: u32, eps: f32",
+    ),
+    (
+        "norm_l2",
+        "x: &[{T}], out: DisjointSlice<{T}>, d: u32, eps: f32",
     ),
     ("norm_softmax", "x: &[{T}], out: DisjointSlice<{T}>, d: u32"),
     (
@@ -142,6 +148,7 @@ fn row_grid(context: &'static str, rows: usize) -> Result<LaunchConfig, Error> {
 #[derive(Debug)]
 pub struct Norm {
     layernorm: ByPrecision,
+    l2: ByPrecision,
     softmax: ByPrecision,
     argmax: ByPrecision,
     topk_chunks: CudaFunction,
@@ -167,6 +174,7 @@ impl Norm {
         };
         Ok(Self {
             layernorm: pair("norm_layernorm")?,
+            l2: pair("norm_l2")?,
             softmax: pair("norm_softmax")?,
             argmax: pair("norm_argmax")?,
             topk_chunks: kernels.function("norm_topk_chunks")?,
@@ -214,6 +222,44 @@ impl Norm {
         // eps: f32)`, each slice a pointer and a `u64` length, as pushed. `x` and `out` are `rows`
         // whole rows of `d`, `w` and `b` one row; one block of ROW_THREADS (a multiple of 32) per
         // row, each thread writing only the elements of its row it reads.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// L2 normalisation of every row of `x` (`[rows, d]`) into `out`: `x / max(||x||, eps)`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BufferLength`] for mismatched buffers; [`Error::Unsupported`] for an empty row; a
+    /// launch error.
+    pub fn l2norm<T: Element>(
+        &self,
+        stream: &CudaStream,
+        x: &CudaView<'_, T>,
+        d: usize,
+        eps: f32,
+        out: &mut CudaViewMut<'_, T>,
+    ) -> Result<(), Error> {
+        let context = "l2norm";
+        let rows = rows_of(context, x.len(), d)?;
+        check_len(context, x.len(), out.len())?;
+        if rows == 0 {
+            return Ok(());
+        }
+        let (x_len, out_len) = (x.len() as u64, out.len() as u64);
+        let d32 = u32_of(context, d)?;
+        let grid = row_grid(context, rows)?;
+        let mut launch = stream.launch_builder(self.l2.of::<T>());
+        launch
+            .arg(x)
+            .arg(&x_len)
+            .arg(out)
+            .arg(&out_len)
+            .arg(&d32)
+            .arg(&eps);
+        // SAFETY: the kernels are `(x: &[T], out: DisjointSlice<T>, d: u32, eps: f32)`, pointers
+        // and `u64` lengths as pushed; `x` and `out` are `rows` whole rows of `d`; one block of
+        // ROW_THREADS per row.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

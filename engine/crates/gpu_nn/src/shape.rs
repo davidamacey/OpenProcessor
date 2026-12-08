@@ -262,3 +262,59 @@ pub struct Levels {
     /// The stride of each level, in input pixels.
     pub strides: [f32; 3],
 }
+
+/// The shape of a rotary-embedding launch: `heads` heads of `head_dim` channels of `tokens`
+/// tokens of `batch` images, rotated in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RopeShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Tokens per image.
+    pub tokens: usize,
+    /// Heads rotated (queries and keys count as separate heads).
+    pub heads: usize,
+    /// Channels per head, even: the pairs are `(j, j + head_dim / 2)`.
+    pub head_dim: usize,
+}
+
+/// The shape of an attention launch with separate query, key and value views.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SdpaShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Query tokens per image.
+    pub lq: usize,
+    /// Key and value tokens per image.
+    pub lk: usize,
+    /// Heads.
+    pub heads: usize,
+    /// Channels per head: 32, 64, 96 or 128.
+    pub head_dim: usize,
+    /// The score scale, `head_dim^-0.5` as the model computes it.
+    pub scale: f32,
+}
+
+/// The shape of a row-table launch: the first `rows` tokens of `batch` images, `c` channels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Tokens covered per image.
+    pub rows: usize,
+    /// Channels.
+    pub c: usize,
+}
+
+/// The shape of a linear-layer launch: `batch` images of `rows` tokens through a layer of `k`
+/// inputs and `n` outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Tokens per image.
+    pub rows: usize,
+    /// Inputs per token (the reduction length).
+    pub k: usize,
+    /// Outputs per token.
+    pub n: usize,
+}
