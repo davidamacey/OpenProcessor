@@ -1,0 +1,18 @@
+[package]
+name = "gpu_parity"
+description = "CUDA-free parity measurement: tolerance classes and file, scaled-excess agreement, .npy reader, planted-defect helpers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+half.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror.workspace = true
+toml.workspace = true

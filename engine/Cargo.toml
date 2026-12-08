@@ -3,6 +3,7 @@
 [workspace]
 members = [
     "crates/gpu_frame",
+    "crates/gpu_parity",
     "crates/frame_engine",
     "crates/frame_engine_loadgen",
     "crates/op_api",
@@ -44,6 +45,8 @@ cudarc = { version = "=0.19.10", default-features = false, features = ["std", "d
 deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }
+# The IEEE binary16 type of the parity crate (the standard `f16` is still unstable).
+half = { version = "=2.7.1", default-features = false, features = ["std"] }
 http = "=1.5.0"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
@@ -91,6 +94,8 @@ tokio-postgres-rustls = { version = "=0.14.0", default-features = false }
 tokio-rustls = { version = "=0.26.6", default-features = false }
 tokio-stream = "=0.1.19"
 tokio-util = { version = "=0.7.20", default-features = false }
+# The tolerance file of the parity crate (https://docs.rs/toml/1.2.3/toml/), parsed through serde.
+toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
 tonic = { version = "=0.14.9", default-features = false }
 tonic-prost = "=0.14.9"
 tonic-prost-build = "=0.14.9"
