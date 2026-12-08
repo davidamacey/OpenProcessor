@@ -4,6 +4,7 @@
 members = [
     "crates/gpu_frame",
     "crates/gpu_parity",
+    "crates/gpu_sched",
     "crates/frame_engine",
     "crates/frame_engine_loadgen",
     "crates/op_api",
