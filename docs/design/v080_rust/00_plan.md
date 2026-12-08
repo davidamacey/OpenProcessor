@@ -118,8 +118,9 @@ question 5 changes it; ported files keep their Apache-2.0 or MIT notice in `ATTR
 | `gpu_sched` | generic, CUDA-free | class queue (interactive, ingest, background) with fairness keys; admission answering `RESOURCE_EXHAUSTED` with a retry hint; `BatcherCore` (Triton dynamic-batcher semantics, §6.3); residency state machine | copy `ot-engine-core` (`queue`, `admission`, `class`) and `ot-engine-gpu/src/batcher.rs`; work unit renamed from audio seconds |
 | `gpu_parity` | generic, CUDA-free | tolerance file reader (classes `exact`, `one_rounding`, `accumulation_order`, `fused`, `fp32_reduction`, `probability`; 2x-of-three rule; a kernel with no row fails), scaled-excess metric, `.npy` reader, planted-defect helpers | extract from `ot-whisper::parity` and `ot-nn` `tests/kernel_numerics/` |
 | `gpu_kernels_ptx_sm75`, `_sm80`, `_sm120` | generated, `#![no_std]` | committed PTX per tier and exact cubins (80, 86, 89, 90 in sm80; 120 in sm120; 75 only if question 6 says yes), embedded with `include_bytes!`, no build.rs | the shape of `ot-nn-ptx-sm75`/`sm80` |
+| `frame_engine_cubins` | generated, `#![no_std]` | exact NVRTC cubins of the seven `frame_engine/kernels/*.cu` files (sm_75, 80, 86, 89, 90, 100, 120, 121; no PTX), one table per file, loaded by `gpu_frame::Kernels::load`; `engine/kernels/frame_cubins.toml` holds the hashes | `cargo xtask kernels frame-cubins` |
 | `engine/kernels/op-nn-kernels` | kernel source, own workspace | `#[kernel]` Rust for cuda-oxide, one Cargo feature per area (`conv`, `yolo`, `attn`, `norm`, `ocr`, `frame`, `track`) | new, ported from the sources in 02_sources §C |
-| `xtask` | tool | `cargo xtask kernels build|build-cubins|embeds|check [--rebuild]` in a pinned offline kernel-builder image; per-area hash manifests | copy `engine/xtask/src/kernels/`, `engine/docker/Dockerfile.kernel-builder` |
+| `xtask` | tool | `cargo xtask kernels build|build-cubins|frame-cubins|embeds|check [--rebuild]` in a pinned offline kernel-builder image; per-area hash manifests; `frame-cubins` compiles the frame engine's CUDA C kernels with the pinned NVRTC (C3) | copy `engine/xtask/src/kernels/`, `engine/docker/Dockerfile.kernel-builder` |
 | `gpu_nn` | generic | launchers and blocks: conv (implicit GEMM `mma.sync`, FP32 SIMT, 3xTF32, depthwise, uint8 first layer), pool, upsample, layer norm, softmax, rope, flash attention FP16, PSA attention, fused epilogues, top-k, NMS, DFL, arg-max; an f64/FP32 host reference for each | port `ot-nn` (`nattn`, `nconv`, `npool`), `ot-whisper` (`wenc_layernorm`, `wgelu_erf`, `wattn_enc_flash_f16`), yolo.cu kernels, speakrs conv layouts |
 | `gpu_runtime` | generic | device by PCI bus id; `EvictingGovernor` (leases, NVML shrink, never over-commit); typed pinned staging; content-addressed weight store (safetensors, sha256 per tensor); scratch arena and memory planner; registry with one runner thread per model; `Model` trait; cuBLASLt plan cache with persisted algorithms; CUDA graph per shape; fake backend for GPU-free tests | copy design of `ot-engine-gpu` (`governor`, `staging`, `registry`, `runner`, `select`, `nvml`, `fake.rs`); `pcm.rs` becomes an image tensor arena; on `cudakit` 0.3.0 |
 | `gpu_frame` (exists) | generic | nvJPEG decode lanes and encoder, frame pool, budget, `ModelCalls` trait. Loses `kernels.rs` (NVRTC) in phase 1 and `model_server.rs`, `model_server/`, `region.rs`, `slab.rs` at the switch | ours |
@@ -160,7 +161,9 @@ op_segment      -> {}                                    + sam3rs ; op_segmenter
 frame_engine    -> any of the above except op_segment/op_segmenter (until phase 8)
 ```
 
-Externals (`--crate-externals`): only `gpu_runtime`, `gpu_nn`, `gpu_frame`, `gpu_video` name `cudakit`;
+Externals (`--crate-externals`): only `gpu_runtime`, `gpu_nn`, `gpu_frame`, `gpu_video` and `xtask` name
+`cudakit` (the xtask for its offline NVRTC step, C3: it loads `libnvrtc` through `cudakit::cudarc` in its own
+process and never a driver or a context, and the safe cudarc API gives only PTX, not a cubin);
 nobody names upstream `cudarc` (one copy of the CUDA libraries per process, cudakit README), except
 `op_segment` through `sam3rs` until sam3rs moves to cudakit (one binary never links both); only
 `frame_engine` and `op_segmenter` name `tonic`, `axum` or `prost`; family crates contain no `extern "C"`

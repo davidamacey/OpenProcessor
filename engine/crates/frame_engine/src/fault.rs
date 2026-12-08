@@ -78,7 +78,7 @@ impl From<KernelError> for GpuFault {
     fn from(e: KernelError) -> Self {
         match e {
             KernelError::Cuda(cuda) => cuda.into(),
-            compile @ KernelError::Compile { .. } => Self::Failed(compile.to_string()),
+            missing @ KernelError::Architecture { .. } => Self::Failed(missing.to_string()),
         }
     }
 }
@@ -140,11 +140,12 @@ mod tests {
         assert!(matches!(GpuFault::from(oom), GpuFault::OutOfMemory(_)));
         let lost = KernelError::Cuda(driver(CUresult::CUDA_ERROR_ILLEGAL_ADDRESS));
         assert!(matches!(GpuFault::from(lost), GpuFault::ContextLost(_)));
-        let compile = KernelError::Compile {
-            name: "orient".into(),
-            log: "error".into(),
+        let missing = KernelError::Architecture {
+            name: "orient.cu".into(),
+            device: 89,
+            available: vec![75, 86],
         };
-        assert!(matches!(GpuFault::from(compile), GpuFault::Failed(_)));
+        assert!(matches!(GpuFault::from(missing), GpuFault::Failed(_)));
     }
 
     #[test]

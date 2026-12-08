@@ -1,7 +1,8 @@
 # The pinned kernel builder: the one place PTX and cubins for engine/kernels/ are produced.
 #
 # Source: the `Dockerfile.kernel-builder` of the sibling transcription project
-# (`release/v0.8.0`, commit `748d2d78e`); the same pins, so one builder serves both repositories.
+# (`release/v0.8.0`, commit `748d2d78e`); the same cuda-oxide, nightly, LLVM and ptxas pins, plus the
+# NVRTC wheel of the frame-engine kernels (below).
 #
 # It carries exactly the toolchain the xtask kernel project pins (engine/xtask/src/kernels/
 # projects.rs): cuda-oxide at CUDA_OXIDE_REV with the nightly it pins, LLVM 21 for cuda-oxide's
@@ -23,10 +24,34 @@
 # (and the kernel crate's cuda-device rev) in one commit, rebuild every area, and commit the
 # artifacts with it; a unit test of the xtask keeps the pins here equal to projects.rs.
 #
+# The frame engine's CUDA C kernels are compiled offline by NVRTC (`cargo xtask kernels
+# frame-cubins`, engine/xtask/src/kernels/frame/). The cubins must be byte for byte what the engine
+# compiled at every start, so the image carries the NVRTC build the engine image carried: the
+# `nvidia-cuda-nvrtc` wheel pinned below, unpacked in its own stage and put first on
+# LD_LIBRARY_PATH, ahead of the CUDA 13.0 devel image's own libnvrtc. The xtask refuses any NVRTC
+# whose major.minor is not the one in engine/xtask/src/kernels/frame/mod.rs (a unit test keeps the
+# wheel pin and that constant equal). This image therefore differs from the sibling project's.
+#
+# -- Stage 1: the pinned NVRTC -------------------------------------------------------------------
+ARG NVRTC_WHEEL=nvidia-cuda-nvrtc==13.2.86
+
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS nvrtc
+
+ARG NVRTC_WHEEL
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip download --no-deps --only-binary=:all: "${NVRTC_WHEEL}" -d /wheels \
+    && mkdir /unpacked \
+    && python -m zipfile -e /wheels/*.whl /unpacked \
+    && mkdir /nvrtc-lib \
+    && cp -a /unpacked/nvidia/cu13/lib/. /nvrtc-lib/ \
+    && for lib in /nvrtc-lib/libnvrtc.so*; do test -e "$lib" && break; done
+
+# -- Stage 2: the builder ------------------------------------------------------------------------
 # The base is pinned by digest (tag and digest change together). It is the CUDA 13.0 Update 1
 # devel image, whose nvcc/ptxas is V13.0.88; the RUN below fails the build if it is not.
 FROM nvidia/cuda:13.0.1-devel-ubuntu24.04@sha256:7d2f6a8c2071d911524f95061a0db363e24d27aa51ec831fcccf9e76eb72bc92
 
+ARG NVRTC_WHEEL
 ARG CUDA_OXIDE_REV=918bbde123671153b29a89542f1781f1c7494c14
 ARG CUDA_OXIDE_NIGHTLY=nightly-2026-08-28
 # The stable toolchain runs the xtask; it must equal engine/rust-toolchain.toml.
@@ -36,7 +61,11 @@ ARG LLVM_MAJOR=21
 ARG LLVM_VERSION=1:21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70
 ARG PTXAS_PIN="Cuda compilation tools, release 13.0, V13.0.88"
 
-ENV RUSTUP_HOME=/opt/rust/rustup \
+# The pinned NVRTC first on the library path: the xtask loads libnvrtc by name at run time.
+COPY --from=nvrtc /nvrtc-lib /opt/nvrtc/lib
+
+ENV LD_LIBRARY_PATH=/opt/nvrtc/lib:/usr/local/nvidia/lib:/usr/local/nvidia/lib64 \
+    RUSTUP_HOME=/opt/rust/rustup \
     CARGO_HOME=/opt/rust/cargo \
     CUDA13_HOME=/usr/local/cuda \
     CUDA_TOOLKIT_PATH=/usr/local/cuda \
@@ -88,6 +117,7 @@ RUN rm -rf /tmp/probe \
          echo "rust_stable=$(rustc "+${RUST_STABLE}" --version)"; \
          echo "rust_nightly=$(rustc "+${CUDA_OXIDE_NIGHTLY}" --version)"; \
          echo "llvm=${LLVM_VERSION}"; \
+         echo "nvrtc_wheel=${NVRTC_WHEEL}"; \
          echo "ptxas=$("${CUDA13_HOME}/bin/ptxas" --version | tail -n 2 | head -n 1)"; } \
        > /opt/kernel-builder/PINS \
     && chmod -R a+rwX /opt/rust

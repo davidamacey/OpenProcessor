@@ -1,6 +1,7 @@
 //! The engine's kernels and how each is launched: `resample_h`, `resample_v` and `lap_sums` of
 //! `kernels/prep.cu` (the Python engine's `prep_kernels.py` reads the same file) and `orient` of
-//! `kernels/orient.cu`, compiled by `gpu_frame`'s loader with CuPy's options.
+//! `kernels/orient.cu`, loaded by `gpu_frame`'s loader from the cubins `frame_engine_cubins` embeds
+//! (compiled offline by NVRTC with CuPy's options, `cargo xtask kernels frame-cubins`).
 //!
 //! Every model input is resampled from the full-resolution frame by one separable two-pass
 //! resampler: a horizontal pass into a float32 scratch holding only the rows the output needs,
@@ -31,14 +32,12 @@ use crate::branches::{colour_names, signals};
 use crate::fault::GpuFault;
 use crate::geometry::{self, GeometryError};
 
-/// CUDA source of the resample and Laplacian-sum kernels, compiled at start.
+/// CUDA source of the resample and Laplacian-sum kernels. The engine loads the cubins built from
+/// it (`frame_engine_cubins`); the source stays here for the tests that read it and for the
+/// Python engine, which compiles the same file.
 pub const PREP_SOURCE: &str = include_str!("../kernels/prep.cu");
-/// CUDA source of the EXIF re-orientation kernel, compiled at start.
+/// CUDA source of the EXIF re-orientation kernel (see [`PREP_SOURCE`]).
 pub const ORIENT_SOURCE: &str = include_str!("../kernels/orient.cu");
-/// CUDA source of the colour gather (`colour.py`'s `icc_gather`), compiled at start.
-pub const COLOUR_SOURCE: &str = include_str!("../kernels/colour.cu");
-/// CUDA source of the exposure counts of the `signals` branch (this engine's own), compiled at start.
-pub const SIGNALS_SOURCE: &str = include_str!("../kernels/signals.cu");
 /// `icc_gather`: threads per block and the most blocks (`ColourStep.apply`).
 const COLOUR_THREADS: u32 = 256;
 const COLOUR_BLOCKS: u64 = 4096;
@@ -695,16 +694,17 @@ pub struct PrepKernels {
 }
 
 impl PrepKernels {
-    /// Compiles the kernel sources and looks up the entry points.
+    /// Loads the embedded cubins of the device and looks up the entry points.
     ///
     /// # Errors
     ///
-    /// A source does not compile or an entry point is missing.
+    /// The build has no cubin for the device's architecture, the driver refuses one, or an entry
+    /// point is missing.
     pub fn load(kernels: &Kernels) -> Result<Self, GpuFault> {
-        let prep = kernels.load("prep.cu", PREP_SOURCE)?;
-        let orient = kernels.load("orient.cu", ORIENT_SOURCE)?;
-        let colour = kernels.load("colour.cu", COLOUR_SOURCE)?;
-        let signals = kernels.load("signals.cu", SIGNALS_SOURCE)?;
+        let prep = kernels.load("prep.cu", frame_engine_cubins::PREP)?;
+        let orient = kernels.load("orient.cu", frame_engine_cubins::ORIENT)?;
+        let colour = kernels.load("colour.cu", frame_engine_cubins::COLOUR)?;
+        let signals = kernels.load("signals.cu", frame_engine_cubins::SIGNALS)?;
         Ok(Self {
             encoded: ResamplePair::load(&prep, Light::Encoded)?,
             linear: ResamplePair::load(&prep, Light::Linear)?,

@@ -6,7 +6,8 @@
 //! Source: `engine/xtask/src/main.rs` of the sibling transcription project (`release/v0.8.0`,
 //! commit `748d2d78e`), reduced to the kernels task.
 
-#![forbid(unsafe_code)]
+// Unsafe code is allowed in one module only: the NVRTC wrappers (`kernels/frame/nvrtc.rs`).
+#![deny(unsafe_code)]
 
 mod kernels;
 

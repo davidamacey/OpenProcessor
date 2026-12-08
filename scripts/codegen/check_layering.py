@@ -118,6 +118,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'frame_engine': frozenset(
         {
             'gpu_frame',
+            # The generated cubins of the frame kernels (compiled offline, no dependencies).
+            'frame_engine_cubins',
             'op_config',
             'op_local_file',
             'op_storage',
@@ -137,6 +139,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'gpu_track',
         }
     ),
+    'frame_engine_cubins': frozenset(),
     'frame_engine_loadgen': frozenset({'gpu_frame', 'op_engine_client', 'op_local_file'}),
     'op_config': frozenset(),
     # The key rule, the canonical-prefix resolve and the content claim the server and the engine
@@ -322,8 +325,11 @@ def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
 
 # --- --crate-externals: the rules about registry crates (v0.8.0 plan section 4.2) ---------------
 
-# Crates that may name ``cudakit`` (one CUDA copy per process, cudakit README).
-_CUDAKIT_CRATES = frozenset({'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video'})
+# Crates that may name ``cudakit`` (one CUDA copy per process, cudakit README). The xtask is the one
+# tool that does: its offline NVRTC step (``cargo xtask kernels frame-cubins``) loads ``libnvrtc``
+# through ``cudakit::cudarc`` in its own process, never a driver or a context, so it shares no process
+# with the engine's CUDA copy.
+_CUDAKIT_CRATES = frozenset({'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video', 'xtask'})
 # ``cudakit-build`` is the offline kernel toolchain (hashes, manifests, ptxas calls): it loads no CUDA
 # library, and only the xtask that runs it names it.
 _KERNEL_TOOLCHAIN = 'cudakit-build'

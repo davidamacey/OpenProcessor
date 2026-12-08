@@ -11,6 +11,7 @@ members = [
     "crates/gpu_runtime",
     "crates/gpu_sched",
     "crates/frame_engine",
+    "crates/frame_engine_cubins",
     "crates/frame_engine_loadgen",
     "crates/op_api",
     "crates/op_config",

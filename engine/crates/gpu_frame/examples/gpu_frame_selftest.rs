@@ -3,7 +3,6 @@
 //!
 //! ```text
 //! CUDA_VISIBLE_DEVICES=2 gpu_frame_selftest --lanes 8 --jpeg a.jpg --jpeg b.jpg \
-//!     --kernel engine/crates/frame_engine/kernels/prep.cu --kernel-function resample_h \
 //!     [--nvjpeg-dir DIR] [--server 127.0.0.1:4601 --prefix op-fe-selftest-] \
 //!     [--model NAME --input images --datatype UINT8 --shape 1,3,640,640 --output output0]
 //! ```
@@ -17,21 +16,13 @@ use bytes::Bytes;
 use gpu_frame::model_server::RegistrationCause;
 use gpu_frame::{
     ByteCount, CancelToken, Context, DeviceCap, DeviceRange, FramePool, InferCall, InputTensor,
-    KernelArg, Kernels, Lanes, LaunchConfig, ModelCalls, ModelServer, ModelServerConfig, PinnedBuf,
-    Region, Stream,
+    Lanes, ModelCalls, ModelServer, ModelServerConfig, PinnedBuf, Region, Stream,
 };
-
-const PROBE: &str = r#"extern "C" __global__ void gpu_frame_probe(unsigned char* dst, int n, int value) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) dst[i] = (unsigned char)(value + i % 7);
-}"#;
 
 struct Args {
     device: usize,
     lanes: usize,
     jpegs: Vec<PathBuf>,
-    kernel: Option<PathBuf>,
-    kernel_function: String,
     nvjpeg_dir: Option<PathBuf>,
     server: Option<String>,
     prefix: String,
@@ -49,8 +40,6 @@ fn parse() -> Result<Args, String> {
         device: 0,
         lanes: 4,
         jpegs: Vec::new(),
-        kernel: None,
-        kernel_function: "resample_h".into(),
         nvjpeg_dir: None,
         server: None,
         prefix: "op-fe-selftest-".into(),
@@ -70,8 +59,6 @@ fn parse() -> Result<Args, String> {
             "--device" => a.device = number(value()?)?,
             "--lanes" => a.lanes = number(value()?)?,
             "--jpeg" => a.jpegs.push(value()?.into()),
-            "--kernel" => a.kernel = Some(value()?.into()),
-            "--kernel-function" => a.kernel_function = value()?,
             "--nvjpeg-dir" => a.nvjpeg_dir = Some(value()?.into()),
             "--server" => a.server = Some(value()?),
             "--prefix" => a.prefix = value()?,
@@ -218,7 +205,6 @@ async fn run(args: Args) -> usize {
         }
     };
     decode_checks(&mut r, &args, &ctx, &frames, [&host, &nvjpeg_device]).await;
-    kernel_checks(&mut r, &args, &ctx, &frames);
     region_checks(&mut r, &args, &ctx).await;
     let (free_after, _) = ctx.memory_info().unwrap_or((0, 0));
     r.line(
@@ -361,69 +347,6 @@ async fn decode_checks(
             t0.elapsed().as_secs_f64()
         )),
     );
-}
-
-fn kernel_checks(r: &mut Report, args: &Args, ctx: &Arc<Context>, frames: &FramePool) {
-    let kernels = match Kernels::new(ctx) {
-        Ok(k) => k,
-        Err(e) => {
-            r.line("nvrtc", Err(e.to_string()));
-            return;
-        }
-    };
-    r.line("nvrtc options", Ok(kernels.options().join(" ")));
-    if let Some(path) = &args.kernel {
-        let name = path
-            .file_name()
-            .map_or_default(|n| n.to_string_lossy().into_owned());
-        let outcome = std::fs::read_to_string(path)
-            .map_err(|e| e.to_string())
-            .and_then(|src| {
-                let t0 = Instant::now();
-                let m = kernels.load(&name, &src).map_err(|e| e.to_string())?;
-                m.function(&args.kernel_function)
-                    .map_err(|e| e.to_string())?;
-                Ok(format!(
-                    "{name} compiled and loaded in {:.2} s; {} resolved",
-                    t0.elapsed().as_secs_f64(),
-                    args.kernel_function
-                ))
-            });
-        r.line("kernel file", outcome);
-    }
-    let outcome = (|| {
-        let stream = Stream::new(ctx).map_err(|e| e.to_string())?;
-        let n = 4096usize;
-        let buf = frames.alloc(n, &stream).map_err(|e| e.to_string())?;
-        let module = kernels
-            .load("gpu_frame_probe.cu", PROBE)
-            .map_err(|e| e.to_string())?;
-        let cfg = LaunchConfig {
-            grid: (n.div_ceil(256) as u32, 1, 1),
-            block: (256, 1, 1),
-            shared_bytes: 0,
-        };
-        let args = [
-            KernelArg::U64(buf.device_addr()),
-            KernelArg::I32(n as i32),
-            KernelArg::I32(100),
-        ];
-        module
-            .launch("gpu_frame_probe", &cfg, &stream, &args)
-            .map_err(|e| e.to_string())?;
-        let back = read_back(ctx, &stream, &buf)?;
-        let wrong = back
-            .iter()
-            .enumerate()
-            .filter(|(i, b)| **b as usize != 100 + i % 7)
-            .count();
-        if wrong == 0 {
-            Ok(format!("{n} bytes written as expected"))
-        } else {
-            Err(format!("{wrong} of {n} bytes wrong"))
-        }
-    })();
-    r.line("kernel launch", outcome);
 }
 
 /// A predecessor that dies without unregistering: its region stays registered (and its memory to

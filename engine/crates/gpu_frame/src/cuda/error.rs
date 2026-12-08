@@ -1,4 +1,4 @@
-//! Errors of CUDA and NVRTC calls as values, and how each bears on the process (plan 17
+//! Errors of CUDA calls as values, and how each bears on the process (plan 17
 //! section 1.3): [`Fault::ContextLost`] for the codes after which "the process must be terminated
 //! and relaunched", [`Fault::OutOfMemory`] for `CUDA_ERROR_OUT_OF_MEMORY` (section 2.3).
 
@@ -48,10 +48,10 @@ pub fn fault_of(code: CUresult) -> Fault {
     }
 }
 
-/// A failed CUDA or NVRTC call.
+/// A failed CUDA call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CudaError {
-    /// A shared library could not be loaded (no driver, no NVRTC on the library path).
+    /// A shared library could not be loaded (no driver on the library path).
     LibraryMissing {
         /// The library that failed to load, named for the log.
         library: &'static str,
@@ -62,15 +62,6 @@ pub enum CudaError {
         call: &'static str,
         /// The `CUresult` it answered.
         code: CUresult,
-    },
-    /// NVRTC refused a program; `log` is the compiler's log.
-    Nvrtc {
-        /// The NVRTC function that failed.
-        call: &'static str,
-        /// The `nvrtcResult` it answered.
-        code: i32,
-        /// The compiler's log; empty when the call gave none.
-        log: String,
     },
     /// A request this crate refuses before any call (a range outside its buffer, a bad name).
     Invalid {
@@ -103,7 +94,6 @@ impl fmt::Display for CudaError {
                 )
             }
             Self::Driver { call, code } => write!(f, "{call} answered {code:?}"),
-            Self::Nvrtc { call, code, log } => write!(f, "{call} answered {code}: {log}"),
             Self::Invalid { what } => write!(f, "refused: {what}"),
         }
     }

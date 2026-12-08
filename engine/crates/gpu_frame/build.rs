@@ -3,7 +3,7 @@
 //! (<https://docs.rs/protox/0.10.0/protox/fn.compile.html>,
 //! <https://docs.rs/tonic-prost-build/0.14.9/tonic_prost_build/struct.Builder.html>).
 //!
-//! Nothing is linked here: CUDA, NVRTC and nvJPEG are loaded at run time, so the crate builds and
+//! Nothing is linked here: CUDA and nvJPEG are loaded at run time, so the crate builds and
 //! its tests run on a machine without a GPU.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -13,8 +13,6 @@ use super::lines::REC_HEIGHT;
 use crate::fault::GpuFault;
 use crate::kernels::FrameRef;
 
-/// The kernel's CUDA source, the file the Python engine compiles.
-pub const WARP_SOURCE: &str = include_str!("../../../kernels/ocr_warp.cu");
 /// Threads per block (`warp_into`).
 const THREADS: i64 = 128;
 
@@ -120,15 +118,15 @@ pub struct TextWarpKernel {
 }
 
 impl TextWarpKernel {
-    /// Compile the kernel for the current device.
+    /// Load the kernel's cubin for the current device.
     ///
     /// # Errors
     ///
-    /// NVRTC or the module load fails.
+    /// The build has no cubin for the device or the module load fails.
     pub fn load(kernels: &Kernels) -> Result<Self, GpuFault> {
         Ok(Self {
             warp: kernels
-                .load("ocr_warp.cu", WARP_SOURCE)?
+                .load("ocr_warp.cu", frame_engine_cubins::OCR_WARP)?
                 .function("warp_lines")?,
         })
     }

@@ -10,7 +10,9 @@ repository.workspace = true
 
 [dependencies]
 cargo_metadata.workspace = true
+cudakit.workspace = true
 cudakit-build.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml_edit.workspace = true
