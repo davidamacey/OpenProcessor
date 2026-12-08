@@ -1,3 +1,6 @@
+> **Superseded (2026-12-08)** by the v0.8.0 master plan [v080_rust/00_plan.md](v080_rust/00_plan.md), its lane cards
+> and [sources](v080_rust/02_sources.md); read those first. Kept as research evidence until deleted.
+
 # SAM 3 in Rust (sam3rs) for the segmenter: evaluation and integration plan
 
 Status: **open, plan only.** Written 2026-12-05 at the owner's request. Nothing here is built.

@@ -1,3 +1,6 @@
+> **Superseded (2026-12-08)** by the v0.8.0 master plan [v080_rust/00_plan.md](v080_rust/00_plan.md), its lane cards
+> and [sources](v080_rust/02_sources.md); read those first. Kept as research evidence until deleted.
+
 # Standalone Rust GPU crates for the image engine, and the TensorRT decision per model
 
 Status: **open, plan only; nothing built.** Written 2026-12-07 at the owner's request (direction of 7

@@ -1,0 +1,253 @@
+# v0.8.0 native Rust media backend: sources, evidence and results
+
+Appendix to [00_plan.md](00_plan.md). It keeps the measured numbers, the evidence behind each decision,
+the outside-option survey and the owner's decisions from the four plans this folder supersedes (readable at
+`efdbd4835` with `git show efdbd4835:docs/design/<file>`: `rust_gpu_crates_plan.md`,
+`rust_image_backend_research.md`, `sam3rs_plan.md`, `native_image_runtime_plan.md`), and the results
+record the lanes and windows fill (section E).
+
+## A. Measured numbers (v0.7.0 path, the baselines)
+
+| Fact | Value | Conditions and source |
+|---|---|---|
+| Engine photos/s, plan F (detector + frame encoder) | 179.8 COCO, 123.2 set P (models alone 198.2 / 199.6) | N2 pass about 16-17 Nov 2026, one A6000 (PCIe 3.0 x16), 2x Xeon E5-2680 v3, Triton with shipped plans, one run per row, host load 6.5 to 19; raw rows untracked in `artifacts_local/native_engine/n2/` |
+| Plan C (crop encoder) | 50.1 COCO, 78.9 set P | same |
+| Full plan (7 models), 32 in flight | 40.3 COCO, 27.0 set P; GPU busy 99-100 % | same; set P budget wait 735 ms/photo |
+| Engine host CPU per photo | 11.6 ms (F, COCO) to 266 ms (full, set P) | same; plan F set P 74.7 ms |
+| Card time per photo | decode 0.07-0.23 ms (COCO), about 3 ms (20 MP); detector 0.8; PE frame 4.2; PE crop 2.1-2.3 per crop; 4.67 crops/photo COCO, 2.7-3.55 set P | [plan 17](../v070_rebuild/17_native_engine_plan.md) §0a |
+| Full COCO plan card time | 24.8 ms/photo: PE about 14.5 (58 %), detector 0.8, decode 0.2, about 9 ms unattributed (SCRFD, ArcFace, OCR) | arithmetic on the rows above |
+| Model-server client CPU | 0.5 ms/photo | pipeline rows; gRPC and CUDA shared memory measured about equal (`docs/benchmarks/shared_memory_transport.json`) |
+| VRAM | Triton, 12 models: 20,652 MiB; engine 586; video engine 1,540 (idle, 16 slots) | deployment plan §1.2, §1.4, measured 5 Dec 2026, standard install |
+| VRAM per model alone in Triton | detector 2,470; MobileCLIP image 1,654; OCR rec 1,550; SCRFD uint8 1,508; PE image 952; ArcFace uint8 700; Triton empty 390 (MiB) | same |
+| Image sizes | Triton 7.06 GB (budget 8,000,000,000); frame engine 258,697,216 (budget; N2 measured 223 MB); export 13.2 GB; segmenter 8.39 GB; DeepStream 17.3 GB (local only) | `scripts/release/image_budgets.tsv`, deployment plan §1.5 |
+| Host libraries | `libcublasLt.so.13.10.0.20` 551,653,208 bytes; `libnvrtc.so.13.5.37` 141 MB; `libnvjpeg.so.13.3.2.43` 6 MB | host files, `ls -l`, 7 Dec 2026 |
+| nvJPEG lane buffers | 5,305,587,712 bytes at 24 lanes for 26 MP; input-only throughput peaks at 24 lanes, falls at 32 and 48 | `native/frame_engine/src/lane_budget.rs` `MEASURED_NVJPEG_PEAK_BYTES` |
+| TensorRT run-to-run | PE vectors identical share 0.946 (crops), 0.939 (frames) between two captures; engine 197/200 frame, 1,258/1,302 crop vectors | `docs/PERFORMANCE.md`; plan 17 §1.2 |
+| Rung 1 today | model inputs byte-identical to the Python engine; 306/306 boxes; 1,281 resampling weight sets | plan 17 §1.2; `native/frame_engine/tests/golden_*.rs` |
+| PE engine pass (#227) | rope channel permutation 17-25 % faster; "no builder flag, optimization profile, batching setting or instance count beat the shipped build" | `docs/PERFORMANCE.md` |
+| INT8 PE (#213) | A8W8 1.2-1.4x faster, failed every vector gate | `docs/PERFORMANCE.md` |
+| A third Triton instance | +0.6 % for 6 to 7 GB | `docs/design/v070_rebuild/09g_research_gpu_pipeline.md` |
+| First-boot plan build | about 27 minutes (compose healthcheck comment) | `docker-compose.yml` |
+| Segmenter | full-image call 0.28-0.35 s end to end (planning default 0.36 s); crops under load 2.5-3.7 s; about 60 ms model plus 50-150 ms HTTP/JSON/base64 per crop; peak VRAM never recorded | `segmenter_latency.DEFAULT_SECONDS_PER_CALL`; `docs/research/storage_sizing_and_ingest_baselines.md` §6; `docs/research/vlm_serving_sizing.md` |
+| `tiny` home bar | peak under 3.2 GiB on a card held to 3.2 GiB free; all-resident `tiny` "not expected to fit" | [deployment plan](../deployment_profiles_plan.md) §6.3 |
+| Cloud GPUs | T4 (7.5), L4 and L40S (8.9), A10G (8.6) on the AWS instance list | deployment plan, cloud section |
+
+## B. The sibling transcription project (read-only, qualitative)
+
+Read from its local checkout with `git show` on `integration/v080-w9` (`3f2f0b20d`, 2026-12-07; no
+`release/v0.8.0` tag yet, a branch of that name exists). No number of it is used here (owner, 6 Dec).
+
+- **Its crates** (`engine/crates/`): `ot-engine-gpu` (CUDA glue, VRAM governor, batchers, pinned staging,
+  top-k), `ot-engine-core` (jobs, admission, stage DAG, no GPU types), `ot-engine-config` (layered TOML,
+  pure), `ot-nn` with `ot-nn-ptx-sm75`/`sm80` and `ot-ptx-sm75`/`sm80`/`sm120` (kernels, launchers, host
+  references, parity; prebuilt PTX/cubin crates), `engine/kernels/` and `cargo xtask kernels`,
+  `ot-encoder` (transformer graph on these kernels, CUDA graph per pass shape, FP32 host forward),
+  `ot-engine-playback` (on-demand HLS: sessions, fMP4 segmenter on `mp4-atom`, playlist, segment cache over
+  the sandboxed media child; the ffmpeg arguments, NVDEC/`scale_cuda`/`h264_nvenc`, live in
+  `ot-engine-audio/src/ffmpeg/args/playback.rs`), `ot-engine-proto` (KServe v2 gRPC), `ot-engine-server`.
+  Layering: `engine/crates/ot-engine-server/tests/layering.rs` (core crates never name tonic, axum,
+  cudarc, cudakit; CPU-only model crates never name CUDA). Bit-identity and batch-invariance gates: its
+  `docs/design/v080_whisper_loader_and_batch_invariance_plan.md`, `v080_cleanroom_engine_design.md`,
+  `v080_opt_wave0_baseline_and_gates_plan.md`.
+- **It has no TensorRT bindings and no image decode (nvJPEG).** Both are new here.
+- **Taken:** the batcher, class queue, admission, governor, staging, registry, runner, device selection,
+  fake backend (design and code, sha per file); the kernel toolchain (xtask, builder image, manifests,
+  shared pins); the tolerance-file format and classes, planted defects, GPU tests that fail rather than
+  skip, one thresholds file where a missing metric fails; the layering rules; its engine Dockerfile stage
+  layout (cuBLASLt from the sha256-pinned `nvidia-cublas` wheel, `debian:trixie-slim`, non-root).
+- **Not taken:** `ot-engine-config` (we have `op_config`), `ot-engine-proto` (our front exists), the
+  playback crate (our ffmpeg jobs stay, plan §6.8), any speech crate, `topk` and `pcm.rs` as they are.
+- **Lessons:** swapping the runtime alone did not win for them; their gain came from moving preprocessing
+  onto the device, which we already do, so our gain must come from kernels, fusion, memory and serving.
+  "Compare by tolerance, never by bytes. CUDA is not bit-stable with itself" (its clean-room design §1.4);
+  bit-exact only where arithmetic allows (integer and layout kernels; GELU bit-exact against PyTorch over
+  all 65,536 FP16 inputs via libdevice `erff`); batch invariance needs one fixed cuBLASLt algorithm per
+  product key independent of the row count and reductions that keep a row in one block with a fixed split
+  size; a max-ULP rule is wrong for reductions (use scaled excess); TF32 off where parity is judged;
+  libdevice kernels in their own area; mirrored safetensors differed from upstream in every layer (convert
+  from upstream, pin by sha256); kernel authors without GPU access make the coordinator's GPU legs the
+  critical path; commit artifacts, never build on demand. Triton and TensorRT were rejected there for
+  licence, per-GPU builds, image size and an autoregressive decoder; for us only the first three transfer.
+
+## C. Outside options and upstream facts (read 6 and 7 Dec 2026)
+
+| Option | Verdict | Why (facts) |
+|---|---|---|
+| Own runtime on cudakit + cuda-oxide kernels + cuBLASLt | **chosen** | the avencera stack proves it on speakrs and sam3rs (Apache-2.0); owner asked for our own Rust code |
+| [cudakit](https://github.com/avencera/cudakit) 0.3.0 (2026-11-08, one author) | **adopt** (question 2) | driver-only host stack: `Gpu`, `Runtime<K>` (exact cubin or PTX, never a silent fallback), `MatmulPlan` (cuBLASLt FP32/FP16/BF16, fused bias/ReLU/GELU, fixed algorithm, tune and persist), `Gpu::capture`, `dnn` (deterministic cuDNN conv); depends on `cudakit-cudarc` 0.19.10 ("two copies of cudarc in one binary would each open their own libraries"); INT8 GEMM with exact INT32 sums in an unreleased commit |
+| [cuda-oxide](https://github.com/NVIDIA/cuda-rust) | **kernel language** | moved to NVIDIA/cuda-rust; v0.4.0 (2026-11-11), v0.5.0 (2026-12-01); "an early-stage research project"; intrinsics at rev `918bbde` include `mma_m16n8k16_f32_f16`/`_bf16` (sm_80+), `ldmatrix_m8n8_x4_b16`, `cp_async_*`; cutile-rs only watched (run-time JIT) |
+| [cudarc](https://github.com/chelsea0x3b/cudarc) 0.19.10 | keep, through `cudakit::cudarc` | our pin; driver, NVRTC, cuBLAS(Lt), cuDNN; no NVDEC or NPP |
+| [ort](https://github.com/pykeio/ort) 2.0.0-rc.15 | rejected for the runtime; **ORT CPU is the rung-3 oracle in test tooling only** | second build path, EP partitioning, release candidate |
+| [candle](https://github.com/huggingface/candle) 0.11.1, [burn](https://github.com/tracel-ai/burn) 0.22.1 + CubeCL | rejected | general frameworks; [candle #942](https://github.com/huggingface/candle/issues/942) YOLOv8s about 55 ms vs about 7 ms on ort (2023); no controlled CUDA comparison for burn; CubeCL noted as a kernel-language fallback |
+| [tract](https://github.com/sonos/tract), [luminal](https://github.com/luminal-ai/luminal), Rust-CUDA | no | CUDA path pre-release; LLM focus; stale |
+| TensorRT from Rust | fallback only, own C shim | no maintained full binding (`tensorrt-rs` dead since 2020; `trtx-rs` targets TensorRT-RTX, "EXPERIMENTAL"; `kornia/tensorrt-rs` git-only) |
+| TensorRT for RTX | measure first if a fallback is ever needed | one library under 200 MB, JIT "under 30 seconds" then a runtime cache; CC 7.5, 8.6, 8.9, 12.0, 12.1 only |
+| [usls](https://github.com/jamjamjon/usls), [ultralytics/inference](https://github.com/ultralytics/inference) (AGPL) | reading references | YOLO26 decode, metadata keys (`end2end`), PP-OCR pre/post, trackers; both run on ONNX Runtime |
+| [yolo.cu](https://github.com/Soju06/yolo.cu) (MIT) | **take the kernels** | 22 kernels incl. `k_conv_mma` (inline-PTX `mma.sync.m16n8k16`, `cp.async`, `ldmatrix`, swizzle, epilogue bias+SiLU+residual into concat views), `k_conv0`, `k_dwconv`, `k_maxpool5`, `k_upsample2`, `k_attn`, DFL, letterbox, `k_nms`; per-conv autotuner; graphs per batch; tuned on SM 8.6; YOLOv8/11 only, no YOLO26 head; its 0.91 ms YOLO11n figure is reported against PyTorch only, never TensorRT |
+| [yolo26-rs](https://github.com/wzh19960613/yolo26-rs) | read only | YOLO26 graph on candle, `.pt` reader; MIT in Cargo.toml but no LICENSE file; host-side top-k |
+| [montgomery](https://github.com/boquila/montgomery) (AGPL) | take architecture rules and key maps | `docs/MODEL_BRINGUP.md` (live attributes define the graph); Burn on WGPU, no CUDA |
+| [diana / FFAI](https://github.com/Remade-With-Rust/FFAI) | take the converter rule | fail closed on any shape mismatch, manifest |
+| [speakrs](https://github.com/avencera/speakrs) 0.8.1 | take conv patterns | cuda-oxide 2-D conv: FP32 SIMT fixed order, TF32 and 3xTF32 implicit GEMM, FP16, Winograd; per-layer choice "tune file > recipe > default > library" with typed refusal; beat cuDNN/cuBLAS 1.4-2.0x on its small layers (vs PyTorch pipelines, not TensorRT) |
+| [sam3rs](https://github.com/avencera/sam3rs) 0.4.0 | SAM 3 runtime | see below |
+| GPU image crates (singe-nvimagecodec, nvjpeg-rs, npp-rs, kornia-rs), NPP, CV-CUDA, nvImageCodec | keep ours | nothing more mature; NPP and CV-CUDA rejected on parity (plan 17 §3) |
+| NVDEC crates (shiguredo_nvcodec, singe-nvdec, nvidia-video-codec-sdk) | own `libloading` binding | young; our nvJPEG pattern applies to `libnvcuvid` |
+| Trackers: [trackforge](https://github.com/onuralpszr/trackforge) (MIT), jamtrack-rs (MIT), ultralytics/inference (AGPL) | core starting point | NvDCF exists only inside DeepStream |
+| [clipfast](https://github.com/thepiglab/clipfast) | read only (no licence) | closest ViT design: cuBLASLt, fixed workspace, graph per bucket, strict FP32 mode |
+| SCRFD, ArcFace, PP-OCR in Rust | none native-CUDA | cospectrum/scrfd (tract CPU), hardsub-ocr (PP-OCRv5 mobile, candle), ocrblaze (ORT): reading references |
+
+**sam3rs facts** (commit `0ff21ce21`, v0.4.0, 2026-11-05, one author, 71 crates.io downloads on 5 Dec, no
+GPU CI): cudarc 0.19.10 with `driver, cublas, cublaslt, dynamic-loading, cuda-13000`; PTX for sm80 and
+sm120 only (JIT on sm_86; fused head-dim-256 attention needs 99 KB shared memory, "sm_86 and up"); one
+context, one stream, a private pool with release threshold `u64::MAX` (never returns VRAM); `Sam3` is
+`Send`, not `Sync`; host HWC RGB input only, one image per encode; `detect` keeps scores above a fixed 0.5;
+no text-feature cache; full-resolution host masks in one reusable buffer; precision `bf16` (default),
+`tf32`, `fp32` (parity reference); parity 4 images, 13 prompts vs PyTorch FP32 (worst bf16 score delta
+0.0070, box 1.26 px, mask IoU 0.9914 lowest in `docs/parity.md`); upstream claims on one RTX 5090: encode
+1.28x and text prompt 3.0x vs PyTorch BF16; video VRAM 3.4-3.7 GB vs 5.6-6.0. Unmerged branches
+`oxide/upstream-main` (builds on upstream cuda-oxide), `batched-point-prompts`, `video-tracker`. Weights:
+official `facebook/sam3` (gated) at `3c879f39826c281e95690f02c7821c4de09afae7` lists `model.safetensors`
+(LFS sha256 `6d06f0a5...cc14a`, 3,439,938,512 bytes); the ungated mirror `avencera/sam3-safetensors` has
+the same hash; `hub.rs` checks no sha256. Licence: code Apache-2.0 (compatible with AGPL-3.0); weights under
+Meta's SAM License (2025-11-19: redistribution carries the licence; research acknowledges SAM; no reverse
+engineering; trade restrictions; terms may change); a port written from SAM-licensed code may be argued a
+derivative, no worse than today's shipped `sam3` package. Our segmenter callers: region cascade
+(`scripts/curation/worker/client.py`), open-vocabulary passes (`src/services/detection/segmenter_http.py`,
+`src/services/curation/open_vocab_run.py`, one call per target per image), `POST /segment/batch` has no
+caller. User `min_score` values below 0.5 are allowed today
+(`src/services/config_store/open_vocab_validation.py`); shipped defaults are 0.5.
+
+**TensorRT facts:** engines compatible only with the TensorRT version and device type that built them
+([engine compatibility](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html));
+full runtime about 2 GB, lean about 500 MB (10.x guide; [U] for 11.5); one context per thread, contexts
+from one engine may run concurrently; `kUSER_MANAGED` plus `setDeviceMemoryV2()` shares context memory
+between non-concurrent contexts; sticky CUDA errors: "the only safe software-only recovery is to terminate
+and restart the inference process" ([how TensorRT works](https://docs.nvidia.com/deeplearning/tensorrt/latest/architecture/how-trt-works.html)).
+DeepStream's licence forbids publishing benchmark results and use that would subject it to a FOSS licence
+(`docs/research/video_engine.md`).
+
+## D. Findings on today's path (review of 7 Dec 2026)
+
+"v0.7.0" = cheap, done or doable in the Python/Triton path (lane c-triton takes the Triton trims); a phase
+number = absorbed by the rebuild (no write-then-rewrite).
+
+| # | Finding | Evidence | Where |
+|---|---|---|---|
+| F1 | plans sized for a large max batch, repeated per instance (seven models at `count: 2`) | `scripts/lib/trt_engine_batch.tsv`; `models/*/config.pbtxt` | v0.7.0 (counts); phase 5 (batch sizes from WG) |
+| F2 | both encoder families and both PE resolutions preloaded; a second PE-L weight copy for 224 | `docker-compose.yml` `OP_TRITON_PRELOAD`; `models/pe_crop_encoder/config.pbtxt` | v0.7.0 (preload); phase 3 (one copy) |
+| F3 | nvJPEG lane buffers 5.3 GB outside the frame-pool cap; lanes default to physical cores | `lane_budget.rs` | phase 1 (P1.6) |
+| F4 | OCR det returns an FP32 map up to 14.7 MB/photo; SCRFD raw anchors about 1 MB/pass to the host | `paddleocr_det_trt_uint8`, `scrfd_10g_bnkps_uint8` configs; `branches/ocr/db.rs`, `faces/scrfd.rs` | phase 6 (P6.D) |
+| F5 | queue delays 15-25 ms add up on one interactive photo (40-65 ms) | `max_queue_delay_microseconds` in five configs | v0.7.0; priority classes in phase 1 |
+| F6 | Triton image carries TensorRT twice (base .61, build .63) | `Dockerfile.triton`; `requirements-export.txt` | v0.7.0 only if a .61 wheel exists; else deleted with Triton |
+| F7 | Triton ships whole (`bin`, `lib`, `include`) | `Dockerfile.triton` | phase 5 |
+| F8 | NVRTC at every engine start; 141 MB library shipped | `native/gpu_frame/src/kernels.rs`; `cuda-pins.txt` | phase 1 (P1.4) |
+| F9 | crop JPEGs: D2H copy per crop rectangle, extra `to_vec`, CPU Lanczos3, CPU libjpeg-turbo | `engine/gpu.rs` `copy_rect_to_pinned`; `branches/crops.rs` | `to_vec` v0.7.0; GPU crops phase 6 (question 12) |
+| F10 | no hardware JPEG engine path (`GpuHybrid`, `Hybrid` only); 20 MP host entropy 92-103 ms CPU/photo | `nvjpeg/status.rs` | phase 1 (P1.6) |
+| F11 | 48 MiB 2^24 LUT per ICC profile, 16.7 M lcms2 evaluations on the CPU | `frame_engine/src/colour/mod.rs` | phase 6 (question 13) |
+| F12 | `busy_wait_events: true` spins a core per instance; CUDA graphs off | `mobileclip2_s2_image_encoder` config | v0.7.0 (busy wait); graphs in the runtime |
+| F13 | release profile has no LTO, codegen-units or strip | `native/Cargo.toml` | v0.7.0 or phase 1 |
+| F14 | no TensorRT timing cache | `export/` | gone with plan builds |
+| F15 | SAM 3 FP32 weights under BF16 autocast, base64 JPEG over HTTP | `docker/segmenter/` | phase S |
+| F16 | API image carries `transformers` for one tokenizer, `onnx`, GL packages | `src/utils/cache.py`; `requirements.txt`; `Dockerfile` | v0.7.0 (outside the engine) |
+
+## E. Results record (filled by lanes, waves and windows)
+
+### L0 inventory (P0.6)
+
+Empty until P0.6 runs.
+
+### Window W0
+
+Empty until W0 runs (rows M1 to M10, S-G1; decisions: Y-spike rule, sam3rs Gate 1).
+
+### Waves 1 to 5
+
+Empty until each wave runs (correctness rows only).
+
+### Window WG and family decisions
+
+| Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |
+|---|---|---|---|---|---|---|
+| (filled at WG) | | | | | | |
+
+### Video (V0 and the video gate)
+
+Empty until P7.0 runs.
+
+## F. Kernel language record
+
+Which kernels are cuda-oxide Rust and which are CUDA C, with the reason for each CUDA C kernel. Empty
+until P1.3.
+
+## G. Owner decisions this plan rests on (dated)
+
+- **15 Nov 2026:** stop speed work on the Python engine; build native (C, C++, Rust accepted); the Python
+  engine is only the output reference. Keep every speed result paper-grade (public set, hardware,
+  versions, exact command, remaining bound, raw files).
+- **16 Nov 2026 (hybrid):** Rust only for image processing and the GPU engine; FastAPI, Celery, database
+  writes and the rest stay Python; the full Rust backend rewrite is parked. Return point to the Python
+  backend: tag `baseline-python-before-rust`.
+- **16 Nov 2026 (build first, test once):** no sweeps, GPU rows or timings on code that will change; build
+  the slice, then one validation; measurement gates become settings with a default, measured once.
+- **14 Nov 2026 (image path first):** the measure is photo in to stored and findable, all ML on the GPU
+  from one decode; nothing in the stack is sacred; consumer GPUs are a later target.
+- **17 Nov 2026 (research):** research runs validate published methods on public data, short, in the
+  background; only timing rows need a quiet card, in minutes, not hours. Evidence with conditions, never
+  verdicts. Docs and maintained libraries before hand-rolling, cited.
+- **19 Nov 2026 (gate speed):** gates check correctness, quality, fit and rows that decide work now;
+  rates and timings wait for one benchmark when the path stops changing; re-run only reds and touched
+  files.
+- **26 Nov 2026:** PE and MobileCLIP both fully usable at setup and in processing; fail closed on an
+  encoder whose models are missing.
+- **6 Dec 2026, answers to the runtime plan:** (1) faster speed and less GPU memory, share models and
+  weights; (2) a sticky fault may restart decode and models together, bar RT6; (3) one AGPL section 7
+  permission for NVIDIA's CUDA libraries; (4) write our own Rust code fully, TensorRT only if it is the
+  fastest; (5) find or rebuild the tracker in native Rust; (6) pose not needed now, the YOLO26 family
+  (detect, segment, pose) should be trivial to add; (7) GPU 1 for short fit checks with its owner's
+  all-clear; (8) remove Triton and DeepStream once native is faster and more efficient; (9) keep the
+  sibling project's numbers out of this repository; (10) short tests first, soak later.
+- **6 Dec 2026:** CVE scan once at the end, on changed images only.
+- **7 Dec 2026:** standalone Rust crates for the GPU kernels after the sibling's and the sam3rs authors'
+  blueprint (generic leaf crates, layering enforced by a test, kernel parity against a host reference,
+  prebuilt PTX/cubin per architecture); unsure TensorRT is needed (answer: dropped in the target, kept as
+  the yardstick per family, per-family in-process fallback); fast, efficient, lightweight install, little
+  VRAM, fast start; images and video.
+- **8 Dec 2026:** release v0.7.0 first; v0.8.0 is the Rust speed release; lane cards, then one batch of
+  questions, then coding in waves with one quiet GPU window for the measured gates. Lane c-triton (v0.7.0)
+  applies the cheap Triton trims; `max_batch_size` is left for Rust.
+
+## H. Sources
+
+**Ours:** [plan 17](../v070_rebuild/17_native_engine_plan.md) (§0a, §1.2, §1.3, §1.5, §2, §3, §4.1);
+[deployment plan](../deployment_profiles_plan.md); [serving trade study](../../research/v060_serving_backend_trade_study.md)
+(§3.7, §9, §10: the same TensorRT kernels whatever server; Triton's ONNX Runtime backend collapsed with a
+cuDNN plan rebuild per batch shape, so plan every kernel per shape at load; the batching timer starts at the
+oldest request); [video_engine.md](../../research/video_engine.md); [video_trackers.md](../../research/video_trackers.md)
+(RV6); [PERFORMANCE.md](../../PERFORMANCE.md); [model_calls.rs](../../../native/gpu_frame/src/model_calls.rs);
+`native/frame_engine/`, `native/gpu_frame/src/{kernels.rs,nvjpeg/}`, `native/video_engine/`,
+`models/*/config.pbtxt`, `export/` (`yolo_trt_build.py`, `pe_image_constants.py`, `download_pe_weights.py`,
+`download_paddleocr.py`, `export_identity_text_reader.py`, `export_identity_text_detector.py`),
+`src/domain/model_families.py`, `src/domain/onnx_head.py`, `src/utils/uint8_input.py`,
+`scripts/bench/parity_gates.json`, `scripts/codegen/frame_engine_*_goldens.py`,
+`src/services/library/video/{gpu_media,transcode}.py`, `src/clients/hardened_child.py`,
+`docker/segmenter/`, `docker/frame-engine/{Dockerfile,cuda-pins.txt}`, `Dockerfile.triton`,
+`requirements-export.txt`, `scripts/release/image_budgets.tsv`.
+
+**NVIDIA and libraries:** [cuBLAS](https://docs.nvidia.com/cuda/cublas/index.html) (results
+reproducibility); [PTX warp-level mma](https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma);
+[CUDA graphs and stream-ordered allocator](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html);
+[CUDA lazy loading](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/lazy-loading.html);
+[nvImageCodec](https://docs.nvidia.com/cuda/nvimagecodec/index.html);
+[TensorRT for RTX porting](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/inference-library/porting.html)
+and [support matrix](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/getting-started/support-matrix.html);
+[TensorRT C API](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/c-api-docs.html);
+[Triton dynamic batcher](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/batcher.html),
+[model configuration](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/model_configuration.html),
+[model management](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/model_management.html);
+[Gst-nvtracker](https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html);
+[FFmpeg with NVIDIA GPUs](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/ffmpeg-with-nvidia-gpu/index.html);
+[safetensors](https://docs.rs/safetensors/latest/safetensors/); [cudarc 0.19.10](https://docs.rs/cudarc/0.19.10);
+[prost-reflect](https://docs.rs/prost-reflect/latest/prost_reflect/struct.DynamicMessage.html);
+[ONNX TopK](https://onnx.ai/onnx/operators/onnx__TopK.html);
+[Ultralytics export](https://docs.ultralytics.com/modes/export/);
+[imageproc contours](https://docs.rs/imageproc/latest/imageproc/contours/);
+[FSF licence list](https://www.gnu.org/licenses/license-list.html#apache2) (Apache-2.0 compatible with GPLv3).
