@@ -144,3 +144,7 @@ _.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard 
 _.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
 _.end_all  # src/services/sharing/link_sessions.py: ends every session of a link; the revoke and password-change paths of the sharing service do not call it yet, tests/sharing/test_guard.py does
 _.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists
+_.execution_mode  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (the frozen golden's session policy)
+_.graph_optimization_level  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (ORT_DISABLE_ALL)
+_.inter_op_num_threads  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime
+_.allow_tf32  # scripts/native_parity/oracle_torch.py: torch backend switches read by torch (TF32 off for the FP32 oracle)

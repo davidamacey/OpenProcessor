@@ -159,6 +159,108 @@
         "boxes.score_delta_max",
         "ocr.char_error_rate"
       ]
+    },
+    "native": {
+      "description": "Rung 3 of plan section 7: our FP32 forward against the frozen ONNX Runtime CPU FP32 golden, plus run-to-run and batch bit identity. Starting values; phase 0 measures ORT against ORT and ONNX against PyTorch and commits the floor before any family gate.",
+      "iou_keep": 0.999,
+      "checks": [
+        {
+          "id": "N-det-box",
+          "family": "detect",
+          "metric": "detect.box_max_abs",
+          "op": "<=",
+          "value": 0.001,
+          "note": "raw head boxes, input px"
+        },
+        {
+          "id": "N-det-score",
+          "family": "detect",
+          "metric": "detect.score_max_abs",
+          "op": "<=",
+          "value": 0.0001
+        },
+        {
+          "id": "N-det-keep",
+          "family": "detect",
+          "metric": "detect.keep_identical_share",
+          "op": ">=",
+          "value": 1.0,
+          "note": "decoded rows: same keep set and class at IoU >= 0.999, every image"
+        },
+        {
+          "id": "N-scrfd-score",
+          "family": "scrfd",
+          "metric": "scrfd.score_max_abs",
+          "op": "<=",
+          "value": 0.0001
+        },
+        {
+          "id": "N-scrfd-box",
+          "family": "scrfd",
+          "metric": "scrfd.box_max_abs",
+          "op": "<=",
+          "value": 0.001,
+          "note": "input px"
+        },
+        {
+          "id": "N-embed-cos",
+          "family": "embed",
+          "metric": "embed.cosine_min",
+          "op": ">=",
+          "value": 0.99999,
+          "note": "ArcFace, PE, MobileCLIP, text towers; per vector, FP32"
+        },
+        {
+          "id": "N-ocrdet-map",
+          "family": "ocr_det",
+          "metric": "ocr_det.map_max_abs",
+          "op": "<=",
+          "value": 0.0001
+        },
+        {
+          "id": "N-ocrdet-db",
+          "family": "ocr_det",
+          "metric": "ocr_det.db_boxes_identical_share",
+          "op": ">=",
+          "value": 1.0
+        },
+        {
+          "id": "N-ocrrec-logits",
+          "family": "ocr_rec",
+          "metric": "ocr_rec.logits_max_abs",
+          "op": "<=",
+          "value": 0.0001,
+          "note": "OCR recogniser and plate reader"
+        },
+        {
+          "id": "N-ocrrec-text",
+          "family": "ocr_rec",
+          "metric": "ocr_rec.text_identical_share",
+          "op": ">=",
+          "value": 1.0
+        },
+        {
+          "id": "N-bi1-repeat",
+          "family": "bi1",
+          "metric": "bi1.repeat_identical_share",
+          "op": ">=",
+          "value": 1.0,
+          "note": "our FP32 outputs bit-identical between two runs"
+        },
+        {
+          "id": "N-bi1-batch",
+          "family": "bi1",
+          "metric": "bi1.batch_identical_share",
+          "op": ">=",
+          "value": 1.0,
+          "note": "bit-identical between batch 1 and batch 8"
+        }
+      ],
+      "record": [
+        "detect.box_max_abs_p99",
+        "embed.cosine_median",
+        "ocr_rec.logits_max_abs_p99"
+      ]
     }
   }
 }
