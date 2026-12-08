@@ -61,4 +61,4 @@ Only appears when the backend serves a keymap for the current project. See
 [Keyboard shortcuts](./keyboard-shortcuts.md#customizing-shortcuts) for what
 it lets you change.
 
-<Screenshot name="cropwright/settings-1600.png" alt="Cropwright Settings page" caption="Settings — project defaults and curation scores" />
+<Screenshot name="app/workspace-settings-1440.webp" alt="Cropwright Settings page" caption="Settings — project defaults and curation scores" />

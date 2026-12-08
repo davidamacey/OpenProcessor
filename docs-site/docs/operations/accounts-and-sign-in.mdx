@@ -5,9 +5,54 @@ title: Accounts and sign-in
 
 # Accounts and sign-in
 
-Everyone who uses OpenProcessor signs in with an account. The person who installed it is the **install owner**:
-the installer makes that account and, once the stack is healthy, prints its one-time setup link. Open the link,
-choose a password (or a passkey) and you are in.
+Everyone who uses OpenProcessor signs in with an account. The person who installed it is the **install
+owner**: the installer makes that account and, once the stack is healthy, prints its one-time setup link.
+
+<Screenshot name="app/login-1440.webp" alt="The sign-in page" caption="Sign in with a password, a passkey or single sign-on" width={1440} height={900} />
+
+## Sign in
+
+1. **First time:** open your one-time setup link (valid 72 hours), choose a password or a passkey, and you are in.
+   An administrator gives other people their own link.
+2. **Later:** open the server's address and sign in with your email and password, **Sign in with a passkey**,
+   or **Sign in with single sign-on** when your server has it set up.
+3. Passkeys need the server opened over HTTPS at its set address, or on localhost.
+
+## Your account
+
+Open the person icon at the top right, then **Account**.
+
+<Screenshot name="app/account-sign-in-1440.webp" alt="The Sign-in tab of the account page" caption="Account, Sign-in: change your password and add passkeys" width={1440} height={900} />
+
+- **Profile:** your name and email, role, last sign-in and the space you use.
+- **Sign-in:** change your password; add a passkey (a synced passkey also works on your other devices; add a
+  second one in case you lose the first).
+- **Sessions:** every place you are signed in, with **Sign out** for each and **Sign out everywhere else**.
+- **API keys:** keys that let a script act as you with only the permissions you choose.
+- **Locked folder:** set the PIN for the library's locked folder.
+- **Activity:** your recent sign-ins and changes.
+
+<Screenshot name="app/account-sessions-1440.webp" alt="The Sessions tab listing where you are signed in" caption="Sessions: this session and every other place you are signed in" width={1440} height={900} />
+
+<Screenshot name="app/account-430.webp" alt="The account page on a phone" caption="On a phone the account page is one column" width={430} height={932} />
+
+## Administrators
+
+An administrator sees **Administration** in the same settings menu.
+
+<Screenshot name="app/admin-users-1440.webp" alt="The Users page of the administrator" caption="Users: everyone who can sign in, their space and when they last signed in" width={1440} height={900} />
+
+- **Add a user:** give a name and an email, choose **Member** or **Administrator**, an optional space limit
+  and whether a passkey is required. The server does not send email: you give them the one-time setup link
+  that is shown once.
+- **Edit** a user to change the role, disable or restore them (a disabled user is signed out now), set the
+  space limit, grant **Source folders** (server folders they may read in place), make a **New setup link**,
+  and see or end their sessions. Deleting a user has a cancel window.
+<Screenshot name="app/admin-add-user-1440.webp" alt="The Add a user dialog" caption="Add a user: name, email, role, space limit" width={1440} height={900} />
+
+- **Audit log:** sign-ins, refusals and changes to people, newest first; filter by event, person and date.
+
+<Screenshot name="app/admin-audit-1440.webp" alt="The audit log" caption="Audit log: who did what, from which device" width={1440} height={900} />
 
 ## From the server's terminal
 

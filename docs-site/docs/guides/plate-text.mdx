@@ -1,68 +1,53 @@
 ---
-sidebar_position: 24
-title: Plate text
+sidebar_position: 30
+title: Plate text and vehicles
 ---
 
-# Plate text
+# Plate text and vehicles
 
-A project can read **text on an object**, such as a registration plate on a vehicle or a serial number,
-and let you search and group by it. It is on by default (it is data in your own photos), and you can turn it off.
+The library can read the **text on a vehicle**, such as a registration plate, and let you search and
+group by it. It is on by default (it is data in your own photos) and you can turn it off.
 
-**Needs** the project tiers (`curation`); OCR is installed on every GPU profile (see
-[Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+<Screenshot name="app/library-vehicles-1440.webp" alt="The Vehicles screen with one card per plate" caption="Vehicles: one card per plate with its cover photo, photo count and when it was last seen" width={1440} height={900} />
 
-## What you can do, in order
+## In a library
 
-1. **Mark the regions.** In the project's region profile, set `identity_text` on the object that
-   carries the text (for example the vehicle). The project's detector then reads the text.
-2. **Choose the privacy mode.** Two modes:
-   - `raw`: the text is stored and searchable. This is the default for a project with no setting.
-   - `off`: nothing new is read or stored, and nothing is shown or searched by text.
+1. **See a plate.** Open a photo and look at **Plate text** in the info panel: each plate, how sure the two
+   readers are, and a mark when you corrected it. The plates button in the viewer toolbar draws the boxes.
+2. **Correct a reading.** When the readers disagree, choose **Use this reading** for the right one, or
+   **Edit** to type it; a typed reading is final. **Not a plate** removes a wrong box for good. **Add a
+   plate** is for one the detector missed: draw a box on the photo and type what it says.
+3. **Search.** Type a plate in the search box, or use the **Plate text** filter on **Search**: the whole plate,
+   part of it, or a close match (up to two wrong characters). `ABC-123` and `ABC123` are the same plate.
+4. **Browse vehicles.** **Vehicles** (sidebar, Collections) lists one card per plate. Find a plate with the
+   box, sort by photo count or last seen, and open a vehicle to see its photos, newest first.
+   **To check** lists photos whose two readers read a plate differently.
 
-   A project gets the lower of its own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`.
-3. **Browse by text.** The text screen (`/p/<project>/identity_text`) lists one group per text with
-   its confidence tier; open a group to see the photos. Search finds an exact text, or part of one
-   (three characters or more).
-4. **Correct a reading.** Type the right text; a typed reading is final and is never out-voted.
-5. **Vote.** Photos of one vehicle taken close together agree on one reading. Re-read or re-vote
-   after you change a profile. A re-read never changes a box or a reading you typed.
-6. **Remove it all.** Set a library to `off` and its stored plate text is purged for you: the change starts a
-   purge job, and a deployment ceiling set to `off` is picked up within ten minutes. To count what is stored,
-   or to purge a workspace, use the command:
+## Turn it off
 
-   ```bash
-   ./openprocessor identity-text purge --project <slug> --dry-run   # count what is stored
-   ./openprocessor identity-text purge --project <slug> --yes
-   ```
+**Library settings, Privacy, Plate text** turns reading on or off. It is grayed out, with the reason, when the
+server has no plate detector. While off, Settings says how many photos hold a vehicle large enough to read
+before you turn it on. Turning it off asks first, because the stored text is removed; **Remove all plate
+text** (offered while it is off) removes whatever is left. Once reading is off, search no longer finds a photo
+by a plate, even before the stored text has been removed.
 
-## Good to know
+Shares, links, guests and zips do not carry plate text unless you turn on **Include plate text** for that
+share (off by default). Logs and job rows never carry the text; send to project never includes it.
 
-- In a library the text read on a vehicle is found by the ordinary word search of the library while plate
-  reading is on, and your own copy text is never hidden. The moment plate reading is off (in Settings, or
-  because the server's ceiling is off) the word search no longer finds a photo by a plate, even before the
-  stored text has been removed. Shares, links, guests and share zips do not carry plate text unless you
-  turn on **Include plate text** for that share (off by default).
-- Turning plate reading off removes the stored plate readings and the plate-box text lines from word
-  search. The image-meaning half of search (`q=`, the photo encoder) can still match characters that
-  are visible in a photo, the same way it matches any visible text; copy text is never hidden.
+## In a workspace project
 
-## In the library
+A project can read text on an object too. Set `identity_text` on the object that carries the text in the
+project's region profile, choose the privacy mode (`raw`: stored and searchable, the default; or `off`), and
+browse the groups on the project's text screen (`/p/<project>/identity_text`). A project gets the lower of its
+own mode and the server ceiling `OP_IDENTITY_TEXT_MAX_MODE`. Count or purge from the terminal:
 
-- **A photo.** Open a photo and look at **Plate text** under "Objects found": each plate, how sure the
-  readers are, and a mark when you corrected it. When the two readers disagree, choose **Use this reading**
-  for the one that is right, or **Edit** to type it. **Not a plate** removes a wrong box for good. **Add a
-  plate** is for one the detector missed: draw a box round it on the photo and type what it says; the
-  vehicle it sits on is found from the box. The plates button in the viewer toolbar draws the boxes over the photo.
-- **Settings.** **Settings, Privacy, Plate text** turns reading on or off. It is grayed out, with the
-  reason, when this server has no plate detector. While it is off, Settings says how many photos hold a
-  vehicle large enough to read before you turn it on. Turning it off asks first, because the stored text is
-  removed; **Remove all plate text** (offered while it is off) removes whatever is left, and asks first too.
-- **Search.** Type a plate in the search box, or use the **Plate text** filter on the search screen: the
-  whole plate, part of it, or a close match (up to two wrong characters). `ABC-123` and `ABC123` are the same plate.
-- **Vehicles.** **Vehicles**, beside People in the sidebar, lists one card per plate with its cover photo,
-  how many photos show it and when it was last seen. Find a plate with the box, sort by photo count or by
-  last seen, and open a vehicle to see its photos, newest first; a photo opens with its plates drawn.
-  **To check**, at the top of Vehicles, lists the photos whose two readers read a plate differently.
-- Logs, job rows and events never carry the text. Exports include it only when you ask for it, and send
-  to project never includes it.
+```bash
+./openprocessor identity-text purge --project <slug> --dry-run   # count what is stored
+./openprocessor identity-text purge --project <slug> --yes
+```
+
+## Limits
+
+- The image-meaning half of search can still match characters that are visible in a photo, the way it matches
+  any visible text; copy text is never hidden.
 - Developer view: [Plate text, for developers](../developer-guide/plate-text-dev.mdx).

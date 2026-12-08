@@ -1,50 +1,64 @@
 ---
 sidebar_position: 20
-title: The photo library
+title: Photos and the viewer
 ---
 
-# The photo library
+# Photos and the viewer
 
-A **library** is a project of kind `library`: your photos, browsed like a photo app. It needs only the
-tiers `core,cropwright` (see [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
+A **library** holds your photos and videos and shows them like a photo app. It needs only the
+`core,cropwright` tiers ([Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
 
-## What you can do, in order
+<Screenshot name="app/library-photos-1440.webp" alt="The Photos timeline of a library, grouped by month" caption="Photos: the timeline, grouped by month" width={1440} height={900} />
 
-1. **Make a library and bring photos in.** Create a project of kind `library` in Cropwright, then point
-   it at a folder or upload photos. Each photo is decoded once on the GPU; faces, text, places and
-   search vectors are made as it goes. A camera RAW is one photo with its JPEG, or a photo of its own
-   when no JPEG sits beside it.
-2. **Browse the timeline.** Photos are grouped by day, month and year; jump to a date, scroll, open a
-   photo to see its file list, place, people and the things found in it. Near-copies show as one stack
-   tile (see [Curate your library](./library-curate.mdx)).
-3. **Search.** One box finds photos by meaning ("beach in summer"), by a person, a place, a text read
-   in the picture, a keyword or a date. Suggestions appear as you type.
-4. **Albums and smart albums.** Make an album by hand, reorder it, or save a search as a smart album
-   that refills itself.
-5. **Places.** A map and a place list from the photo GPS and your GPX tracks. A privacy setting says
-   whether places are stored at all ([Privacy and location](./privacy-and-location.mdx)).
-6. **Fix details.** Change a photo's capture time, place, keywords or text for one photo or a
-   selection. Every change is an operation you can undo.
-7. **Trash and restore.** Trashing moves a photo out of every view; your source files are never
-   touched. Restore brings it back.
-8. **Write sidecars.** Export XMP sidecar files of the photos you edited. They are made in the
-   library's own folder, never beside your originals.
+## Add photos
 
-Screens live under `/p/<project>/library/` in Cropwright: the timeline, `search`, `albums`,
-`smart-albums`, `places`, `tracks`, `videos`, `keywords`, `metadata`, `trash`, `hidden`, `archived`,
-`recent`, `settings`.
+1. Open **Ingest** in the top bar and drop photos or a folder on the page, or connect a
+   [phone](./phone-app.mdx). A server folder is read in place when an administrator has given you a
+   source folder ([Accounts and sign-in](../operations/accounts-and-sign-in.mdx)).
+2. Wait for processing. Each photo is decoded once; faces, text, places and search words are made as
+   it goes. A camera RAW is one photo with the JPEG beside it, or a photo of its own when no JPEG is there.
 
-## Finding a moment in a video
+<Screenshot name="app/library-ingest-1440.webp" alt="The Ingest page with the upload box" caption="Ingest: drop photos or a folder, then press Start" width={1440} height={900} />
 
-A video that matches a search shows the frame where the words were found, with its time and the
-reason it matched (what is in the picture, words shown, words in the captions). Press it and the
-player opens at that time. In the video, every matching moment is listed with its frame; press one
-to jump there. A video that has no scrubbing previews yet shows its poster instead of the frame.
+## Find your way around
 
-## Good to know
+- **Photos** is the whole timeline. Pick **Years**, **Months** or **Days**, drag the date scrubber at the
+  right edge, or jump to a date.
+- **Stacks**: near-copies show as one tile (**Collapsed**) or all of them (**Open**).
+- **Quality** follows the library's "hide low quality" setting; choose **Low quality** to see only the
+  photos below the blur limit, or **Not low quality** to leave them out.
+- **Favorites**, **Recently added**, **Videos** and **Folders** are one click away in the sidebar.
+- Select photos (click the circle on a tile, or **Select month**) to favorite, add to an album, mark as
+  pick or reject, archive, hide, lock, send to a project or move to the trash.
 
-- Library settings (holiday country, location policy, memories on or off) are under the library's
-  Settings screen.
-- A library answers its own `/library` routes; the labeling routes (clusters, review, training)
-  answer 409 `project_is_library`. To label photos, [send them to a project](./send-to-project.mdx).
+## Open a photo
+
+<Screenshot name="app/library-photo-1440.webp" alt="A photo open in the viewer with its info panel" caption="The viewer: the photo, its neighbors below, the info panel at the right" width={1440} height={900} />
+
+The viewer shows the photo with its neighbors below it; arrow keys move between photos. The toolbar has
+zoom, favorite, show or add faces, show plates, **Select text** (copy the words the library read in the
+picture), **What is this?**, the info panel and **More** (pick or reject, zoom, lock, trash).
+The info panel shows the title, the capture time and place, the camera, the objects found, plate text
+and the text read in the photo. Change a capture time, a place, a title or keywords here; every change
+can be undone from the operations list.
+
+## Trash, hide and archive
+
+- **Trash** moves a photo out of every view for 30 days; **Trash** in the sidebar restores or erases it.
+  Your source files are never touched.
+- **Hide** keeps a photo out of sight until you un-hide it from **Hidden**.
+- **Archive** moves a photo to **Archived** (in the sidebar) and off the timeline.
+- **Locked folder** keeps photos behind a PIN you set in your account settings.
+
+## Phone layout
+
+<Screenshot name="app/library-photos-430.webp" alt="The Photos timeline on a phone" caption="On a phone the sidebar becomes a section menu" width={430} height={932} />
+
+<Screenshot name="app/library-photo-430.webp" alt="The photo viewer on a phone" caption="The viewer fills the screen" width={430} height={932} />
+
+## Limits
+
+- A library answers its own screens; labeling pages (clusters, review, training) belong to a
+  [workspace](../cropwright/user-guide/workspace.md). To label library photos,
+  [send them to a project](./send-to-project.mdx).
 - Developer view: [The photo library, for developers](../developer-guide/library-gallery-dev.mdx).

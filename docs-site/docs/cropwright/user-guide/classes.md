@@ -24,4 +24,4 @@ undoable with `Z`. Flagged terms (an existing class, a generic parent, or a
 non-object) get no create action, only a served reason and, for an
 existing-class match, a one-click map.
 
-<Screenshot name="cropwright/classes-1600.png" alt="Cropwright Classes" caption="Classes — registry, hotkeys and proposals" />
+<Screenshot name="app/workspace-classes-1440.webp" alt="Cropwright Classes" caption="Classes — registry, hotkeys and proposals" />
