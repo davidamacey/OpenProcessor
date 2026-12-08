@@ -185,6 +185,13 @@ repos:
         pass_filenames: false
         files: ^engine/(.*/)?Cargo\.toml$|^scripts/codegen/check_layering\.py$
 
+      - id: check-crate-externals
+        name: Crate externals (cudakit, cudarc, tonic, axum, extern "C" only where the v0.8.0 plan section 4.2 allows)
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_layering.py --crate-externals'
+        language: system
+        pass_filenames: false
+        files: ^engine/(.*/)?(Cargo\.toml|Cargo\.lock)$|^scripts/codegen/check_layering\.py$
+
       # Both ratchets run ruff from the project interpreter, so they use the pinned version.
       - id: check-ruff-ratchet
         name: Complexity (per function) and broad-except (per file) ratchets

@@ -300,3 +300,177 @@ def test_the_crate_rule_reads_a_metadata_file(tmp_path: Path) -> None:
     bad = tmp_path / 'metadata.json'
     bad.write_text(json.dumps(metadata), encoding='utf-8')
     assert guard.main(['--crates', '--metadata', str(bad)]) == 1
+
+
+# The registry-crate rule: v0.8.0 plan section 4.2, read from full `cargo metadata` output.
+def _external_metadata(
+    tmp_path: Path, crates: dict[str, list[str]], edges: dict[str, list[str]] | None = None
+) -> dict:
+    """Metadata of a workspace of ``crates`` (name -> registry dependencies).
+
+    ``edges`` adds resolve-graph edges (name -> names) for the transitive rule.
+    """
+    packages = []
+    for name, deps in crates.items():
+        manifest = tmp_path / name / 'Cargo.toml'
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        packages.append(
+            {
+                'name': name,
+                'id': name,
+                'source': None,
+                'manifest_path': str(manifest),
+                'dependencies': [{'name': d, 'kind': None} for d in deps],
+            }
+        )
+    registry = {d for deps in crates.values() for d in deps} | {
+        d for ds in (edges or {}).values() for d in ds
+    }
+    packages.extend(
+        {'name': d, 'id': d, 'source': 'registry+x', 'dependencies': []}
+        for d in registry - crates.keys()
+    )
+    graph = {name: list(deps) for name, deps in crates.items()}
+    for name, more in (edges or {}).items():
+        graph.setdefault(name, []).extend(more)
+    nodes = [
+        {'id': name, 'deps': [{'pkg': d, 'dep_kinds': [{'kind': None}]} for d in sorted(set(ds))]}
+        for name, ds in graph.items()
+    ] + [{'id': d, 'deps': []} for d in registry - graph.keys()]
+    return {'packages': packages, 'resolve': {'nodes': nodes}}
+
+
+@pytest.fixture
+def _no_external_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(guard, 'EXTERNAL_EXCEPTIONS', {})
+
+
+@pytest.mark.usefixtures('_no_external_exceptions')
+def test_the_allowed_externals_pass(tmp_path: Path) -> None:
+    metadata = _external_metadata(
+        tmp_path,
+        {
+            'gpu_runtime': ['cudakit', 'safetensors'],
+            'gpu_nn': ['cudakit'],
+            'gpu_frame': ['cudakit'],
+            'gpu_sched': ['tokio'],
+            'gpu_parity': [],
+            'yolors': [],
+            'frame_engine': ['tonic', 'axum', 'prost'],
+            'op_segment': ['cudarc'],
+        },
+    )
+    assert guard.external_violations(metadata) == []
+
+
+@pytest.mark.usefixtures('_no_external_exceptions')
+@pytest.mark.parametrize(
+    ('crate', 'dependency'),
+    [
+        ('yolors', 'cudarc'),
+        ('vit_rs', 'cudakit'),
+        ('gpu_sched', 'tonic'),
+        ('gpu_parity', 'cudakit'),
+        ('gpu_runtime', 'cudarc'),
+        ('gpu_nn', 'axum'),
+        ('op_media', 'cudakit'),
+        ('faces_rs', 'prost'),
+        ('ppocr_rs', 'libloading'),
+        ('gpu_sched', 'tonic-prost'),
+    ],
+)
+def test_a_planted_external_dependency_fails(tmp_path: Path, crate: str, dependency: str) -> None:
+    problems = guard.external_violations(_external_metadata(tmp_path, {crate: [dependency]}))
+    assert len(problems) == 1
+    assert problems[0].startswith(f'{crate} -> {dependency}:')
+
+
+@pytest.mark.usefixtures('_no_external_exceptions')
+def test_a_dev_dependency_does_not_count(tmp_path: Path) -> None:
+    metadata = _external_metadata(tmp_path, {'gpu_sched': ['tonic']})
+    metadata['packages'][0]['dependencies'][0]['kind'] = 'dev'
+    metadata['resolve']['nodes'][0]['deps'][0]['dep_kinds'] = [{'kind': 'dev'}]
+    assert guard.external_violations(metadata) == []
+
+
+@pytest.mark.usefixtures('_no_external_exceptions')
+def test_a_cuda_free_crate_is_checked_transitively(tmp_path: Path) -> None:
+    metadata = _external_metadata(tmp_path, {'gpu_sched': ['helper']}, edges={'helper': ['tonic']})
+    assert guard.external_violations(metadata) == [
+        'gpu_sched -> tonic: a CUDA-free crate pulls in a server or CUDA crate'
+    ]
+
+
+@pytest.mark.usefixtures('_no_external_exceptions')
+def test_extern_c_in_a_family_crate_fails(tmp_path: Path) -> None:
+    metadata = _external_metadata(tmp_path, {'yolors': [], 'gpu_nn': []})
+    src = tmp_path / 'yolors' / 'src'
+    src.mkdir()
+    (src / 'lib.rs').write_text('unsafe extern "C" { fn f(); }\n', encoding='utf-8')
+    (tmp_path / 'gpu_nn' / 'lib.rs').write_text('extern "C" fn g() {}\n', encoding='utf-8')
+    problems = guard.external_violations(metadata)
+    assert len(problems) == 1
+    assert problems[0].startswith('yolors: src/lib.rs declares extern "C"')
+
+
+def test_an_external_exception_covers_its_dependency_and_goes_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(guard, 'EXTERNAL_EXCEPTIONS', {('gpu_nn', 'axum'): 'a test'})
+    assert guard.external_violations(_external_metadata(tmp_path, {'gpu_nn': ['axum']})) == []
+    assert guard.external_violations(_external_metadata(tmp_path, {'gpu_nn': []})) == [
+        'gpu_nn -> axum: stale exception, the dependency is gone (delete it from EXTERNAL_EXCEPTIONS)'
+    ]
+
+
+def test_the_externals_rule_reads_a_metadata_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(guard, 'EXTERNAL_EXCEPTIONS', {})
+    good = tmp_path / 'good.json'
+    good.write_text(json.dumps(_external_metadata(tmp_path, {'gpu_nn': ['cudakit']})), 'utf-8')
+    assert guard.main(['--crate-externals', '--metadata', str(good)]) == 0
+    bad = tmp_path / 'bad.json'
+    bad.write_text(json.dumps(_external_metadata(tmp_path, {'yolors': ['cudarc']})), 'utf-8')
+    assert guard.main(['--crate-externals', '--metadata', str(bad)]) == 1
+
+
+# The v0.8.0 rows (plan section 4.2): family-to-family edges and the generic leaves.
+def _planned_metadata(crate: str, dependency: str) -> dict:
+    names = {crate, dependency, *guard.CRATE_DEPENDENCIES}
+    packages = [{'name': n, 'dependencies': []} for n in sorted(names)]
+    next(p for p in packages if p['name'] == crate)['dependencies'].append(
+        {'name': dependency, 'kind': None, 'path': f'/w/engine/crates/{dependency}'}
+    )
+    return {'packages': packages}
+
+
+@pytest.mark.parametrize(
+    ('crate', 'dependency'),
+    [
+        ('yolors', 'vit_rs'),
+        ('faces_rs', 'ppocr_rs'),
+        ('vit_rs', 'yolors'),
+        ('gpu_sched', 'gpu_runtime'),
+        ('gpu_nn', 'gpu_runtime'),
+        ('gpu_runtime', 'gpu_nn'),
+        ('gpu_parity', 'gpu_sched'),
+        ('yolors', 'gpu_trt'),
+        ('frame_engine', 'op_segment'),
+    ],
+)
+def test_a_planted_edge_between_the_new_crates_fails(crate: str, dependency: str) -> None:
+    problems = guard.crate_violations(_planned_metadata(crate, dependency))
+    assert any(p.startswith(f'{crate} -> {dependency}:') for p in problems)
+
+
+def test_the_allowed_edges_between_the_new_crates_pass() -> None:
+    for crate, dependency in [
+        ('yolors', 'gpu_runtime'),
+        ('vit_rs', 'gpu_nn'),
+        ('gpu_runtime', 'gpu_sched'),
+        ('gpu_nn', 'gpu_kernels_ptx_sm80'),
+        ('frame_engine', 'yolors'),
+    ]:
+        problems = guard.crate_violations(_planned_metadata(crate, dependency))
+        assert not any(' -> ' in p and 'not an allowed' in p for p in problems), problems
