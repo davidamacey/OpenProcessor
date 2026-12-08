@@ -83,7 +83,7 @@ turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
 base64 = { workspace = true }
-http = "=1.5.0"
+http = "=1.6.0"
 hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
