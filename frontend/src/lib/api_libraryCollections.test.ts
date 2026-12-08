@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
+  addToAlbum,
   createAlbum,
   deleteSmartAlbum,
   emptyTrash,
@@ -91,5 +92,15 @@ describe('collection routes', () => {
       dry_run: false,
       confirm_count: 12,
     });
+  });
+
+  it('adds a selection to the end of an album with one POST', async () => {
+    const selection = { image_ids: ['a'], buckets: [] } as never;
+    await addToAlbum('alb 1', { selection, dry_run: false });
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/albums/alb%201/photos',
+    );
+    expect(call(0).init.method).toBe('POST');
+    expect(JSON.parse(String(call(0).init.body))).toEqual({ selection, dry_run: false });
   });
 });

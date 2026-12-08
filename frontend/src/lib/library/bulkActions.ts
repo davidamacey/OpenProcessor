@@ -4,6 +4,7 @@
  * else); the bar renders the list in order.
  */
 import type { IconName } from '$components/ui/iconRegistry';
+import { openAddToAlbum } from '$components/library/albums/openAddToAlbum';
 import { openSendToProject } from '$components/library/send/openSend';
 import type { AnnotationSet, LibrarySelection } from '$contracts/ts/libraryWire';
 import { postAnnotations, postTrash } from '$lib/api_library';
@@ -61,6 +62,7 @@ export const ACTS = {
 } satisfies Record<string, Act>;
 
 export const BULK_ACTIONS: BulkAction[] = [
+  { id: 'album', label: 'Add to album', icon: 'album', open: openAddToAlbum },
   { id: 'unfavourite', label: ACT_LABELS.unfavourite, act: ACTS.unfavourite },
   { id: 'pick', label: 'Mark as pick', act: ACTS.pick },
   { id: 'reject', label: 'Mark as reject', act: ACTS.reject },

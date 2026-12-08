@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Add to album in the bulk bar. The More menu of every photo list has "Add to album": a dialog with a searchable, paged list of your albums (Favorites is not offered) or "New album" by its name, then adds the selection and says how many with Undo. `$components/library/albums/AddToAlbumDialog.svelte`, opened by `openAddToAlbum`; `addToAlbum` in `$lib/api_libraryCollections`.
 - The Backup screen is for administrators. A navigation entry can carry `admin: true` (`$lib/library/navEntries`), `entriesFor(admin)` filters the sidebar and the command palette, and `BackupAccess` shows a member the sentence "Only an administrator can manage backups" instead of the failed-read panel. `isAdminSession` in `$lib/settings/sessionRole` is the one reader of the served role (the settings hub uses it too).
 - The still of a video's moment shows on its tile, in the moments list and in a memory. Its box was both relative and absolute, the stylesheet took relative, and the box collapsed to nothing, so only the poster showed.
 - Escape closes the "What is this?" pane beside the photo from wherever the focus is in the viewer (after using the zoom control, for one), and closes the viewer on the next press. Before, the pane only closed on Escape while it held focus, and any other Escape closed the whole viewer.
