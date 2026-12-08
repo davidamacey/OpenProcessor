@@ -123,7 +123,7 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 | `docs.yml` | in `docs-site/`: `npm ci && npm run typecheck && npm run build` (fails on a broken link) |
 | `docs-links.yml` (weekly) | `lychee --no-progress --scheme https --max-retries 2 --timeout 20 README.md INSTALLATION.md SECURITY.md CONTRIBUTING.md docs docs-site/docs` (network) |
 | `security-scan.yml` `fs-scan` | `trivy fs --severity CRITICAL,HIGH --ignore-unfixed --ignorefile scripts/release/trivy-allowlist.txt --exit-code 1 .` |
-| `security-scan.yml` `image-scan` x11 | covered by step 5 (the Trivy CRITICAL gate on all eleven images) |
+| `security-scan.yml` `image-scan` x11 | covered by step 5 (the Trivy CRITICAL,HIGH gate on all eleven images) |
 | `phone-android.yml`, `phone-ios.yml` | `phone/android/scripts/test.sh --device`; `phone/ios/scripts/test.sh` on the Mac (not release gates: the apps are not shipped) |
 
 ## Steps
@@ -154,8 +154,8 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    eleven images from an archive of the committed revision, audits each one
    (`scripts/release/audit_image_files.py`: every file of a directory the image copies from the build
    context must be tracked at the release revision, and no model artifact over 1 MiB may be baked in),
-   runs the image-size budgets (`scripts/release/image_budgets.tsv`), the Trivy CRITICAL gate
-   (no fixable CRITICAL outside `scripts/release/trivy-allowlist.txt`), the Cropwright nginx smoke and the
+   runs the image-size budgets (`scripts/release/image_budgets.tsv`), the Trivy CRITICAL,HIGH gate
+   (no fixable CRITICAL or HIGH outside `scripts/release/trivy-allowlist.txt`), the Cropwright nginx smoke and the
    Triton libraries smoke. **Read the log: it must show eleven `[release] OK audit clean: <service>` lines**,
    one per image, before step 6. The Triton image is about 7 GB: keep 40 GB free. A dirty tree is refused
    by design; `--allow-dirty` is for local tests only and is refused with `--push`.

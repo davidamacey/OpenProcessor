@@ -4,7 +4,7 @@
 # Owner decision (the installer design
 # §11.1 item 2): no CI image builds. This script, run by hand on this host
 # (or via `make release`), builds every published image with the Docker
-# build cache, gates on a Trivy CRITICAL scan, and -- only with --push --
+# build cache, gates on a Trivy CRITICAL,HIGH scan, and -- only with --push --
 # pushes digest-pinned tags and writes images.lock (plus images.lock.sha256)
 # for the installer to verify against. images.lock pins every image an
 # install can pull: the five built here and the third-party ones (vLLM,
@@ -98,7 +98,7 @@ VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
-SCAN_SEVERITY="CRITICAL" # the gate
+SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
 REPORT_DIR=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
@@ -116,7 +116,7 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
   --allow-dirty       skip the clean-worktree / VERSION-tag gate (local testing only)
   --rev REV           committed revision to build from (default HEAD); never the working tree
   --local-tag-suffix  append -SUF to every local tag, for a throwaway proof build
-  --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL; --push needs CRITICAL)
+  --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL,HIGH, as CI; --push needs CRITICAL)
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)

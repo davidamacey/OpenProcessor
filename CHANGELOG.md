@@ -198,6 +198,8 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 - Share-route refusals send `Cache-Control: no-store` and carry no server timing, so a cache never keeps "no such link"; a share
   page sends one `Referrer-Policy: no-referrer`.
 - Cropwright speaks https when a certificate is mounted and its pages carry a content security policy.
+- The PostgreSQL image now upgrades its Debian packages when it is built (krb5, openssl, zstd and zlib fixes the pinned base predates),
+  and the release gate scans for fixable HIGH findings as well as CRITICAL ones, the same bar as the CI image scan.
 - Model upload and export refuse a model name that is not a slug; a detector `labels_path` must name a file inside the model
   repository; the segmenter image builds SAM 3 from a pinned commit.
 - Error responses no longer include the underlying exception text; the cause is logged server-side.

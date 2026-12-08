@@ -117,6 +117,7 @@ def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
         'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
+        'docker/postgres/Dockerfile',
         'frontend/Dockerfile',
     } <= set(_upgrading_dockerfiles())
 
