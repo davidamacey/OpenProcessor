@@ -45,8 +45,13 @@ that finds the share gone fails with "the backup place is missing" instead of wr
 
 ## The Backup page
 
-The library's **Backup** page lists each target with a plain status (ok, never run, failing, target
-missing, target full, wrong password, overdue, not verified), its last good backup and size. You can:
+Only an administrator sees it (**Library, Server, Backup**; anyone else is told so). It lists each target with
+a plain status (ok, never run, failing, target missing, target full, wrong password, overdue, not verified),
+its last good backup and size, what is and is not copied, and the restore points.
+
+<Screenshot name="app/library-backup-1440.webp" alt="The Backup page: a target with its last backup and schedule" caption="Backup: status, schedule, what is copied and what is not (restore points follow below)" width={1440} height={572} />
+
+You can:
 
 - change the schedule, how many daily, weekly and monthly copies are kept, and what is copied;
 - **back up now**;
