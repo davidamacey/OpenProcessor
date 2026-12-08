@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A member who opens the Backup screen by address no longer sees a blank "Library section" select on a phone. The sidebar and the select
+  keep the entry of an administrator screen the member is on, so both name where they are; the page says only an administrator manages backups.
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights

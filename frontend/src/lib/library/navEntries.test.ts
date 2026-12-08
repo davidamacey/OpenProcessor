@@ -123,6 +123,12 @@ describe('the library sidebar entries', () => {
     expect(entriesFor(false)).toHaveLength(NAV_ENTRIES.length - 1);
   });
 
+  it("keeps the administrator screen a member is on in the member's entries, so the sidebar and its select show where they are", () => {
+    expect(entriesFor(false, 'backup').map((e) => e.id)).toContain('backup');
+    expect(entriesFor(false, 'photos')).toHaveLength(NAV_ENTRIES.length - 1);
+    expect(entriesFor(false, '')).toHaveLength(NAV_ENTRIES.length - 1);
+  });
+
   it('has the curate group between create and utilities', () => {
     const ids: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
     expect(ids.indexOf('curate')).toBe(ids.indexOf('create') + 1);
