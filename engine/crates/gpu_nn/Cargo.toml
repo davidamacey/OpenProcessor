@@ -16,6 +16,10 @@ workspace = true
 # the area enum and its build policy. Loaded at run time, so the crate builds and its CPU tests run
 # without a toolkit or a GPU. Docs: https://docs.rs/cudakit/0.3.0.
 cudakit.workspace = true
+# Host references and emulations of the kernels (`reference`): FP16 values and `erf`.
+half.workspace = true
+libm.workspace = true
+thiserror.workspace = true
 gpu_kernels_ptx_sm75 = { path = "../gpu_kernels_ptx_sm75", optional = true }
 gpu_kernels_ptx_sm80 = { path = "../gpu_kernels_ptx_sm80", optional = true }
 gpu_kernels_ptx_sm120 = { path = "../gpu_kernels_ptx_sm120", optional = true }

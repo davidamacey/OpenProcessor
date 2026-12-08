@@ -1733,6 +1733,9 @@ dependencies = [
  "gpu_kernels_ptx_sm120",
  "gpu_kernels_ptx_sm75",
  "gpu_kernels_ptx_sm80",
+ "half",
+ "libm",
+ "thiserror 2.0.21",
  "toml_edit",
 ]
 

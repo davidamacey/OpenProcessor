@@ -71,6 +71,8 @@ ipnet = "=2.12.2"
 jni = "=0.22.4"
 krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 libloading = "=0.9.1"
+# erf and the f32 functions of the kernels' host references (`gpu_nn::reference`); std has no erf.
+libm = "=0.2.16"
 libtest-mimic = "=0.8.2"
 lopdf = { version = "=0.47.0", default-features = false }
 mp4-atom = { version = "=0.17.1", default-features = false, features = ["tokio"] }
