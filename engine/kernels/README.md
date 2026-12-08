@@ -1,0 +1,63 @@
+# engine/kernels
+
+Device kernels of the GPU engine, written in Rust with [cuda-oxide](https://github.com/NVlabs/cuda-oxide)
+and built offline into committed PTX and exact-architecture cubins (plan section 4.1 and 8 of
+`docs/design/v080_rust/00_plan.md`). The toolchain is [`cudakit-build`](https://docs.rs/cudakit-build/0.3.0),
+called by `engine/xtask`.
+
+| Path | What it is |
+|---|---|
+| `op-nn-kernels/` | The kernel crate: its own workspace and `Cargo.lock`, one module and one Cargo feature per area (`src/<area>.rs`) |
+| `rust-toolchain.toml` | cuda-oxide's pinned nightly, used only by the kernel build |
+| `manifest.toml` | Every area's state (`source-only` or `built`) and entry points |
+| `manifests/<area>.manifest` | cudakit-build's hashes of the sources, PTX and cubins of an area; written by `build` |
+| `tolerances.toml` | One tolerance row per entry point, in the `gpu_parity` file format |
+| `../crates/gpu_kernels_ptx_sm75`, `_sm80`, `_sm120` | The generated tier crates holding the PTX and cubins |
+| `../crates/gpu_nn/src/kernels/embedded.rs` | The generated module that embeds them (features `kernels-sm75`, `kernels-sm80`, `kernels-sm120`) |
+
+## Checking (any machine, no GPU)
+
+```bash
+scripts/dev/native_cargo.sh cargo xtask kernels check
+```
+
+`check` fails when a committed artifact is stale or edited by hand (hash of the sources, PTX or cubin
+against its manifest), when the embed module is stale, when an entry point of `manifest.toml` is missing
+from the Rust source, the PTX or `tolerances.toml` (or the reverse), and when a kernel feature of `gpu_nn`
+is on in a default build while an area is still `source-only`. It runs as the pre-commit hook
+`engine-kernels`.
+
+## Adding an area
+
+1. `engine/kernels/op-nn-kernels/src/<area>.rs` with `#[kernel] pub fn <area>_<name>(..)`, a feature
+   `<area> = []` in its `Cargo.toml` and `#[cfg(feature = "<area>")] pub mod <area>;` in `src/lib.rs`.
+2. `Area::new("<area>", &[Tier::Sm75, ..])` in `engine/xtask/src/kernels/projects.rs` (every area ships
+   the sm75 baseline).
+3. An `[[area]]` table in `manifest.toml` with `state = "source-only"` and its `entry_points`, and a
+   `[kernels.<entry>]` row per entry in `tolerances.toml`.
+4. `cargo xtask kernels embeds`, then `cargo xtask kernels check`.
+
+A lane commits source only. The coordinator builds in the pinned image (below), which flips the area to
+`built` and commits the PTX, cubins, manifest, tier crates and embed module in one commit.
+
+## Building (the builder image, no GPU, once per wave)
+
+```bash
+docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:918bbde docker/kernel-builder
+docker/kernel-builder/run.sh fetch                # the one step with network
+docker/kernel-builder/run.sh build ncopy          # PTX and cubins of the area, then check
+docker/kernel-builder/run.sh check --rebuild      # cubins rebuilt with the pinned ptxas, byte for byte
+```
+
+The image carries cuda-oxide at `918bbde123671153b29a89542f1781f1c7494c14`, the nightly it pins
+(`nightly-2026-08-28`), LLVM 21 and the CUDA 13.0.88 `ptxas`; the same pins as the sibling transcription
+project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
+(a unit test keeps them equal), followed by a rebuild of every area.
+
+## The `ncopy` area
+
+`ncopy_u32` is the toolchain's smoke kernel (tolerance class `exact`). It is `source-only` until the
+first build in the image. Until then `crates/gpu_nn/tests/fixtures/ncopy.sm75.ptx`, a hand-written PTX
+checked with `ptxas -arch=sm_75`, stands in for the built artifact in the CPU-only loader-path test
+(`tests/loader_path.rs`); `tests/kernels_gpu.rs` runs the built one on a device (`--features kernels`,
+`CUDAKIT_REQUIRE_GPU=1`).

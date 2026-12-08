@@ -21,7 +21,10 @@ members = [
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",
+    "xtask",
 ]
+# The kernel crates build on cuda-oxide's pinned nightly in their own workspaces (engine/kernels/README.md).
+exclude = ["kernels"]
 resolver = "3"
 
 [workspace.package]
@@ -39,6 +42,7 @@ axum = { version = "=0.8.9", default-features = false }
 # Standard alphabet, padded: the server's ThumbHash text (`frame_engine` encodes, the phone core decodes).
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 bytes = "=1.12.2"
+cargo_metadata = "=0.23.1"
 clap = { version = "=4.6.10", default-features = false }
 crossbeam-channel = "=0.5.17"
 crc32fast = "=1.5.6"
@@ -46,6 +50,8 @@ crc32fast = "=1.5.6"
 # `cudakit::cudarc`, never as upstream `cudarc`: a second copy would open its own CUDA libraries.
 # README "cudarc" section: https://docs.rs/cudakit/0.3.0
 cudakit = { version = "=0.3.0", default-features = false }
+# The offline kernel toolchain the xtask calls (https://docs.rs/cudakit-build/0.3.0).
+cudakit-build = "=0.3.0"
 deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }
@@ -100,6 +106,8 @@ tokio-stream = "=0.1.19"
 tokio-util = { version = "=0.7.20", default-features = false }
 # The tolerance file of the parity crate (https://docs.rs/toml/1.2.3/toml/), parsed through serde.
 toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse"] }
+# Format-preserving edits of engine/kernels/manifest.toml (https://docs.rs/toml_edit/0.25.21).
+toml_edit = "=0.25.21"
 tonic = { version = "=0.14.9", default-features = false }
 tonic-prost = "=0.14.9"
 tonic-prost-build = "=0.14.9"

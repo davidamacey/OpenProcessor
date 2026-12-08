@@ -1,0 +1,31 @@
+# The tolerance of every kernel: one row per entry point of kernels/manifest.toml, in the file
+# format of the `gpu_parity` crate (`ToleranceFile`, engine/crates/gpu_parity/README.md). The six
+# classes are the plan's (docs/design/v080_rust/00_plan.md section 4.1); a kernel names its class
+# and may set limits of its own (looser ones need a `reason`).
+#
+# A limit is twice the largest of three figures: the device's agreement, the host emulation of
+# the kernel as written, and the host reference's error against the framework (plan section 7,
+# rung 2). The lane that adds the first kernel of a class measures them and fills the class in
+# the same commit as the kernel's row; until then the class sets no limit and a row of that class
+# must set its own, because `cargo xtask kernels check` refuses a row that judges nothing.
+#
+# Only `exact` is defined from the start: it is the definition of a bit-for-bit copy, not a
+# measured figure.
+
+# Bit-equal: no element differs at all, for any element type.
+[classes.exact]
+max_abs = 0.0
+max_differing_fraction = 0.0
+
+[classes.one_rounding]
+
+[classes.accumulation_order]
+
+[classes.fused]
+
+[classes.fp32_reduction]
+
+[classes.probability]
+
+[kernels.ncopy_u32]
+class = "exact"

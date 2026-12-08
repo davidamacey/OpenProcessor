@@ -215,6 +215,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'gpu_track': frozenset({'gpu_runtime', 'gpu_nn'}),
     'op_segment': frozenset(),
     'op_segmenter': frozenset({'op_segment', 'op_config'}),
+    # The repository tool (`cargo xtask`): the kernel toolchain; no crate depends on it.
+    'xtask': frozenset(),
 }
 # Crates the table already has a row for that a later slice creates (plan 18a section 2.2); a
 # row for any other crate that is not in the workspace is stale.
@@ -322,6 +324,10 @@ def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
 
 # Crates that may name ``cudakit`` (one CUDA copy per process, cudakit README).
 _CUDAKIT_CRATES = frozenset({'gpu_runtime', 'gpu_nn', 'gpu_frame', 'gpu_video'})
+# ``cudakit-build`` is the offline kernel toolchain (hashes, manifests, ptxas calls): it loads no CUDA
+# library, and only the xtask that runs it names it.
+_KERNEL_TOOLCHAIN = 'cudakit-build'
+_KERNEL_TOOLCHAIN_CRATES = frozenset({'xtask'})
 # The only crate that may still name upstream ``cudarc``: sam3rs brings it until sam3rs moves to
 # cudakit (one binary never links both).
 _CUDARC_CRATES = frozenset({'op_segment'})
@@ -380,7 +386,10 @@ def _banned_for(name: str, shipped: set[str]) -> list[str]:
     """The registry dependencies of workspace crate ``name`` that the section 4.2 rules forbid."""
     banned: set[str] = set()
     for dep in shipped:
-        if _named(dep, ('cudakit',)) and name not in _CUDAKIT_CRATES:
+        if dep == _KERNEL_TOOLCHAIN:
+            if name not in _KERNEL_TOOLCHAIN_CRATES:
+                banned.add(dep)
+        elif _named(dep, ('cudakit',)) and name not in _CUDAKIT_CRATES:
             banned.add(dep)
         if _named(dep, ('cudarc',)) and name not in _CUDARC_CRATES:
             banned.add(dep)
