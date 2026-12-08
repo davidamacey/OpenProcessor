@@ -1,0 +1,11 @@
+#!/bin/bash
+# Test double for stat: a file owned by the user running the tests is owned by uid 1000 (see the id
+# double), so `stat -c %u` agrees with `id -u`. Every other question gets the real answer.
+real=/usr/bin/stat
+if [[ "${1:-}" == -c && "${2:-}" == %u ]]; then
+    out="$("$real" "$@")" || exit $?
+    if [[ "$out" == "$(/usr/bin/id -u)" ]]; then out=1000; fi
+    echo "$out"
+    exit 0
+fi
+exec "$real" "$@"

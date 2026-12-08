@@ -53,7 +53,10 @@ async def test_promote_does_not_rmtree_before_copy(
     real_rmtree = shutil_mod.rmtree
 
     def _tracking_rmtree(path: Any, *args: Any, **kwargs: Any) -> Any:
-        rmtree_calls.append(Path(path))
+        # Only the model repository is the test's concern: the engine build's scratch directory is
+        # removed through shutil.rmtree too on CPython releases that look it up at call time.
+        if Path(path).is_relative_to(scratch_models_dir):
+            rmtree_calls.append(Path(path))
         return real_rmtree(path, *args, **kwargs)
 
     monkeypatch.setattr('src.services.training.triton_promote.shutil.rmtree', _tracking_rmtree)
