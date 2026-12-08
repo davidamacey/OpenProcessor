@@ -186,7 +186,9 @@ def pv_env(tmp_path: Path) -> dict[str, str]:
     _shim(
         bin_dir / 'docker',
         f'echo "$*" >> {calls}\n'
-        'if [[ "$1 $2" == "image inspect" ]]; then echo "ns/x@${STUB_DIGEST}"; fi\n'
+        'if [[ "$1 $2" == "image inspect" ]]; then\n'
+        '  d="$STUB_DIGEST"; [[ -n "${STUB_BAD_IMAGE:-}" && "$3" == *"/${STUB_BAD_IMAGE}:"* ]] && d="$STUB_BAD_DIGEST"\n'
+        '  echo "ns/x@${d}"\nfi\n'
         '[[ "$*" == *"$STUB_MISSING"* && -n "${STUB_MISSING:-}" ]] && exit 1\nexit 0',
     )
     env = dict(os.environ)
@@ -234,12 +236,16 @@ def test_verify_honours_namespace(pv_repo: Path, pv_env: dict[str, str], tmp_pat
 
 
 def test_verify_fails_on_a_digest_mismatch(pv_repo: Path, pv_env: dict[str, str]) -> None:
-    pv_env['STUB_DIGEST'] = 'sha256:' + 'b' * 64
+    pv_env['STUB_BAD_IMAGE'] = 'openprocessor'
+    pv_env['STUB_BAD_DIGEST'] = 'sha256:' + 'b' * 64
     r = _verify(pv_repo, pv_env)
     assert r.returncode == 1
-    assert 'FAIL openprocessor:1.2.3 digest equals images.lock api' in r.stdout
-    assert 'FAIL cropwright:1.2.3 digest equals images.lock cropwright' in r.stdout
-    assert 'PASS release has 4 assets, not draft' in r.stdout
+    lines = r.stdout.splitlines()
+    assert 'FAIL openprocessor:1.2.3 digest equals images.lock api' in lines
+    # only the api digest is wrong: cropwright must still PASS, so a comparison that
+    # always fails (or always passes) is caught
+    assert 'PASS cropwright:1.2.3 digest equals images.lock cropwright' in lines
+    assert 'PASS release has 4 assets, not draft' in lines
 
 
 def test_verify_fails_on_a_missing_image(pv_repo: Path, pv_env: dict[str, str]) -> None:
