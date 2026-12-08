@@ -1,0 +1,41 @@
+---
+sidebar_position: 22
+title: Places and the map
+---
+
+# Places and the map
+
+Photos and videos with a position are grouped by where they were taken. The place names come from the
+position and a place list shipped with the app; nothing is looked up online.
+
+<Screenshot name="app/library-places-1440.webp" alt="The Places screen: one card per country" caption="Places: a card per country with a cover photo and a count" width={1440} height={900} />
+
+## Browse by place
+
+1. Open **Places** in the sidebar. Cards are grouped **By area** (country, then region, then town) or as
+   **Landmarks**.
+2. Open a card to see its photos, or the places inside it.
+3. Switch to **Map** to see the photos as pins and clusters. Move the map and press **Show these photos**
+   to list what is in view.
+4. **Tracks** lists the GPS tracks you added; open one to scrub through the route and see where each
+   photo was taken.
+
+The line under the title says how many photos have a location and how many do not. The map needs a
+browser with WebGL2; without it the rest of the page still works.
+
+## Give photos a place
+
+- **One photo:** open the info panel in the viewer and choose **Set location**.
+- **From a recorded route:** in the viewer's info panel choose **Geotag from a GPX track**, upload one or more
+  `.gpx` files, check which photos would get a position and apply it. Nothing is written until you apply.
+  Every change can be undone from the operations list.
+
+## Limits
+
+- A library can store places exactly, rounded (about 1 km) or not at all
+  ([Capture metadata, location and privacy](./privacy-and-location.mdx)). With no stored places this
+  page is empty.
+- Your browser fetches map tiles from tile.openstreetmap.org unless the person who runs the server points the
+  map at a tile server on your network; **What leaves this host** lists it
+  ([Library settings](./library-settings.mdx)).
+- Developer view: [The photo library, for developers](../developer-guide/library-gallery-dev.mdx).

@@ -1,0 +1,50 @@
+---
+sidebar_position: 28
+title: Library settings and what leaves this host
+---
+
+# Library settings and what leaves this host
+
+**Library settings** (bottom of the sidebar) controls how the library finds events, writes titles, makes memories and treats your
+photos. Checkboxes and choices save as soon as you change them; the holiday country and region have their
+own **Save** button.
+
+<Screenshot name="app/library-settings-1440.webp" alt="Library settings" caption="Library settings: titles, search languages, memories, home and holidays, photos, faces, privacy" width={1440} height={900} />
+
+| Section | What you set |
+|---|---|
+| Titles | The language of memory and event titles, and who writes them: templates only, or a hosted writing service that gets facts as text, never pictures |
+| Search | The languages search understands besides English, and where words are translated (this computer only, a hosted model as text, or off) |
+| Memories | Make memories on or off, the time zone that decides when a day starts, and a ranking that learns from your choices (off until you turn it on) |
+| Home and holidays | Your home place (decides which journeys are trips) and the holiday country (names events and days) |
+| Calendars | Whether calendar entry descriptions are kept (off keeps only titles and times) |
+| Photos | Hide low-quality photos; suggest excluded people seen from behind |
+| Things in photos | Scenes and objects such as beach or dog; off until you build the set |
+| Faces | Find faces and group them into people; read and write face names in photo files |
+| Privacy | Plate text on or off ([Plate text](./plate-text.mdx)); places of interest, a one-time download of landmark names |
+| Quarantine, readable folder tree | The optional switches in [Folders, keywords and tidy-up](./library-browse-and-tidy.mdx) |
+| Search model | Which model turns photos into what search, things, memories and stacks compare |
+
+## What leaves this host
+
+Nothing leaves your computer unless a row on this page says so. **What leaves this host** (sidebar, Server) lists every way data
+could go out, whether each is on now, and where to switch it off.
+
+<Screenshot name="app/library-outbound-1440.webp" alt="The What leaves this host list" caption="What leaves this host: each row says what is sent, to where, and how to stop it" width={1440} height={900} />
+
+The list covers a picture labeling model, hosted memory titles, translated search words, calendars
+(Google, CalDAV, a web address), single sign-on, email notifications, map tiles, a photo bucket, starter
+music, the places-of-interest download and model downloads. Pictures go only to a model that runs on this
+computer.
+
+## Other server screens
+
+<Screenshot name="app/library-jobs-1440.webp" alt="The Jobs screen with the queues" caption="Jobs: each queue can be paused; a stage can be run again" width={1440} height={900} />
+
+- **Jobs** shows each background queue with **Pause** and **Run again** for a stage (places, meanings, plates,
+  people), and failed jobs. A pause holds a queue for every library on the server.
+- **Phones** lists connected phones ([Phone apps](./phone-app.mdx)).
+- **Statistics** counts photos, videos, bytes and photos added per day; press **Compute now**.
+- **Health** checks nightly for files in a watched folder the library does not hold, missing originals and
+  bytes that no longer match their checksum. It only reports; it never repairs or deletes.
+- **Backup** is for administrators ([Backup, restore and maintenance](../operations/library-backup-restore.mdx)).

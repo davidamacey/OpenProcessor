@@ -1,38 +1,55 @@
 ---
-sidebar_position: 22
-title: Curate your library
+sidebar_position: 25
+title: Exclusions, stacks and things
 ---
 
-# Curate your library
+# Exclusions, stacks and things
 
-Tools to keep a library tidy without touching your source files. Everything here can be undone from
-the library's operations list.
+Tools to keep what the library shows and makes under your control, without touching your source files.
+Every change can be undone from the operations list.
 
-## What you can do, in order
+## Exclusions
 
-1. **Browse by meaning (Things).** The Things screen (`/p/<project>/library/things`) groups photos by what
-   they show (themes, settings, screenshots, documents). Run the build once; open a thing to see its
-   photos; take a photo out of a thing if it is wrong. A shipped set of things is used until you edit it.
-2. **Exclusions.** Keep a person, a kind of object, a text, a date range, a yearly date (a holiday by
-   name), a place or an album out of the library. Each rule has a level:
-   - `hide`: gone from every view;
-   - `block`: still in the views, but out of memories, featured photos, slideshows and send to project;
-   - `show_less`: less likely as a memory's cover.
+An **exclusion rule** keeps a person, a kind of object, a text, a date range, a yearly date (a holiday by
+name), a place or an album out of the library.
 
-   Preview a rule before saving it; see what it covers and what still waits. A person rule also
-   searches for the person in more photos (small, turned away) and lists candidates for you to
-   decide.
-3. **Stacks.** Exact copies and near-copies show as one tile on the timeline. Pick the photo that
-   stands for the stack, make a stack by hand, break one, or keep the top and move the rest to the
-   trash. The photo chosen by default is the sharpest, best exposed, with the larger faces; the
-   reasons are shown.
-4. **Culling.** Suggested picks and rejects (screenshots, blurry photos, near-copies that are not the
-   top). Nothing is applied until you apply it.
-5. **Undo.** Every change above is an operation; undo takes it back.
+<Screenshot name="app/library-exclusions-1440.webp" alt="The Exclusions screen with one rule" caption="Exclusions: one rule per subject, with its level and how many photos it covers" width={1440} height={900} />
 
-## Good to know
+1. Open **Exclusions** and press **New rule**. Choose what to keep out.
+2. Choose a level:
+   - **hide**: gone from every view;
+   - **block**: still in the views, but out of memories, featured photos, slideshows and send to project;
+   - **show less**: less likely as a memory's cover.
+3. **Preview** the rule to see what it covers and what still waits, then save.
+4. A person rule can also look for the person in more photos (small, turned away, face not visible) and lists
+   candidates for you to decide.
 
-- A photo hidden by a rule stays reachable by its own link, but is in no list, count or suggestion.
-- A text rule needs a word it can match.
-- A place rule needs a location policy that stores places.
+A photo hidden by a rule stays reachable by its own link but is in no list, count or suggestion. A text rule
+needs a word it can match; a place rule needs a [location policy](./privacy-and-location.mdx) that stores
+places.
+
+## Stacks and duplicates
+
+Exact copies and near-copies show as one tile on the timeline.
+
+<Screenshot name="app/library-stacks-1440.webp" alt="The Stacks screen" caption="Stacks: near-copies grouped, with the photo that stands for each" width={1440} height={900} />
+
+- Open **Stacks** and press **Find near copies** after a large import. Open a stack to choose the photo that
+  stands for it (by default the sharpest and best exposed, with the larger faces; the reasons are shown),
+  make a stack by hand, break one, or keep the top and move the rest to the trash.
+- **Culling** suggests picks and rejects (screenshots, blurry photos, near-copies that are not the top).
+  Nothing is applied until you apply it.
+- **Duplicates** lists groups of similar photos; open one to pick the keeper. **Find duplicates** searches again.
+
+<Screenshot name="app/library-duplicates-1440.webp" alt="The Duplicates screen with two groups" caption="Duplicates: groups of similar photos" width={1440} height={900} />
+- An edited copy is stacked with its original and never counted as a near copy.
+
+## Things
+
+**Things** groups photos by what they show (themes, settings, screenshots, documents). Turn it on and run the
+build once; open a thing to see its photos; take a photo out of a thing if it is wrong. When Things is off the
+screen says so.
+
+## Limits
+
 - Developer view: [Curate, for developers](../developer-guide/library-curate-dev.mdx).

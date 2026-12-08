@@ -1,79 +1,69 @@
 ---
 sidebar_position: 23
-title: Events, calendars and memories
+title: Memories, events and calendars
 ---
 
-# Events, calendars and memories
+# Memories, events and calendars
 
-The library finds the occasions in your photos, names them, and makes memories you can play as a
-slideshow. Memories follow your exclusion rules. The keep-outs are measured, not absolute: a few photos of an excluded person or a screenshot can still slip in
-(the evaluation bar is at most 0.5 % of placed photos). Remove one from the memory and it stays out.
+The library finds the occasions in your photos, names them, and makes **memories** you can play as a
+slideshow.
 
-## What you can do, in order
+<Screenshot name="app/library-memories-1440.webp" alt="The Memories screen with featured photos and one suggested memory" caption="Memories: featured photos from earlier years, then suggested, saved and dismissed memories" width={1440} height={900} />
 
-1. **Events and trips.** Photos taken close together in time and place become events
-   (`/p/<project>/library/events`). Rebuild them after a large import.
-2. **Connect a calendar (optional).** Add a Google calendar, a CalDAV calendar (iCloud with an
-   app-specific password, Nextcloud, Fastmail) or an ICS link or file. Calendar entries are matched to
-   events: accept or reject each match, or link an entry to a person. Descriptions are stored only
-   if you turn that setting on.
-3. **Set the library's holiday country and home.** Holidays then name days and can be used in exclusion
-   rules. The library works out where home is from where photos are taken at night; Library settings
-   offers it as "We think home is ..." and **Confirm** saves it. Home decides which journeys count as trips.
-4. **Get memories.** The library builds memory suggestions (nightly, or on request) with a template
-   title; a memory shows chapters, the photos in them and why it was made: a sentence or two, the
-   people, group, event, trip or place it is about (a person, event or trip opens its page) and what
-   it was made from. Remove a photo you
-   do not want. A small row of **featured photos** shows photos from earlier years.
-5. **Make a memory from your words.** Type "the beach in summer"; the library finds the photos nearest
-   to the words, inside your rules. Words never leave the machine unless a VLM endpoint is active,
-   and then only the words, never a picture.
-6. **Edit and play the slideshow.** Each memory has a timeline: title card, shots with a held time,
-   cuts or dissolves, a slow pan and zoom that never cuts a face, captions and music. Edit it and undo.
-7. **Choose music.** A starter set of free tracks is included; add your own (mp3, m4a, aac, wav, flac,
-   ogg or opus, up to 64 MiB) with its license. A track that needs a credit gets an end card.
-8. **Render a video.** With the `render` tier, a slideshow becomes an MP4 with the cuts on the beat.
-9. **Places and the map.** Photos and videos with GPS appear on the map; a video plays beside its
-   route. Add a GPX track to place photos that have no GPS.
+## Open a memory
 
-## Today, notes, birthdays and more
+1. Open **Memories**. **Featured photos** shows photos from earlier years, a new set each day.
+2. Pick a memory under **Suggested**. Press **Keep this memory** to save it or **Dismiss** to hide it.
+3. Read **Why this memory**: a sentence on what it was made from (an event, a trip, a person, a place).
+4. Remove a photo you do not want, add one of your own, or write **Your note**. Search finds the memory by your words.
+5. Press **Edit slideshow** to change the title card, how long each photo holds, cuts or dissolves,
+   captions and music. Press **Make video** to render an MP4 (needs the `render` tier), or
+   **Make a book or calendar** to [print it](./library-prints-and-books.mdx).
 
-- **Today card.** The library opens on a card of up to three memories, each with the reason it is
-  shown ("5 years ago this week", "A birthday"), the photos of this day in earlier years, whose
-  birthday it is, and up to two albums your calendar suggests. The picks are made once a day, in the
-  library's own day (set the time zone in Settings). A memory is not shown twice in 30 days.
-- **Saved memories stay as saved.** A draft memory keeps changing while photos arrive; one you mark
-  ready is frozen. When more photos fit it, it says "3 new photos" and you press refresh. A saved,
-  edited or rendered memory is never cleaned up.
-- **Memories come back.** Memories return 1, 2, 5 and 10 years later; a repeating calendar entry gives a
-  yearly tradition; once a week the library offers good photos you have not opened for a year or more
-  (rediscover). Add a photo of your own choosing to a memory, even a screenshot.
-- **People over the years.** A group of people who often get together has its own memory ("over the
-  years"), and a week before the anniversary of the last time you were with someone you have not seen
-  for a year, the library offers "The last time with ...". A first visit to a country, or people
-  together again after a long gap, lifts an event into your memories ("First time in ...",
-  "Together again"). Nothing is made about a person you hide or block, or a group they belong to.
-- **Notes.** Write a few lines on an event, a trip or a memory. Search finds the collection by
-  your words. A note stays in the library: it is never sent to a model and no rebuild touches it.
-- **Birth dates.** Give a person a birth date: photos show their age, and the birthday memory
-  needs no calendar.
-- **Facts.** A month or year memory shows its facts (busiest day, top people, top places).
-- **Albums from the calendar.** An entry of a connected calendar can have an album: the photos taken in
-  its time window, read when you open it, so photos that arrive later join by themselves. Accept or
-  dismiss suggestions (an entry is suggested after 8 photos); add or take out single photos. Per calendar
-  you can switch on "make albums" and "accept matches" without asking; both are off until you do.
-  An album keeps its photos if its entry is deleted.
-- **Ranking that learns.** After about 50 saved or dismissed memories the library can offer a ranking
-  fitted to your choices. It is off until you turn it on, only changes the order, and one click resets it.
+<Screenshot name="app/library-memory-1440.webp" alt="One memory with its slideshow preview and photos" caption="A memory: slideshow preview, note, reason and photos" width={1440} height={900} />
 
-## RAW photos
+A suggested memory keeps changing while photos arrive; one you keep is frozen. When more photos fit it, it
+says "3 new photos" and you press refresh. A kept, edited or rendered memory is never cleaned up.
 
-A camera RAW is shown by the full-size JPEG inside it; the RAW stays the original and is what Download
-sends. A RAW with a JPEG of its name beside it is one photo with both files.
+## What the library makes
 
-## Good to know
+Trips and events, "on this day" and "5 years ago this week", birthdays and holidays, a person or a group of
+people over the years, "the last time with ...", first visits to a country, yearly traditions from a
+repeating calendar entry, and once a week a good photo you have not opened for a year. A memory is
+not shown twice in 30 days. Nothing is made about a person you hide or block.
 
-- Memories and albums never hold a photo of an excluded person or a utility photo (screenshot, receipt)
-  unless you add it yourself.
-- Turn memories off with the library setting `memories_enabled`.
+Type words to make one yourself ("the beach in summer"): the library finds the photos nearest to the
+words. The words leave the machine only when you have switched on a hosted model, and then only as text.
+
+Music: a starter set of free tracks is included. Add your own on **Music** (mp3, m4a, aac, wav, flac, ogg
+or opus, up to 64 MiB) with its license; a track that needs a credit gets an end card.
+
+## Events and trips
+
+<Screenshot name="app/library-events-1440.webp" alt="Events and trips found in the photos" caption="Events and trips: filter by kind, show notable or every day" width={1440} height={900} />
+
+Photos taken close together in time and place become **events**; a journey away from home is a **trip**.
+Open **Events and trips**, choose **All**, **Events** or **Trips**, and **Notable** or **Every day**. Press
+**Update events** after a large import. Write a note on any of them. The library works out where home is
+from where you take photos at night; **Library settings** offers it as "We think home is ..." and you
+confirm it.
+
+## Calendars
+
+<Screenshot name="app/library-calendars-1440.webp" alt="The Calendars screen" caption="Calendars: connect one, match entries to events" width={1440} height={900} />
+
+On **Calendars**, connect a Google calendar, a CalDAV calendar (iCloud with an app-specific password,
+Nextcloud, Fastmail), or add an ICS file or link. Entries are matched to events: accept or reject each
+match, or link an entry to a person. An entry can have an album of the photos taken in its time window;
+accept or dismiss the suggestions. Descriptions are stored only if you turn that on, and a calendar
+service is contacted only after you connect it ([What leaves this host](./library-settings.mdx)).
+
+## Limits
+
+- Memories follow your [exclusion rules](./library-curate.mdx). The keep-outs are measured, not absolute:
+  a few photos of an excluded person or a screenshot can still slip in. Remove one and it stays out.
+- Screenshots and receipts are left out unless you add them yourself.
+- Turn memories off in **Library settings**. A ranking fitted to your choices is offered after about 50
+  kept or dismissed memories; it is off until you switch it on.
+- A camera RAW is shown by the JPEG inside it; Download sends the RAW.
 - Developer view: [Memories and calendars, for developers](../developer-guide/library-memories-dev.mdx).
