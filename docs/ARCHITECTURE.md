@@ -144,7 +144,12 @@ in front of PostgreSQL.
   `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
   (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (TensorRT; frames and object crops) and `pe_text_encoder`
   (TensorRT FP16, GPU). Dynamic batching is on; preferred sizes and instance counts are in each
-  `config.pbtxt`. The API reads a detector's output format from Triton
+  `config.pbtxt`. The two detectors run two instances; the PaddleOCR pair, the plate detector and reader and the
+  MobileCLIP text tower run one, because a second instance of a plan only costs its memory
+  (`triton_instance_cap` in `scripts/lib/config.sh` keeps them at one on every GPU profile). The batching queue
+  delays are short so a single photo does not wait for a batch: 5 ms for the detectors and ArcFace, 2 ms for the image
+  encoders (PE, the PE crop encoder and MobileCLIP), with the preferred sizes kept; a bulk ingest fills the batches
+  anyway (Triton user guide, "Dynamic Batcher"). The API reads a detector's output format from Triton
   metadata, so YOLO11 and YOLO26 are interchangeable at `/detect`.
 - **One shared gRPC client pool** (`src/clients/triton_pool_core.py`) per process.
   Opening a connection per request defeats Triton's dynamic batching, so route

@@ -3,7 +3,8 @@
 ``engine_inference`` asks ``AppResources.async_triton_pool`` to load a plan's models and to load one again after the
 idle unload took it (``OP_TRITON_ON_DEMAND``). The video analysis and the text re-read run in a worker with no app
 lifespan, so each opens a pool of its own for the job (the client factory ``TRITON_CLIENT``), points ``AppResources``
-at it for the body of the job and puts the previous value back after. Without the switch no pool is opened.
+at it for the body of the job and puts the previous value back after. The pool is opened whatever the switch says:
+the models of the inactive embedding family load on demand on every install.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ async def test_with_on_demand_the_job_asks_for_its_triton_pool(
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'true')
     ctx = _Ctx()
 
-    pool = await job_pool.triton_pool_if_on_demand(ctx)  # type: ignore[arg-type]
+    pool = await job_pool.triton_pool_for_job(ctx)  # type: ignore[arg-type]
 
     assert cast('Any', pool) is ctx.pool
     assert ctx.asked == [TRITON]
@@ -58,12 +59,17 @@ TRITON = TRITON_CLIENT
 
 
 @pytest.mark.asyncio
-async def test_without_on_demand_no_pool_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_without_on_demand_the_job_still_asks_for_its_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A library may use the embedding family that is not preloaded, and its models load on demand."""
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'false')
     ctx = _Ctx()
 
-    assert await job_pool.triton_pool_if_on_demand(ctx) is None  # type: ignore[arg-type]
-    assert ctx.asked == []
+    pool = await job_pool.triton_pool_for_job(ctx)  # type: ignore[arg-type]
+
+    assert cast('Any', pool) is ctx.pool
+    assert ctx.asked == [TRITON]
 
 
 def test_the_pool_is_the_apps_for_the_body_and_the_old_value_comes_back() -> None:
@@ -123,7 +129,7 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
 
 
 @pytest.mark.asyncio
-async def test_the_video_job_opens_no_triton_pool_without_on_demand(
+async def test_the_video_job_asks_for_the_triton_pool_without_on_demand_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_TRITON_ON_DEMAND', 'false')
@@ -145,7 +151,7 @@ async def test_the_video_job_opens_no_triton_pool_without_on_demand(
 
     await analyse_run.run_job(ctx)  # type: ignore[arg-type]
 
-    assert TRITON not in ctx.asked
+    assert TRITON in ctx.asked
 
 
 @pytest.mark.asyncio

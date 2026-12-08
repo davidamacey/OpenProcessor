@@ -21,12 +21,12 @@ output [
 
 dynamic_batching {
   preferred_batch_size: [ 8 ]
-  max_queue_delay_microseconds: 25000
+  max_queue_delay_microseconds: 5000
 }
 
 instance_group [
   {
-    count: 2
+    count: 1
     kind: KIND_GPU
     gpus: [ 0 ]
   }

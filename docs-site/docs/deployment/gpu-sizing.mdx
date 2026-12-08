@@ -134,9 +134,10 @@ because their engine runs at the smallest sizes (`tests/test_frame_engine_profil
 the files equal to the arithmetic).
 
 The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`:
-2.4 GB in Triton at their two instances each, 1.2 GB at one instance each (measured on an RTX A6000; their
-profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). On a 12 GB
-card set one instance each in their `config.pbtxt` and count about 1.2 GB; the whole `small` stack has not been measured.
+1.2 GB in Triton at their one instance each, which is what they ship (2.4 GB at two; measured on an RTX A6000; their
+profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). The plate
+detector and reader and the MobileCLIP text tower also ship one instance. The installer keeps these five at one
+whatever the GPU profile says; the whole `small` stack has not been measured.
 
 ### Each model alone
 

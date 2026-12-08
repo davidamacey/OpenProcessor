@@ -64,7 +64,7 @@ from src.services.detection.region_text_read import (
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 from src.services.jobs.bound import bound_job_project
-from src.services.models.job_pool import triton_pool_if_on_demand
+from src.services.models.job_pool import triton_pool_for_job
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -276,7 +276,7 @@ async def run_reread_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[s
             return {'skipped': 1}
         run_id, after, counts = await _open_or_resume(ctx, project, plan)
         engine = await ctx.client(ENGINE_CLIENT)
-        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_if_on_demand(ctx)):
+        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_for_job(ctx)):
             outcome = await _read_pages(ctx, project, plan, run_id, after, counts)
         if outcome is not None:
             return outcome

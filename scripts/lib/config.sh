@@ -83,7 +83,7 @@ generate_model_config() {
         mobileclip2_s2_text_encoder)
             generate_mobileclip_text_config "$config_file" "$profile" "$gpu_id"
             ;;
-        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | identity_text_reader)
+        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | identity_text_detector | identity_text_reader)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
         *)
@@ -103,6 +103,34 @@ generate_model_config() {
 # Profile Settings Updater (preserves original input/output definitions)
 # =============================================================================
 
+# triton_instance_cap MODEL: the most instances MODEL ever runs, whatever the profile asks; prints nothing for
+# a model the profile sizes alone. Every instance of a TensorRT plan holds its own activation memory for the
+# profile's largest batch, and a second instance of these models measured no gain
+# (docs/design/rust_gpu_crates_plan.md finding F1; docs/design/v070_rebuild/09g_research_gpu_pipeline.md), so the
+# plate pair, the PaddleOCR pair and the MobileCLIP text tower run one. The profile pass is where the count is
+# set on an install, because sync_model_seed.py carries an installed count across a refreshed config.pbtxt
+# (a seed that lowers the number alone would never reach an upgrade).
+triton_instance_cap() {
+    case "$1" in
+        identity_text_detector | identity_text_reader | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | mobileclip2_s2_text_encoder)
+            echo 1
+            ;;
+        *) ;;
+    esac
+}
+
+# triton_instance_count CONFIG_FILE REQUESTED: REQUESTED, lowered to the cap of the model whose directory holds
+# CONFIG_FILE (triton_instance_cap).
+triton_instance_count() {
+    local cap
+    cap="$(triton_instance_cap "$(basename "$(dirname "$1")")")"
+    if [[ -n "$cap" ]] && (($2 > cap)); then
+        echo "$cap"
+    else
+        echo "$2"
+    fi
+}
+
 # Update profile-specific settings in existing config
 # This preserves the input/output names that match the TensorRT model
 update_config_profile_settings() {
@@ -115,7 +143,8 @@ update_config_profile_settings() {
         return 1
     fi
 
-    local instance_count="$PROFILE_INSTANCE_COUNT"
+    local instance_count
+    instance_count="$(triton_instance_count "$config_file" "$PROFILE_INSTANCE_COUNT")"
     local max_batch="$PROFILE_MAX_BATCH"
     local batch_sizes
     batch_sizes=$(get_batch_sizes_string "$profile")
@@ -158,7 +187,8 @@ update_config_instance_settings() {
         return 1
     fi
 
-    local instance_count="${4:-$PROFILE_INSTANCE_COUNT}"
+    local instance_count
+    instance_count="$(triton_instance_count "$config_file" "${4:-$PROFILE_INSTANCE_COUNT}")"
 
     # Only update instance_group count and gpu_id (not max_batch_size or preferred_batch_size)
     local temp_file
@@ -229,6 +259,8 @@ generate_all_configs() {
         "mobileclip2_s2_text_encoder"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
+        "identity_text_detector"
+        "identity_text_reader"
     )
 
     local failed=0

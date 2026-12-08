@@ -47,7 +47,7 @@ class PETritonConfig:
     # None: no `gpus` list, so Triton runs an instance on every GPU the container sees
     # (TRITON_GPU_ID in .env decides how many). A tuple pins the instances to those cards.
     gpu_ids: tuple[int, ...] | None = None
-    max_queue_delay_us: int = 15000
+    max_queue_delay_us: int = 2000
 
     def __post_init__(self) -> None:
         if not self.model_name:

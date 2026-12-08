@@ -41,7 +41,7 @@ dynamic_batching {
 
 instance_group [
   {
-    count: 2  # baseline for 12 GB cards; raise on 24 GB+ GPUs
+    count: 1  # a second instance only costs plan memory (docs/design/rust_gpu_crates_plan.md F1); raise it after a measurement
     kind: KIND_GPU
     gpus: [ 0 ]
   }

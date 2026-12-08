@@ -186,3 +186,68 @@ def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.Monk
         'load mobileclip2_s2_image_encoder',
         'infer mobileclip2_s2_image_encoder',
     ]
+
+
+@pytest.fixture
+def pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'pe')
+
+
+def test_the_inactive_family_is_the_one_the_core_encoder_does_not_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'pe')
+    assert residency.inactive_encoder_models() == {
+        'mobileclip2_s2_image_encoder',
+        'mobileclip2_s2_text_encoder',
+    }
+    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    assert residency.inactive_encoder_models() == {
+        'pe_image_encoder',
+        'pe_crop_encoder',
+        'pe_text_encoder',
+    }
+
+
+@pytest.mark.usefixtures('pe_core')
+def test_a_model_of_the_inactive_family_loads_on_demand_without_the_switch() -> None:
+    """A default install preloads only the active family; the other loads when a call needs it."""
+    client = _SyncClient()
+    residency.ensure_loaded_sync(client, 'mobileclip2_s2_image_encoder')
+    assert client.loads == ['mobileclip2_s2_image_encoder']
+
+
+@pytest.mark.usefixtures('pe_core')
+def test_a_model_of_the_active_family_is_never_asked_for_without_the_switch() -> None:
+    client = _SyncClient()
+    residency.ensure_loaded_sync(client, 'pe_image_encoder')
+    residency.ensure_loaded_sync(client, 'yolov11_small_trt_end2end')
+    assert client.loads == []
+
+
+@pytest.mark.usefixtures('pe_core')
+def test_an_inactive_model_that_was_never_built_fails_the_call_instead_of_hanging() -> None:
+    client = _SyncClient(fail='mobileclip2_s2_text_encoder')
+    with pytest.raises(RuntimeError, match='failed to load mobileclip2_s2_text_encoder'):
+        residency.ensure_loaded_sync(client, 'mobileclip2_s2_text_encoder')
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('pe_core')
+async def test_load_unloaded_loads_only_the_inactive_family_without_the_switch() -> None:
+    client = _AioClient(ready={'pe_image_encoder'})
+    loaded = await residency.load_unloaded(
+        lambda: client,
+        ['pe_image_encoder', 'mobileclip2_s2_image_encoder', 'yolov11_small_trt_end2end'],
+    )
+    assert loaded == ['mobileclip2_s2_image_encoder']
+    assert client.loads == ['mobileclip2_s2_image_encoder']
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('pe_core')
+async def test_load_unloaded_does_not_ask_for_a_client_when_nothing_loads_on_demand() -> None:
+    def no_client() -> Any:
+        raise AssertionError('the client was asked for')
+
+    assert await residency.load_unloaded(no_client, ['pe_image_encoder']) == []

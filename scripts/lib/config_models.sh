@@ -183,7 +183,7 @@ output {
 
 dynamic_batching {
     preferred_batch_size: [ $batch_sizes ]
-    max_queue_delay_microseconds: 15000
+    max_queue_delay_microseconds: 5000
 }
 
 instance_group [{
@@ -239,7 +239,7 @@ output [
 
 dynamic_batching {
   preferred_batch_size: [ $batch_sizes ]
-  max_queue_delay_microseconds: 10000
+  max_queue_delay_microseconds: 2000
 }
 
 instance_group [

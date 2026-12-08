@@ -192,7 +192,8 @@ The Triton configs are the source of truth; read them rather than a copy here.
 
 The batch size, instance count, GPU and queue delay of each model are in its file:
 `models/paddleocr_det_trt_uint8/config.pbtxt` and `models/paddleocr_rec_trt_uint8/config.pbtxt` (`tensorrt_plan`, dynamic
-batching). The recognizer ships one instance as a baseline for 12 GB cards.
+batching). Both models ship one instance: a second one holds its own plan memory and gave no throughput
+(the installer's profile pass keeps them at one on every profile, `triton_instance_cap` in `scripts/lib/config.sh`).
 
 The branch returns up to `max_lines` texts per image: the quadrilaterals, texts, detection scores,
 recognition scores (the mean over a line's characters) and `ocr_char_min` (the lowest single-character probability
@@ -332,7 +333,7 @@ the text detector's input and every text line are cut from that resident full-re
 Outputs (`ocr_quads` `[n, 8]` in source pixels, `ocr_texts`, `ocr_scores`, `ocr_char_min`, `ocr_det_scores`, `ocr_overflow`): `src/domain/frame_engine_wire.py`. A photo with no text costs the detector call and
 nothing else; past `max_lines` the lowest detector scores are dropped and counted in `ocr_overflow`.
 
-Device memory (RTX A6000, TensorRT 11, the plans run at their profile maximum, and loaded into Triton with the shipped two instances each): the detector profile is 1 x 1920 x 1920 (one call per photo)
+Device memory (RTX A6000, TensorRT 11, the plans run at their profile maximum, and loaded into Triton; the table is for two instances each, the shipped config runs one): the detector profile is 1 x 1920 x 1920 (one call per photo)
 and the recogniser's 16 x 48 x 2048 (`UINT8_MAX_BATCH` in the two exporters; the wire's `ocr.batch` and `ocr.det_max_side` are bounded by the same numbers). One execution context needs 385 MiB
 (detector) and 734 MiB (recogniser) on top of 32 MiB of weights each; the model server's process grew by 828 MiB for the detector and 1,552 MiB for the recogniser, 2.4 GB for the pair
 (1.2 GB at one instance each). Larger profiles only reserve memory the branch never uses: 4 x 1920 and 64 x 2048 cost 3.3 GB and 5.9 GB loaded (9.3 GB the pair). For comparison the FP32 pair

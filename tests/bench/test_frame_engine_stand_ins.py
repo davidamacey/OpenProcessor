@@ -53,7 +53,7 @@ def test_the_null_detector_config_is_the_plans() -> None:
     assert contract(c)['inputs'] == [('images', model_config_pb2.TYPE_UINT8, [3, 640, 640])]
     assert contract(c)['outputs'] == [('output0', model_config_pb2.TYPE_FP32, [300, 6])]
     assert list(c.dynamic_batching.preferred_batch_size) == [8, 16, 32, 64]
-    assert c.dynamic_batching.max_queue_delay_microseconds == 25000
+    assert c.dynamic_batching.max_queue_delay_microseconds == 5000
     group = c.instance_group[0]
     assert (group.count, group.kind, list(group.gpus)) == (
         2,

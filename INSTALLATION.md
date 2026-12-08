@@ -174,7 +174,7 @@ words of the license (`--yes` is not consent) and an interactive run asks you to
 `--encoder pe` on a card where PE does not fit is refused. A re-run keeps the encoder in `.env`. Changing it
 (`--encoder` with the other value) means each library needs a re-embed (`POST
 /curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the models of the first encoder
-stay exported and loaded, so the old vectors can be read until the re-embed is done, and
+stay exported and load on demand, so the old vectors can be read until the re-embed is done, and
 `./openprocessor models install` builds the engine sets the install recorded.
 
 **Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409

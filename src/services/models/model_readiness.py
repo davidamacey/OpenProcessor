@@ -158,13 +158,23 @@ def on_demand_model_names(required: list[str]) -> list[str]:
     return [n for n in required if n not in preload]
 
 
+def unloaded_ok_model_names(required: list[str]) -> list[str]:
+    """The models of ``required`` that only have to be unloaded, not READY: those of the embedding family
+    ``OP_CORE_ENCODER`` does not name (``model_residency.inactive_encoder_models``). A default install
+    preloads only the active family, so they sit unloaded until a call needs them, on every footprint.
+    Unlike the on-demand models they pass only when Triton holds them unloaded: one that is still loading
+    keeps the stack not ready, so a model on its way up is waited for."""
+    inactive = model_residency.inactive_encoder_models()
+    return [n for n in required if n in inactive]
+
+
+def _is_unloaded(entry: dict[str, str]) -> bool:
+    return entry['state'] == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower()
+
+
 def _is_loadable(entry: dict[str, str]) -> bool:
     state = entry['state']
-    return (
-        state == 'READY'
-        or state in _TRANSIENT_STATES
-        or (state == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower())
-    )
+    return state == 'READY' or state in _TRANSIENT_STATES or _is_unloaded(entry)
 
 
 def installed_models(repository_index: list[dict[str, Any]]) -> frozenset[str]:
@@ -183,13 +193,15 @@ def models_not_ready(
     repository_index: list[dict[str, Any]],
     required: list[str],
     on_demand: Collection[str] = (),
+    unloaded_ok: Collection[str] = (),
 ) -> list[dict[str, str]]:
     """The required models that fail the rule, as ``{name, state, reason}``.
 
     A model needs a READY version. One of ``on_demand`` only has to be loadable: in the index with
     state READY, LOADING or UNLOADING, or ``UNAVAILABLE`` for the reason Triton gives an unloaded
-    model. A model Triton does not list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a
-    load error stays not ready, so an engine that was never built keeps failing closed.
+    model. One of ``unloaded_ok`` passes only when Triton holds it unloaded. A model Triton does not
+    list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a load error stays not ready, so an
+    engine that was never built keeps failing closed.
     """
     ready: set[str] = set()
     seen: dict[str, dict[str, str]] = {}
@@ -205,6 +217,7 @@ def models_not_ready(
             'reason': str(entry.get('reason') or ''),
         }
     loadable = {n for n in on_demand if n in seen and _is_loadable(seen[n])}
+    loadable |= {n for n in unloaded_ok if n in seen and _is_unloaded(seen[n])}
     return [
         seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the Triton repository'})
         for name in required
@@ -226,9 +239,15 @@ def unserved_models(
     """The one readiness rule for any list of models: ``(not_ready, unloaded)``.
 
     ``not_ready`` are the models that fail it (READY, or loadable when ``on_demand_model_names``
-    says so; a missing model or a failed load always fails). ``unloaded`` are the on-demand ones
-    that pass without being READY: a call that needs them loads them first."""
+    says so, or unloaded and of the inactive embedding family; a missing model or a failed load
+    always fails). ``unloaded`` are the models that pass without being READY: a call that needs
+    them loads them first."""
     on_demand = on_demand_model_names(names)
-    bad = models_not_ready(repository_index, names, on_demand)
+    unloaded_ok = unloaded_ok_model_names(names)
+    bad = models_not_ready(repository_index, names, on_demand, unloaded_ok)
     held = {m['name'] for m in bad}
-    return bad, [n for n in models_unloaded(repository_index, on_demand) if n not in held]
+    return bad, [
+        n
+        for n in models_unloaded(repository_index, list(dict.fromkeys([*on_demand, *unloaded_ok])))
+        if n not in held
+    ]

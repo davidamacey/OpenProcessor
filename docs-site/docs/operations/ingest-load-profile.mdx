@@ -61,8 +61,13 @@ OP_TRITON_ON_DEMAND=true
 `OP_TRITON_PRELOAD` is a comma list of model names. A start script in the Triton image
 (`docker/triton/start.sh`) turns it into `--load-model` flags: in explicit model control Triton
 loads only those models at start ([Triton model management](https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md)).
-Unset, it is every model the API can call. With faces off (`OP_FACES_ENABLED=false`) the CLI leaves
-the face models out of the default for you.
+Unset, it is every model the API can call. The CLI and the installer leave out of that default the models
+you never call: the face models with faces off (`OP_FACES_ENABLED=false`) and the embedding family the library
+encoder (`OP_CORE_ENCODER`) does not name. PE is the default, so MobileCLIP is not preloaded (it holds about 3 GB of card
+memory); with `OP_CORE_ENCODER=mobileclip` the PE models are left out unless the curation tier needs them
+(workspaces are PE only). The other family loads through Triton's model control when a call needs it, on
+every footprint, whatever `OP_TRITON_ON_DEMAND` says: choosing it for a library, or a library already on it,
+costs a few seconds once. A family that was never built is refused with Triton's error.
 
 With `OP_TRITON_ON_DEMAND=true`, every other endpoint still answers. The first call that needs a
 model Triton does not hold (`/faces`, `/embed`, `/search`, `/ocr`, `/analyze`, the core `/ingest`,
