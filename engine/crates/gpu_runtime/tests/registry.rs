@@ -1,0 +1,450 @@
+//! The registry on a fake card: refused loads, the out-of-memory rule, shared tensors across two
+//! models, drained unloads and graceful shutdown.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "helper functions outside #[test] fns: a failed setup must fail the test"
+)]
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use gpu_runtime::{
+    JobError, LoadError, ModelId, RegistryError, Sha256Digest, SubmitError, Unload, VramError,
+    WeightError,
+};
+use gpu_sched::ResidencyState;
+
+#[expect(dead_code, reason = "each test binary uses part of the fixtures")]
+mod common;
+use common::{
+    Behaviour, MIB, Stack, TestBuilder, TestJob, batcher, job, recv, stack, submission, tensor,
+    write_file,
+};
+
+fn builder(
+    s: &Stack,
+    dir: &std::path::Path,
+    file: &str,
+    tensors: &[(String, Vec<u8>)],
+) -> (TestBuilder, Arc<Behaviour>) {
+    let _ = s;
+    let (path, manifest) = write_file(dir, file, tensors);
+    let behaviour = Behaviour::new();
+    (
+        TestBuilder {
+            path,
+            manifest,
+            scratch_per_job: 1000,
+            behaviour: Arc::clone(&behaviour),
+        },
+        behaviour,
+    )
+}
+
+fn id(name: &str) -> ModelId {
+    ModelId::new(name)
+}
+
+fn submit_all(
+    s: &Stack,
+    model: &ModelId,
+    values: &[u32],
+) -> Vec<std::sync::mpsc::Receiver<Result<u32, JobError>>> {
+    let handle = s.registry.acquire::<TestJob, u32>(model).unwrap();
+    let rxs = values
+        .iter()
+        .map(|&v| {
+            let (j, rx) = job(v);
+            handle.submit(submission(j)).unwrap();
+            rx
+        })
+        .collect();
+    drop(handle);
+    rxs
+}
+
+#[test]
+fn a_loaded_model_answers_and_warms_up_once_per_batch_size() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(8, &[4])).unwrap();
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Ready));
+    assert_eq!(
+        *behaviour.warmups.lock().unwrap(),
+        vec![4, 8],
+        "one warm-up per preferred size and the maximum"
+    );
+    // The arena was sized for the largest batch (8 jobs of 1000 bytes), exactly.
+    assert_eq!(s.arena.slot_bytes(), 8000);
+    let rxs = submit_all(&s, &id("m"), &[1, 2, 3]);
+    let got: Vec<u32> = rxs.iter().map(|r| recv(r).unwrap()).collect();
+    assert_eq!(got, vec![2, 4, 6]);
+}
+
+#[test]
+fn a_load_beyond_the_budget_is_refused_with_a_reason_and_leaves_nothing_behind() {
+    let s = stack(10_000, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 4000, 1)]);
+    // 8 jobs of 1000 bytes of scratch plus 4000 of weights is 12000 bytes on a 10000-byte card.
+    let err = s.registry.load(&id("big"), b, batcher(8, &[])).unwrap_err();
+    let RegistryError::Load { source, .. } = &err else {
+        panic!("expected a refused load, got {err}");
+    };
+    let LoadError::Weights(WeightError::Vram { source, .. }) = &**source else {
+        panic!("expected a refused weights lease, got {err}");
+    };
+    assert!(
+        matches!(
+            source,
+            VramError::OverBudget {
+                requested: 4000,
+                leased: 8000,
+                usable: 10_000,
+                ..
+            }
+        ),
+        "{source}"
+    );
+    assert_eq!(
+        s.registry.state(&id("big")),
+        Some(ResidencyState::Absent),
+        "as it was"
+    );
+    assert_eq!(
+        s.gov.snapshot().leased_bytes() - 8000,
+        0,
+        "only the arena stays (it was sized first)"
+    );
+    assert_eq!(s.dev.live_bytes(), 8000);
+    assert!(
+        matches!(
+            s.registry.acquire::<TestJob, u32>(&id("big")),
+            Err(RegistryError::State { .. })
+        ),
+        "a call on a model that did not load fails closed"
+    );
+}
+
+#[test]
+fn a_scratch_size_beyond_the_budget_is_refused_before_any_weight_is_read() {
+    let s = stack(5000, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 10, 1)]);
+    let err = s.registry.load(&id("m"), b, batcher(8, &[])).unwrap_err();
+    assert!(
+        matches!(&err, RegistryError::Load { source, .. } if matches!(**source, LoadError::Arena(_))),
+        "{err}"
+    );
+    assert_eq!(s.gov.snapshot().leased_bytes(), 0);
+}
+
+#[test]
+fn a_hash_mismatch_refuses_the_load_naming_both_hashes() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    let wrong = Sha256Digest::of(b"not the file");
+    let actual = b.manifest[0].1;
+    b.manifest[0].1 = wrong;
+    let err = s.registry.load(&id("m"), b, batcher(4, &[])).unwrap_err();
+    let text = err.to_string();
+    assert!(
+        text.contains(&wrong.to_string()) && text.contains(&actual.to_string()),
+        "{text}"
+    );
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Absent));
+}
+
+#[test]
+fn a_load_that_fails_can_be_retried() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    let right = b.manifest[0].1;
+    b.manifest[0].1 = Sha256Digest::of(b"x");
+    let (path, manifest) = (b.path.clone(), b.manifest.clone());
+    assert!(s.registry.load(&id("m"), b, batcher(4, &[])).is_err());
+    let good = TestBuilder {
+        path,
+        manifest: vec![("w".to_owned(), right)],
+        scratch_per_job: 1000,
+        behaviour: Behaviour::new(),
+    };
+    s.registry.load(&id("m"), good, batcher(4, &[])).unwrap();
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Ready));
+    let _ = manifest;
+}
+
+#[test]
+fn two_models_share_one_copy_of_a_tensor_and_the_last_unload_frees_it() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = tensor("backbone", 1000, 9);
+    let (a, _) = builder(
+        &s,
+        dir.path(),
+        "a.safetensors",
+        &[shared.clone(), tensor("head_a", 50, 1)],
+    );
+    let (b, _) = builder(
+        &s,
+        dir.path(),
+        "b.safetensors",
+        &[shared, tensor("head_b", 70, 2)],
+    );
+    s.registry.load(&id("a"), a, batcher(2, &[])).unwrap();
+    s.registry.load(&id("b"), b, batcher(2, &[])).unwrap();
+    assert_eq!(
+        s.gov.snapshot().leased_weights_bytes,
+        1000 + 50 + 70,
+        "the backbone is leased once"
+    );
+    s.registry.unload(&id("a"), Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        s.gov.snapshot().leased_weights_bytes,
+        1000 + 70,
+        "b still holds the backbone"
+    );
+    s.registry.unload(&id("b"), Duration::from_secs(1)).unwrap();
+    assert_eq!(s.gov.snapshot().leased_weights_bytes, 0);
+    assert_eq!(s.store.resident_tensors(), 0);
+    assert_eq!(s.registry.state(&id("a")), Some(ResidencyState::Unloaded));
+}
+
+#[test]
+fn an_unload_drains_the_calls_in_flight_and_refuses_new_ones() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    let held = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let (j, rx) = job(21);
+    held.submit(submission(j)).unwrap();
+
+    s.registry
+        .begin_unload(&id("m"), Duration::from_secs(30))
+        .unwrap();
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Draining));
+    assert!(
+        matches!(
+            s.registry.acquire::<TestJob, u32>(&id("m")),
+            Err(RegistryError::State { .. })
+        ),
+        "a draining model takes no new call"
+    );
+    assert_eq!(
+        s.registry.complete_unload(&id("m")).unwrap(),
+        Unload::Waiting { leases: 1 }
+    );
+    assert_eq!(recv(&rx).unwrap(), 42, "the call in flight still finishes");
+    drop(held);
+    assert_eq!(s.registry.complete_unload(&id("m")).unwrap(), Unload::Done);
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Unloaded));
+    assert_eq!(s.gov.snapshot().leased_weights_bytes, 0);
+}
+
+#[test]
+fn a_drain_that_outlasts_its_grace_is_reported_not_forced() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    let held = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    s.registry
+        .begin_unload(&id("m"), Duration::from_millis(1))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(10));
+    assert!(matches!(
+        s.registry.complete_unload(&id("m")),
+        Err(RegistryError::StillLeased { leases: 1, .. })
+    ));
+    assert_eq!(
+        s.registry.state(&id("m")),
+        Some(ResidencyState::Draining),
+        "still there, never forced"
+    );
+    assert_eq!(s.gov.snapshot().leased_weights_bytes, 100);
+    drop(held);
+    assert_eq!(s.registry.complete_unload(&id("m")).unwrap(), Unload::Done);
+}
+
+#[test]
+fn a_model_loads_again_after_an_unload() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    s.registry.unload(&id("m"), Duration::from_secs(1)).unwrap();
+    let (b2, _) = builder(&s, dir.path(), "m2.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b2, batcher(4, &[])).unwrap();
+    let rx = submit_all(&s, &id("m"), &[5]);
+    assert_eq!(recv(&rx[0]).unwrap(), 10);
+    assert!(
+        matches!(
+            s.registry.load(
+                &id("m"),
+                builder(&s, dir.path(), "m3.safetensors", &[tensor("w", 1, 1)]).0,
+                batcher(4, &[])
+            ),
+            Err(RegistryError::State { .. })
+        ),
+        "a ready model is not loaded twice"
+    );
+}
+
+#[test]
+fn a_call_with_the_wrong_types_or_for_an_unknown_model_is_refused() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    assert!(matches!(
+        s.registry.acquire::<TestJob, u32>(&id("nope")),
+        Err(RegistryError::Unknown(_))
+    ));
+    assert!(matches!(
+        s.registry.acquire::<TestJob, String>(&id("m")),
+        Err(RegistryError::WrongTypes(_))
+    ));
+}
+
+#[test]
+fn a_batch_that_runs_out_of_memory_shrinks_the_cap_once_and_is_retried_in_pieces() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    behaviour.oom_above.store(4, Ordering::SeqCst);
+    s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
+    behaviour.batches.lock().unwrap().clear();
+    let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let rxs: Vec<_> = (1..=8)
+        .map(|v| {
+            let (j, rx) = job(v);
+            handle.submit(submission(j)).unwrap();
+            rx
+        })
+        .collect();
+    let got: Vec<_> = rxs.iter().map(|r| recv(r).unwrap()).collect();
+    assert_eq!(
+        got,
+        (1..=8).map(|v| v * 2).collect::<Vec<_>>(),
+        "every job answered after the retry"
+    );
+    assert_eq!(s.gov.class_cap(&id("m")).get(), 4, "the cap halved once");
+    // One batch of 8 that ran out of memory, then two pieces of 4.
+    assert_eq!(*behaviour.batches.lock().unwrap(), vec![8, 4, 4]);
+    drop(handle);
+}
+
+#[test]
+fn a_unit_that_runs_out_of_memory_twice_fails_only_its_own_jobs() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    behaviour.always_oom.store(true, Ordering::SeqCst);
+    let rxs = submit_all(&s, &id("m"), &[1, 2]);
+    for rx in &rxs {
+        assert_eq!(recv(rx), Err(JobError::OutOfMemory));
+    }
+    // The model and its runner are fine: the next unit runs once the card has room again.
+    behaviour.always_oom.store(false, Ordering::SeqCst);
+    let rx = submit_all(&s, &id("m"), &[7]);
+    assert_eq!(recv(&rx[0]).unwrap(), 14);
+    assert!(s.gov.class_cap(&id("m")).get() >= 1);
+}
+
+#[test]
+fn a_model_that_panics_fails_its_unit_and_the_runner_goes_on() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    behaviour.panic_value.store(13, Ordering::SeqCst);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    let bad = submit_all(&s, &id("m"), &[13]);
+    assert_eq!(recv(&bad[0]), Err(JobError::Panicked));
+    let good = submit_all(&s, &id("m"), &[4]);
+    assert_eq!(recv(&good[0]).unwrap(), 8);
+}
+
+#[test]
+fn a_full_queue_hands_the_job_back_with_a_retry_hint() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    let mut cfg = batcher(4, &[]);
+    cfg.max_queue_size = 1;
+    cfg.max_queue_delay = Duration::from_secs(60);
+    s.registry.load(&id("m"), b, cfg).unwrap();
+    let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let (first, _rx1) = job(1);
+    handle.submit(submission(first)).unwrap();
+    let (second, _rx2) = job(2);
+    let Err(SubmitError::Busy(busy)) = handle.submit(submission(second)) else {
+        panic!("the second job must be refused");
+    };
+    assert_eq!(busy.item.value, 2);
+    assert!(busy.retry_after > Duration::ZERO);
+    // Cancelling the queued one frees the room.
+    assert_eq!(handle.cancel_where(|j| j.value == 1).len(), 1);
+    let (third, _rx3) = job(3);
+    assert!(handle.submit(submission(third)).is_ok());
+}
+
+#[test]
+fn a_job_whose_deadline_passes_while_queued_is_answered_expired() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    let mut cfg = batcher(4, &[]);
+    cfg.max_queue_delay = Duration::from_millis(200);
+    s.registry.load(&id("m"), b, cfg).unwrap();
+    behaviour.batches.lock().unwrap().clear();
+    let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let (j, rx) = job(1);
+    let mut sub = submission(j);
+    sub.deadline = Some(std::time::Instant::now() + Duration::from_millis(20));
+    handle.submit(sub).unwrap();
+    assert_eq!(recv(&rx), Err(JobError::Expired));
+    assert!(
+        behaviour.batches.lock().unwrap().is_empty(),
+        "never dispatched"
+    );
+}
+
+#[test]
+fn after_a_shrink_later_batches_are_cut_to_the_cap_before_they_run() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
+    let _ = s.gov.class_cap(&id("m")).shrink_below(8);
+    behaviour.batches.lock().unwrap().clear();
+    let rxs = submit_all(&s, &id("m"), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    for rx in &rxs {
+        recv(rx).unwrap();
+    }
+    assert_eq!(
+        *behaviour.batches.lock().unwrap(),
+        vec![4, 4],
+        "no attempt at 8 that is known not to fit"
+    );
+}
+
+#[test]
+fn a_unit_that_finds_every_scratch_slot_busy_fails_with_a_retryable_answer() {
+    let s = stack(MIB, 1);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    let slot = s.arena.acquire(Duration::from_secs(1)).unwrap();
+    let rx = submit_all(&s, &id("m"), &[1]);
+    assert_eq!(recv(&rx[0]), Err(JobError::ScratchBusy));
+    drop(slot);
+    let rx = submit_all(&s, &id("m"), &[2]);
+    assert_eq!(recv(&rx[0]).unwrap(), 4);
+}

@@ -1,0 +1,32 @@
+[package]
+name = "gpu_runtime"
+description = "The GPU runtime of the native engine: card selection, the VRAM governor, pinned staging, the content-addressed weight store, the scratch arena and its planner, the model registry with one runner thread per model, the cuBLASLt plan cache and CUDA graphs per shape, with a fake backend for GPU-free tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpu_sched = { path = "../gpu_sched" }
+# The CUDA driver, cuBLASLt and graph capture through cudakit (guide:
+# https://github.com/avencera/cudakit/blob/master/docs/guide.md). `libraries` loads cuBLAS and
+# cuBLASLt at run time only when a profile allows it, so the crate builds and its CPU tests run without a
+# toolkit or a GPU; `serde` lets the tuned cuBLASLt algorithms be written to a tune file.
+cudakit = { workspace = true, features = ["libraries", "serde"] }
+memmap2.workspace = true
+nvml-wrapper.workspace = true
+safetensors.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -8,6 +8,7 @@ members = [
     "crates/gpu_kernels_ptx_sm120",
     "crates/gpu_nn",
     "crates/gpu_parity",
+    "crates/gpu_runtime",
     "crates/gpu_sched",
     "crates/frame_engine",
     "crates/frame_engine_loadgen",
@@ -73,6 +74,8 @@ krilla = { version = "=0.8.2", default-features = false, features = ["simple-tex
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
 lopdf = { version = "=0.47.0", default-features = false }
+# Read-only mapping of the weight files of `gpu_runtime` (https://docs.rs/memmap2/0.9.12).
+memmap2 = "=0.9.12"
 mp4-atom = { version = "=0.17.1", default-features = false, features = ["tokio"] }
 murmur3 = "=0.5.2"
 nvml-wrapper = "=0.13.0"
@@ -89,6 +92,8 @@ rustix = "=1.1.6"
 rustls = { version = "=0.23.46", default-features = false }
 rustls-platform-verifier = "=0.7.1"
 rustybuzz = "=0.20.1"
+# Zero-copy reader of the weight files of `gpu_runtime` (https://docs.rs/safetensors/0.8.0); `std` is its parser.
+safetensors = { version = "=0.8.0", default-features = false, features = ["std"] }
 schemars = { version = "=1.2.3", default-features = false }
 serde = "=1.0.229"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
