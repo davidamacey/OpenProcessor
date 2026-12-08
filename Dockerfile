@@ -754,7 +754,7 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 # the way docker/op-server/Dockerfile builds op-server: the pinned Rust image and the same cargo cache
 # mounts. The files are laid out under /out with their final owner-by-default (root) and modes, so the
 # api stage copies one tree: the binary and the assets are read-only to the app user.
-FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS op-print-build
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS op-print-build
 
 ENV RUSTUP_TOOLCHAIN=1.100.0
 
