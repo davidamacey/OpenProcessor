@@ -109,6 +109,11 @@ dependencies = [
     "webvtt-py==0.8.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/davidamacey/OpenProcessor"
+Documentation = "https://davidamacey.github.io/OpenProcessor/"
+Issues = "https://github.com/davidamacey/OpenProcessor/issues"
+
 [project.optional-dependencies]
 # The engine-build toolchain: image-only (requirements-export.txt), installed on top of the
 # runtime set into the export image.

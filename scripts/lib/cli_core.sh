@@ -569,7 +569,7 @@ show_help() {
     cat << EOF
 OpenProcessor Management CLI
 
-Usage: ./scripts/openprocessor.sh <command> [options]
+Usage: ./openprocessor <command> [options]
 
 Service Commands:
   start               Start all services, then wait until the models are loaded and the API
