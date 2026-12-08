@@ -637,6 +637,52 @@ def test_only_accepts_export_and_lock_records_it(sandbox: Path, fake_bin: Path) 
     assert 'export=davidamacey/openprocessor-export:1.2.3@sha256:' in lock
 
 
+def _lock_without(sandbox: Path, fake_bin: Path, missing: str) -> dict[str, str]:
+    """A full lock as a release leaves it, minus the line of ``missing``."""
+    assert _run(sandbox, fake_bin, ['--push']).returncode == 0
+    lock = sandbox / 'images.lock'
+    kept = [ln for ln in lock.read_text().splitlines() if not ln.startswith(f'{missing}=')]
+    lock.write_text('\n'.join(kept) + '\n')
+    return dict(ln.split('=', 1) for ln in kept)
+
+
+def test_third_party_only_adds_the_missing_key_and_keeps_every_other_line(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    """A key added to the table after the release push (tusd in v0.7.0) gets its digest without a
+    rebuild: our own lines and the released third-party digests are byte-for-byte what they were."""
+    before = _lock_without(sandbox, fake_bin, 'tusd')
+    (fake_bin.parent / 'docker_calls.log').unlink()
+    result = _run(sandbox, fake_bin, ['--third-party-only'])
+    assert result.returncode == 0, result.stderr
+
+    lock = sandbox / 'images.lock'
+    after = dict(ln.split('=', 1) for ln in lock.read_text().splitlines())
+    assert {k: v for k, v in after.items() if k != 'tusd'} == before
+    assert after['tusd'].startswith('tusproject/tusd:v2.10.4@sha256:')
+    sums = (sandbox / 'images.lock.sha256').read_text().split()
+    assert sums == [hashlib.sha256(lock.read_bytes()).hexdigest(), 'images.lock']
+    calls = _docker_calls(fake_bin)
+    assert calls == [
+        'pull tusproject/tusd:v2.10.4',
+        'image inspect tusproject/tusd:v2.10.4 --format {{index .RepoDigests 0}}',
+    ]
+
+
+def test_third_party_only_needs_a_lock_with_every_image_of_ours(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    assert _run(sandbox, fake_bin, ['--third-party-only']).returncode == 1
+    _lock_without(sandbox, fake_bin, 'api')
+    result = _run(sandbox, fake_bin, ['--third-party-only'])
+    assert result.returncode == 1
+    assert "no 'api' line" in result.stderr
+
+
+def test_third_party_only_takes_no_only(sandbox: Path, fake_bin: Path) -> None:
+    assert _run(sandbox, fake_bin, ['--third-party-only', '--only', 'api']).returncode == 2
+
+
 def test_every_target_image_is_audited_against_its_own_stage(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:

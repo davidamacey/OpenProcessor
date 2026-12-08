@@ -161,6 +161,7 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Fixed
 
+- The installer no longer refuses a release install with "service image tusproject/tusd ... is not pinned by images.lock". The phone-upload (tusd), valkey and valkey-exporter images were literal or unkeyed in `docker-compose.yml`, so the release script never pinned their digests; they now have keys in `scripts/lib/image_keys.sh` (`TUSD_IMAGE`, `VALKEY_IMAGE`, `VALKEY_EXPORTER_IMAGE`), a test fails when any compose service image lacks a key, and `build_and_publish.sh --third-party-only` adds missing third-party lines to `images.lock` without a rebuild.
 - The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
   the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
 - A member on the Backup screen sees it named in the library sidebar and in the narrow section select, not a blank select.
