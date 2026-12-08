@@ -298,8 +298,10 @@ jobs:
 
       # libjpeg-turbo, built from turbojpeg-sys's source for the crop JPEGs, requires its SIMD
       # code, which nasm assembles (plan 17 section 3, "Host JPEG").
-      - name: Install nasm
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
+      # libheif-dev: libheif-sys (HEIC and HEIF photos, native/frame_engine/src/host/heic.rs) links the
+      # system libheif through pkg-config (>= 1.17; the runner image ships 1.17).
+      - name: Install nasm and libheif-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm libheif-dev
 
       - uses: actions/setup-python@v7
         with:
