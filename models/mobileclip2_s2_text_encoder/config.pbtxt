@@ -41,7 +41,7 @@ dynamic_batching {
 
 instance_group [
   {
-    count: 1  # a second instance only costs plan memory (docs/design/rust_gpu_crates_plan.md F1); raise it after a measurement
+    count: 1  # a second instance only costs plan memory (docs/design/v080_rust/02_sources.md, finding F1); raise it after a measurement
     kind: KIND_GPU
     gpus: [ 0 ]
   }

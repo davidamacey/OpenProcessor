@@ -106,7 +106,7 @@ generate_model_config() {
 # triton_instance_cap MODEL: the most instances MODEL ever runs, whatever the profile asks; prints nothing for
 # a model the profile sizes alone. Every instance of a TensorRT plan holds its own activation memory for the
 # profile's largest batch, and a second instance of these models measured no gain
-# (docs/design/rust_gpu_crates_plan.md finding F1; docs/design/v070_rebuild/09g_research_gpu_pipeline.md), so the
+# (docs/design/v080_rust/02_sources.md finding F1; docs/design/v070_rebuild/09g_research_gpu_pipeline.md), so the
 # plate pair, the PaddleOCR pair and the MobileCLIP text tower run one. The profile pass is where the count is
 # set on an install, because sync_model_seed.py carries an installed count across a refreshed config.pbtxt
 # (a seed that lowers the number alone would never reach an upgrade).

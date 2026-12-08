@@ -2,7 +2,7 @@
 
 Triton's dynamic batcher holds a request until a preferred or the maximum batch forms or
 ``max_queue_delay_microseconds`` runs out (user guide, "Dynamic Batcher"); a photo through the
-detector and then an encoder waited 40 to 65 ms in the queues alone (docs/design/rust_gpu_crates_plan.md,
+detector and then an encoder waited 40 to 65 ms in the queues alone (docs/design/v080_rust/02_sources.md,
 finding F5). A bulk ingest keeps 32 to 128 requests in flight, so it fills the batches anyway; the
 measured sweeps (docs/PERFORMANCE.md, "Triton arms") lost nothing at 2 ms for the encoder and 5 ms for the
 detector.

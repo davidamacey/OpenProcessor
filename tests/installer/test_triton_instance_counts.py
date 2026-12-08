@@ -1,7 +1,7 @@
 """One Triton instance for the plate pair, the PaddleOCR pair and the MobileCLIP text tower.
 
 A TensorRT plan holds activation memory for its profile's largest batch once per instance, and a
-second instance of these models measured no gain (docs/design/rust_gpu_crates_plan.md, finding F1).
+second instance of these models measured no gain (docs/design/v080_rust/02_sources.md, finding F1).
 The shipped ``config.pbtxt`` says one; the installer's profile pass (``generate_all_configs``, run
 by every install and upgrade after the seed sync) must not raise it again, because
 ``export/sync_model_seed.py`` carries an installed instance count across a refreshed config.
