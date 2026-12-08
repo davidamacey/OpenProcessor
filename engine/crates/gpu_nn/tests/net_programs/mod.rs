@@ -5,8 +5,8 @@
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use gpu_nn::net::{
-    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program, Step,
-    View, WeightDesc, WeightId,
+    BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, Pool, Program, RowForm,
+    Step, View, WeightDesc, WeightId,
 };
 use gpu_nn::shape::{Activation, Levels};
 
@@ -147,6 +147,7 @@ pub fn decode(nc: usize, anchors: usize, k: usize, scratch: usize) -> (Program, 
                 rows: id(6),
                 scratch: id(7),
             },
+            form: RowForm::Boxes,
         })],
         input_hw: (0, 0),
         output: id(6),

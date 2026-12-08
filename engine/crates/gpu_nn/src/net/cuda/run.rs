@@ -6,16 +6,19 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DriverError};
 use cudakit::{Error, KernelArea};
 
+use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::{ConvOp, DecodeOp, LaunchPlan, LowerError, Op, PoolOp, launches};
 use super::transformer::{self, Transformer};
 use super::views::{Table, f32_weights};
 use crate::kernels::NnRuntime;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
+use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
+use crate::kernels::obb::Obb;
 use crate::kernels::yolo::{DecodeInputs, Target, Yolo};
-use crate::kernels::{NnKernels, yolo};
-use crate::net::Program;
+use crate::kernels::{NnKernels, obb, yolo};
 use crate::net::host::Arena;
+use crate::net::{Program, RowForm};
 
 /// Why the device runner refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -60,6 +63,12 @@ pub enum CudaRunError {
     /// The program has transformer steps and the runner was not given their launchers.
     #[error("the program has transformer steps; load the runner with `Runner::with_transformer`")]
     TransformerNotLoaded,
+    /// The program has linear layers and the runner was not given cuBLASLt.
+    #[error("the program has linear layers; load the runner with `Runner::with_linear`")]
+    LinearNotLoaded,
+    /// The program has oriented-box steps and the runner was not given the `obb` area.
+    #[error("the program has oriented-box steps; load the runner with `Runner::with_obb`")]
+    ObbNotLoaded,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -88,6 +97,8 @@ pub struct Runner {
     yolo: Yolo,
     norm: Norm,
     transformer: Option<Transformer>,
+    linear: Option<Linear>,
+    obb: Option<Obb>,
 }
 
 impl Runner {
@@ -128,7 +139,44 @@ impl Runner {
             yolo: Yolo::load(runtime)?,
             norm: Norm::load(runtime)?,
             transformer: None,
+            linear: None,
+            obb: None,
         })
+    }
+
+    /// [`Self::check_built`] for the area [`Self::with_obb`] adds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the `obb` area embeds no variant.
+    pub fn check_obb_built() -> Result<(), CudaRunError> {
+        check_areas(&[NnKernels::Obb])
+    }
+
+    /// Adds the `obb` area (the oriented-box decode, suppression and rows), so a program with
+    /// those steps can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it; cudakit's error when it
+    /// is not built for this device.
+    pub fn with_obb(mut self) -> Result<Self, CudaRunError> {
+        Self::check_obb_built()?;
+        self.obb = Some(Obb::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    /// Prepares the cuBLASLt products of the `Linear` steps (the classification head's layer), which
+    /// need no kernel area. cuBLASLt is prepared here, not during a launch.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when cuBLASLt cannot be prepared.
+    pub fn with_linear(mut self) -> Result<Self, CudaRunError> {
+        if self.linear.is_none() {
+            self.linear = Some(Linear::load(self.runtime.gpu())?);
+        }
+        Ok(self)
     }
 
     /// Adds the launchers of the vision-transformer steps (the `gelu` and `attn` areas and the
@@ -141,7 +189,7 @@ impl Runner {
     /// cudakit's error when cuBLASLt cannot be prepared or an area is not built for this device.
     pub fn with_transformer(mut self) -> Result<Self, CudaRunError> {
         self.transformer = Some(Transformer::load(&self.runtime)?);
-        Ok(self)
+        self.with_linear()
     }
 
     /// The linear layers' plan cache: the engine inserts persisted algorithms into it
@@ -149,9 +197,17 @@ impl Runner {
     ///
     /// # Errors
     ///
-    /// [`CudaRunError::TransformerNotLoaded`] before [`Self::with_transformer`].
+    /// [`CudaRunError::LinearNotLoaded`] before [`Self::with_linear`] or [`Self::with_transformer`].
     pub fn linear_plans(&self) -> Result<&cudakit::MatmulCache, CudaRunError> {
-        Ok(self.transformer()?.plans())
+        Ok(self.linear()?.plans())
+    }
+
+    pub(super) fn linear(&self) -> Result<&Linear, CudaRunError> {
+        self.linear.as_ref().ok_or(CudaRunError::LinearNotLoaded)
+    }
+
+    fn obb(&self) -> Result<&Obb, CudaRunError> {
+        self.obb.as_ref().ok_or(CudaRunError::ObbNotLoaded)
     }
 
     pub(super) fn transformer(&self) -> Result<&Transformer, CudaRunError> {
@@ -277,6 +333,12 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_transformer) {
             runner.transformer()?;
         }
+        if plan.ops.iter().any(Op::needs_linear) {
+            runner.linear()?;
+        }
+        if plan.ops.iter().any(Op::needs_obb) {
+            runner.obb()?;
+        }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(
                 "the plan needs {} arena bytes, the arena has {}",
@@ -391,6 +453,11 @@ impl Bound {
                 Op::Sdpa(a) => transformer::sdpa(runner, table, a)?,
                 Op::Rows(r) => transformer::rows(runner, table, r, &views)?,
                 Op::L2Norm(n) => transformer::l2_norm(runner, table, n)?,
+                Op::AvgPool(p) => avg_pool(runner, table, p)?,
+                Op::Softmax(x) => softmax(runner, table, x)?,
+                Op::Dfl(d) => distribution(runner, table, d)?,
+                Op::ObbDecode(d) => obb_decode(runner, table, d)?,
+                Op::ObbNms(n) => obb_nms(runner, table, n)?,
             }
         }
         Ok(())
@@ -514,6 +581,18 @@ fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRu
     let sel1 = table.u32_read[d.sel1.read].view();
     let sel2 = table.u32_read[d.sel2.read].view();
     let mut rows = table.f32_write[d.rows].view_mut();
+    if d.form == RowForm::Oriented {
+        let dims = obb::Dims {
+            batch: d.dims.batch,
+            anchors,
+            nc,
+            k,
+        };
+        runner
+            .obb()?
+            .rows_topk(stream, (&boxes, &sel1, &sel2), dims, &mut rows)?;
+        return Ok(());
+    }
     runner.yolo.decode_rows(
         stream,
         DecodeInputs {
@@ -525,5 +604,108 @@ fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRu
         d.dims,
         &mut rows,
     )?;
+    Ok(())
+}
+
+fn avg_pool(runner: &Runner, table: &mut Table, p: &AvgPoolOp) -> Result<(), CudaRunError> {
+    let src = table.f32_read[p.src.slot].view();
+    let mut dst = table.f32_write[p.dst.slot].view_mut();
+    runner.yolo.avgpool(
+        &runner.stream,
+        &p.shape,
+        ConvOperand {
+            data: &src,
+            layout: p.src.layout,
+        },
+        Target {
+            data: &mut dst,
+            layout: p.dst.layout,
+        },
+    )?;
+    Ok(())
+}
+
+fn softmax(runner: &Runner, table: &mut Table, s: &SoftmaxOp) -> Result<(), CudaRunError> {
+    let x = table.f32_read[s.src].view();
+    let mut out = table.f32_write[s.dst].view_mut();
+    runner
+        .norm
+        .softmax::<f32>(&runner.stream, &x, s.d, &mut out)?;
+    Ok(())
+}
+
+fn distribution(runner: &Runner, table: &mut Table, d: &DflOp) -> Result<(), CudaRunError> {
+    let src = table.f32_read[d.src.slot].view();
+    let mut dst = table.f32_write[d.dst.slot].view_mut();
+    runner.yolo.dfl(
+        &runner.stream,
+        &d.shape,
+        d.reg_max,
+        (
+            ConvOperand {
+                data: &src,
+                layout: d.src.layout,
+            },
+            Target {
+                data: &mut dst,
+                layout: d.dst.layout,
+            },
+        ),
+    )?;
+    Ok(())
+}
+
+fn obb_decode(runner: &Runner, table: &mut Table, d: &ObbDecodeOp) -> Result<(), CudaRunError> {
+    let (dist, angle) = (
+        table.f32_read[d.dist].view(),
+        table.f32_read[d.angle].view(),
+    );
+    let mut out = table.f32_write[d.out].view_mut();
+    runner.obb()?.decode(
+        &runner.stream,
+        (&dist, &angle),
+        (d.dims, d.levels, d.form),
+        &mut out,
+    )?;
+    Ok(())
+}
+
+/// Argmax, suppression, top-k and rows, in the order the host runner computes them.
+fn obb_nms(runner: &Runner, table: &mut Table, n: &ObbNmsOp) -> Result<(), CudaRunError> {
+    let (stream, dims) = (&runner.stream, n.dims);
+    let obb = runner.obb()?;
+    {
+        let cls = table.f32_read[n.cls].view();
+        let mut index = table.u32_write[n.best_index.write].view_mut();
+        let mut best = table.f32_write[n.best.write].view_mut();
+        runner
+            .norm
+            .argmax::<f32>(stream, &cls, dims.nc, &mut index, &mut best)?;
+    }
+    {
+        let boxes = table.f32_read[n.boxes].view();
+        let best = table.f32_read[n.best.read].view();
+        let class = table.u32_read[n.best_index.read].view();
+        let mut masked = table.f32_write[n.masked.write].view_mut();
+        obb.suppress(stream, (&boxes, &best, &class), (dims, n.rule), &mut masked)?;
+    }
+    {
+        let scores = table.f32_read[n.masked.read].view();
+        let mut partial = table.u64_write[n.partial].view_mut();
+        let mut sel = table.u32_write[n.sel.write].view_mut();
+        runner.norm.topk(
+            stream,
+            &scores,
+            dims.anchors,
+            dims.k,
+            &mut partial,
+            &mut sel,
+        )?;
+    }
+    let boxes = table.f32_read[n.boxes].view();
+    let class = table.u32_read[n.best_index.read].view();
+    let sel = table.u32_read[n.sel.read].view();
+    let mut rows = table.f32_write[n.rows].view_mut();
+    obb.rows_nms(stream, (&boxes, &class, &sel), dims, &mut rows)?;
     Ok(())
 }

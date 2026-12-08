@@ -16,7 +16,8 @@
 //!   arena allocation and is aligned for its element type; [`super::Program::validate`] proved every view
 //!   lies inside its buffer and [`lower`] checked every buffer lies inside the arena.
 //! - [`Runner`] and [`Bound`] launch the ops: the `conv`, `yolo` and `norm` launchers and, once the runner
-//!   has `with_transformer`, the `gelu` and `attn` launchers and the cuBLASLt products, which check
+//!   has `with_transformer` (the `gelu` and `attn` launchers), `with_linear` (the cuBLASLt products) or
+//!   `with_obb` (the oriented-box area), which check
 //!   every view against the shape before they launch.
 //!
 //! One stream runs everything (cudakit's `Gpu` stream), so the order of the ops is the order of the
@@ -33,6 +34,7 @@
 //! owned by the device, every copy and launch on it, a `// SAFETY:` note per call) was read in its
 //! place.
 
+mod heads;
 pub mod lower;
 mod run;
 mod transformer;
@@ -42,6 +44,7 @@ mod transformer;
 )]
 mod views;
 
+pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
     LowerError, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans, launches,

@@ -10,7 +10,7 @@
 //! (anchor, class) pairs among them, ties to the lower index.
 
 use gpu_nn::kernels::norm::TOPK_CHUNK;
-use gpu_nn::net::{BufferId, Decode, DecodeBuffers, Step, View};
+use gpu_nn::net::{BufferId, Decode, DecodeBuffers, RowForm, Step, View};
 use gpu_nn::shape::{Activation, Levels};
 
 use crate::SpecError;
@@ -167,6 +167,7 @@ fn decode_step(
             strides: [stride(p3), stride(p4), stride(p5)],
         },
         buffers,
+        form: RowForm::Boxes,
     }));
     buffers.rows
 }

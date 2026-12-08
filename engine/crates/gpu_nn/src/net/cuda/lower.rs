@@ -14,14 +14,17 @@
 //! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
 //! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
 
+use super::heads::{
+    AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
+};
 use crate::kernels::NnKernels;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::host::Arena;
 use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
-    WeightId,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, RowForm, Step,
+    View, WeightId,
 };
 use crate::shape::{
     Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
@@ -43,7 +46,7 @@ pub struct Spans(Vec<Span>);
 
 impl Spans {
     /// The index of `span`, added when it is new.
-    fn slot(&mut self, span: Span) -> usize {
+    pub(super) fn slot(&mut self, span: Span) -> usize {
         self.0.iter().position(|s| *s == span).unwrap_or_else(|| {
             self.0.push(span);
             self.0.len() - 1
@@ -276,6 +279,8 @@ pub struct DecodeOp {
     pub sel2: Rw,
     /// The rows, written (`f32` write pool).
     pub rows: usize,
+    /// Axis-aligned rows from side distances or oriented rows from decoded boxes.
+    pub form: RowForm,
 }
 
 /// One step of a program as the launches it makes.
@@ -306,6 +311,16 @@ pub enum Op {
     Rows(RowsOp),
     /// `norm_l2_f32`.
     L2Norm(L2NormOp),
+    /// `yolo_avgpool_f32`.
+    AvgPool(AvgPoolOp),
+    /// `norm_softmax_f32`.
+    Softmax(SoftmaxOp),
+    /// `yolo_dfl_f32`.
+    Dfl(DflOp),
+    /// `obb_decode_f32`.
+    ObbDecode(ObbDecodeOp),
+    /// Argmax, `obb_suppress_f32`, top-k and `obb_rows_nms_f32`.
+    ObbNms(ObbNmsOp),
 }
 
 impl Op {
@@ -315,7 +330,28 @@ impl Op {
     pub fn needs_transformer(&self) -> bool {
         matches!(
             self,
-            Self::Linear(_) | Self::Gelu(_) | Self::Rope(_) | Self::Sdpa(_) | Self::Rows(_)
+            Self::Gelu(_) | Self::Rope(_) | Self::Sdpa(_) | Self::Rows(_)
+        )
+    }
+
+    /// Whether the op needs the cuBLASLt products [`super::Runner::with_linear`] prepares.
+    #[must_use]
+    pub fn needs_linear(&self) -> bool {
+        matches!(self, Self::Linear(_))
+    }
+
+    /// Whether the op needs the `obb` area [`super::Runner::with_obb`] loads (the one-to-one
+    /// oriented rows are written by it too).
+    #[must_use]
+    pub fn needs_obb(&self) -> bool {
+        matches!(
+            self,
+            Self::ObbDecode(_)
+                | Self::ObbNms(_)
+                | Self::Decode(DecodeOp {
+                    form: RowForm::Oriented,
+                    ..
+                })
         )
     }
 
@@ -324,7 +360,7 @@ impl Op {
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Attn, Conv, Gelu, Norm, Yolo};
+        use NnKernels::{Attn, Conv, Gelu, Norm, Obb, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -332,6 +368,15 @@ impl Op {
             Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
             Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
             Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
+            Self::Decode(d) if d.form == RowForm::Oriented => &[
+                (Norm, "norm_argmax_f32"),
+                (Norm, "norm_topk_chunks"),
+                (Norm, "norm_topk_merge"),
+                (Yolo, "yolo_gather_scores_f32"),
+                (Norm, "norm_topk_chunks"),
+                (Norm, "norm_topk_merge"),
+                (Obb, "obb_rows_topk_f32"),
+            ],
             Self::Decode(_) => &[
                 (Norm, "norm_argmax_f32"),
                 (Norm, "norm_topk_chunks"),
@@ -350,6 +395,17 @@ impl Op {
             Self::Rows(r) if r.add => &[(Attn, "attn_addrows_f32")],
             Self::Rows(_) => &[(Attn, "attn_setrows_f32")],
             Self::L2Norm(_) => &[(Norm, "norm_l2_f32")],
+            Self::AvgPool(_) => &[(Yolo, "yolo_avgpool_f32")],
+            Self::Softmax(_) => &[(Norm, "norm_softmax_f32")],
+            Self::Dfl(_) => &[(Yolo, "yolo_dfl_f32")],
+            Self::ObbDecode(_) => &[(Obb, "obb_decode_f32")],
+            Self::ObbNms(_) => &[
+                (Norm, "norm_argmax_f32"),
+                (Obb, "obb_suppress_f32"),
+                (Norm, "norm_topk_chunks"),
+                (Norm, "norm_topk_merge"),
+                (Obb, "obb_rows_nms_f32"),
+            ],
         }
     }
 }
@@ -429,10 +485,10 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
 }
 
 /// Where each buffer is in the arena for one batch size.
-struct Places<'a> {
+pub(super) struct Places<'a> {
     program: &'a Program,
     plan: &'a Arena,
-    batch: usize,
+    pub(super) batch: usize,
     arena_bytes: u64,
 }
 
@@ -466,12 +522,12 @@ impl<'a> Places<'a> {
         })
     }
 
-    fn desc(&self, id: BufferId) -> crate::net::BufferDesc {
+    pub(super) fn desc(&self, id: BufferId) -> crate::net::BufferDesc {
         self.program.buffers[id.0 as usize]
     }
 
     /// The strides of buffer `id`.
-    fn layout(&self, id: BufferId) -> Layout {
+    pub(super) fn layout(&self, id: BufferId) -> Layout {
         let b = self.desc(id);
         Layout {
             pix: b.c,
@@ -480,7 +536,7 @@ impl<'a> Places<'a> {
     }
 
     /// The whole buffer for the batch.
-    fn whole(&self, id: BufferId) -> Span {
+    pub(super) fn whole(&self, id: BufferId) -> Span {
         let b = self.desc(id);
         Span {
             byte: self.plan.offsets[id.0 as usize],
@@ -489,7 +545,7 @@ impl<'a> Places<'a> {
     }
 
     /// `view`: from its first element to the end of its buffer.
-    fn view(&self, view: View) -> Span {
+    pub(super) fn view(&self, view: View) -> Span {
         let whole = self.whole(view.buf);
         let skip = view.row_off * self.desc(view.buf).c + view.c_off;
         Span {
@@ -499,7 +555,7 @@ impl<'a> Places<'a> {
     }
 }
 
-fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand {
+pub(super) fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand {
     Operand {
         slot: pool.slot(at.view(view)),
         layout: at.layout(view.buf),
@@ -526,6 +582,11 @@ fn lower_step(
         Step::AddRows(r) => Op::Rows(rows(at, pools, r, true)),
         Step::SetRows(r) => Op::Rows(rows(at, pools, r, false)),
         Step::L2Norm(n) => Op::L2Norm(l2_norm(at, pools, index, n)?),
+        Step::GlobalPool(p) => Op::AvgPool(avg_pool(at, pools, p)),
+        Step::Softmax(x) => Op::Softmax(softmax(at, pools, index, x)?),
+        Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
+        Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
+        Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
     })
 }
 
@@ -538,7 +599,12 @@ fn refuse(step: usize, reason: &'static str) -> LowerError {
 
 /// Fails unless `view` is its whole buffer over `rows` tokens: the norm and GELU launchers take
 /// contiguous rows and know nothing of strides.
-fn whole_buffer(at: &Places<'_>, step: usize, view: View, rows: usize) -> Result<(), LowerError> {
+pub(super) fn whole_buffer(
+    at: &Places<'_>,
+    step: usize,
+    view: View,
+    rows: usize,
+) -> Result<(), LowerError> {
     let b = at.desc(view.buf);
     if view.c_off == 0 && view.c == b.c && view.row_off == 0 && rows == b.rows {
         Ok(())
@@ -809,5 +875,6 @@ fn decode(at: &Places<'_>, pools: &mut Pools, d: &Decode) -> Result<DecodeOp, Lo
         partial_second: pools.u64_write.slot(partial[1]),
         sel2: rw_u32(pools, b.sel2),
         rows: whole_f32(&mut pools.f32_write, b.rows),
+        form: d.form,
     })
 }
