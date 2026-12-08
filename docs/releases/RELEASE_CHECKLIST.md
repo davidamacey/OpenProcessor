@@ -111,7 +111,7 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 | Workflow and job | Local command |
 |---|---|
 | `ci.yml` `docs-tests` (docs-only changes) | `$PY scripts/docs/check_docs_vs_code.py`, then the tests that read docs: `mapfile -t f < <(git grep -lE "\.mdx?['\"]\|['\"]docs/\|docs-site\|README\|CHANGELOG\|CLAUDE\.md" -- 'tests/*.py' ':!tests/live/*' ':!*conftest.py'); $PY -m pytest "${f[@]}" -q -n 16 --no-cov -m 'not live and not families and not db and not native'` |
-| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m 'not live and not families and not db and not native' --cov=src --cov=scripts --cov-report=` (one full run equals all four shards), then `$PY -c "import src.main"`; needs `libimage-exiftool-perl` |
+| `ci.yml` `pytest` (4 shards) | `$PY -m pytest tests/ -q -n 16 -m 'not live and not families and not db and not native' --cov=src --cov=scripts --cov-report=` (one full run equals all four shards), then `$PY -c "import src.main"`; needs the pinned ExifTool (`docker/buildlib/install_exiftool.sh`) |
 | `ci.yml` `db` | `$PY -m pytest tests/ -q -n 2 -m db --cov=src --cov=scripts --cov-report=`; needs Docker (testcontainers builds `docker/postgres`) |
 | `ci.yml` `coverage` | combine the offline and the db coverage files, then `coverage report --fail-under=80` |
 | `ci.yml` `families` | `$PY tests/_ultralytics_weights.py fetch`, then `$PY -m pytest tests/ -q -m families --no-cov` (network) |

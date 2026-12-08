@@ -937,7 +937,7 @@ stale, so run `near_duplicates/runs` first. An export can keep one representativ
 ## Capture time and location
 
 Ingest reads each new photo's capture metadata with [ExifTool](https://exiftool.org/) (the
-`libimage-exiftool-perl` package in the API image), through a pool of long-lived `exiftool -stay_open`
+release pinned in `docker/buildlib/exiftool.pin`, installed in the API image), through a pool of long-lived `exiftool -stay_open`
 processes in the Rust front (Python's ingest and backfill ask it);
 none is started per image, every read has a timeout, and a process is restarted after a failure.
 Python applies the project's location policy to the document the front returns. What is kept:

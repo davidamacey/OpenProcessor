@@ -138,6 +138,7 @@ VIDEO_TIME_TOL_S = 1.0
 FIX_TIME_TOL_S = 0.001  # ExifTool prints a fix time to the millisecond or finer
 EXIFTOOL_TIMEOUT_S = 600
 GPX_FMT_DIRS = (
+    Path('/opt/exiftool/fmt_files'),  # the pinned release the images install
     Path('/usr/share/doc/libimage-exiftool-perl/fmt_files'),
     Path('/usr/share/doc/exiftool/fmt_files'),
 )

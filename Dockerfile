@@ -56,8 +56,9 @@ ARG OS_PACKAGES_REFRESH=initial
 # procps -> pgrep, used by the curation worker services' healthchecks
 # (docker-compose.yml `profiles: [curation]`) -- the api image is shared with those workers.
 # postgresql-client -> pg_dump, used by the backup worker's backup run (src/services/backup/runs.py)
-# libimage-exiftool-perl -> exiftool, the lossless GPS strip of a `drop` project's exports
+# perl -> what exiftool runs on, the lossless GPS strip of a `drop` project's exports
 # (src/clients/exiftool_client.py; https://exiftool.org/). The capture read is the Rust front's.
+# ExifTool itself is the pinned release installed below, not a Debian package.
 # util-linux -> setpriv, which arms the parent-death signal of each ExifTool process without a
 # preexec_fn (src/clients/exiftool_client.py); Debian installs it already, named so it stays
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
@@ -70,11 +71,18 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     libglib2.0-0t64 \
     libgomp1 \
     libpq5 \
-    libimage-exiftool-perl \
+    perl \
     util-linux \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
+
+# The one ExifTool of the product and its tests: the upstream release named in
+# docker/buildlib/exiftool.pin, checked by sha256 (tests/test_exiftool_pin.py keeps the Rust
+# front's image and the CI jobs on the same pin). Installed before the pg_dump layer so a bump
+# rebuilds only from here.
+COPY docker/buildlib/exiftool.pin docker/buildlib/install_exiftool.sh /usr/local/share/op-build/
+RUN /usr/local/share/op-build/install_exiftool.sh
 
 # pg_dump must be the server's major version (it refuses a newer server): Debian trixie ships 17,
 # the compose Postgres is 18, so the client comes from the PGDG apt repository

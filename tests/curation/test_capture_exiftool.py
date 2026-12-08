@@ -1,8 +1,8 @@
 """The ExifTool client's one job in Python, the export's GPS strip, against the real ``exiftool``.
 
 Every file is generated: Pillow writes a small JPEG and ``exiftool`` itself writes the tags into
-it, so no photo is stored in the repository. The binary comes from Debian's
-``libimage-exiftool-perl`` (the api image installs it; CI installs it before this module). The
+it, so no photo is stored in the repository. The binary is the pinned release of
+``docker/buildlib/exiftool.pin`` (the api image and CI install it with ``install_exiftool.sh``). The
 capture read is the front's (``native/op_media/tests/exiftool_real.rs``).
 """
 

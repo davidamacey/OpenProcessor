@@ -9,15 +9,16 @@
 # or, without compose:
 #   docker build -f docker/op-server/Dockerfile --build-context contracts_json=contracts/json .
 #
-# Two stages, each on a base pinned by digest (the same two as docker/frame-engine/Dockerfile,
+# Three stages, each on a base pinned by digest (the same two as docker/frame-engine/Dockerfile,
 # read from Docker Hub on 2026-11-15; a deliberate bump re-reads them):
 #
 #   build    `cargo build --release --locked` of the `op_server` package. The toolchain is the base
 #            image's; naming it keeps rustup from fetching the components rust-toolchain.toml lists
 #            for development.
+#   exiftool the pinned ExifTool release (docker/buildlib/exiftool.pin), unpacked once for the runtime
 #   runtime  Debian slim, a non-root user, the binary, ExifTool and Perl (the capture-metadata
 #            reader of the ingest path, run by path as a `-stay_open` pool; the API image installs
-#            the same Debian package), util-linux for `setpriv` and ca-certificates for S3 over
+#            the same pinned release), util-linux for `setpriv` and ca-certificates for S3 over
 #            rustls. Nothing else: no shell tools beyond the base image.
 # =============================================================================
 
@@ -51,26 +52,38 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked --manifest-path native/Cargo.toml -p op_server \
     && install -D native/target/release/op-server /out/op-server
 
-# -- Stage 2: runtime -------------------------------------------------------------------------
+# -- Stage 2: the pinned ExifTool ---------------------------------------------------------------
+# The release the API image and the CI jobs use (one pin, tests/test_exiftool_pin.py); curl is only
+# here, the runtime image has none.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS exiftool
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl perl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY docker/buildlib/exiftool.pin docker/buildlib/install_exiftool.sh /opt/build/
+RUN /opt/build/install_exiftool.sh /opt/exiftool
+
+# -- Stage 3: runtime -------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
 # --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
 ARG OS_PACKAGES_REFRESH=initial
-# Debian point-release security fixes, then what the binary needs at run time: ExifTool
-# (libimage-exiftool-perl depends on Perl), util-linux (`setpriv --pdeathsig` starts every ExifTool
+# Debian point-release security fixes, then what the binary needs at run time: Perl (ExifTool runs
+# on it; the release itself is copied from the exiftool stage), util-linux (`setpriv --pdeathsig` starts every ExifTool
 # child so it dies with the server; already in the base, named so a base change cannot drop it)
 # and ca-certificates (rustls's platform verifier reads the system roots for S3; the slim base has
 # none). No libssl: TLS is rustls with the ring provider and the lock file holds no openssl crate.
 RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends libimage-exiftool-perl util-linux ca-certificates \
+    && apt-get install -y --no-install-recommends perl util-linux ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
     && groupadd -r opserver \
     && useradd -r -g opserver -u 1000 -m -s /usr/sbin/nologin opserver
 
 COPY --from=build /out/op-server /usr/local/bin/op-server
+COPY --from=exiftool /opt/exiftool /opt/exiftool
+RUN ln -s /opt/exiftool/exiftool /usr/local/bin/exiftool
 
 # The store folder (compose mounts the volume openprocessor-store here): a new named volume copies
 # this folder's owner and mode on first use, so the first upload is not refused.
