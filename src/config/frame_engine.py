@@ -1,9 +1,9 @@
 """The one limit of the frame engine the API names to a person: the largest file it reads.
 
-The engine (``native/frame_engine``) reads ``OP_FRAME_ENGINE_MAX_MESSAGE_MIB`` (default 256) and answers
+The engine (``engine/crates/frame_engine``) reads ``OP_FRAME_ENGINE_MAX_MESSAGE_MIB`` (default 256) and answers
 ``too_large`` for a file above it. ``.env`` reaches the engine and the API alike (both services load it),
 so the API reads the same variable to say the number in a refusal; the default is the engine's own
-(``Settings::default`` in ``native/frame_engine/src/settings.rs``), and a test keeps the two equal.
+(``Settings::default`` in ``engine/crates/frame_engine/src/settings.rs``), and a test keeps the two equal.
 """
 
 from __future__ import annotations

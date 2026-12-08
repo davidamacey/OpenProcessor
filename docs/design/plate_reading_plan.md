@@ -80,7 +80,7 @@ project of kind `library` only; the identity-text code docs often say "library" 
   - Checked in `src/services/config_store/profile_field_checks.py` and `profile_dependency_checks.py`
     (the model must be READY on activation).
   - Planned in `src/services/engine_inference.py` (`LINE_READER_MODEL`, `line_reader_spec()`), run in
-    the Rust engine `ocr` branch (`native/frame_engine/src/branches/ocr/`).
+    the Rust engine `ocr` branch (`engine/crates/frame_engine/src/branches/ocr/`).
   - **The engine reads one whole picture as one line.** With a line reader "none of this runs: the
     picture is one line, read in one call" (`branches/ocr/mod.rs`, `docs/OCR.md`). The `ocr` plan has no
     region or box input, and the `region` branch only returns boxes inside each given box. Nothing
@@ -194,7 +194,7 @@ project of kind `library` only; the identity-text code docs often say "library" 
   `src/schemas/curation/sharing_reads.py`, the details allow-list `src/domain/share_details.py`, and the
   schema walk `tests/sharing/test_share_wire.py` with its `forbidden` set.
 - Exports: the library zip (`src/services/library/zip_job.py`, sidecars from
-  `src/domain/sidecar_tags.py` plus the native tag allow-list in `native/op_media/src/sidecar`), the
+  `src/domain/sidecar_tags.py` plus the native tag allow-list in `engine/crates/op_media/src/sidecar`), the
   standalone sidecar export with the opt-in precedent `face_regions_export`, prints captions. The
   workspace dataset export is a family of files (`export_writers.py`, `export_manifest.py`,
   `export_rows.py`, ...) and carries no text today; `src/db/repos/export_reads.py` never reads `box_texts`.

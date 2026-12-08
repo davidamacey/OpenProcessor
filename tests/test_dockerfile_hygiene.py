@@ -1304,7 +1304,7 @@ def _cargo_build_runs() -> list[tuple[str, str]]:
     ]
 
 
-_TARGET_MOUNT = re.compile(r'--mount=type=cache,([^\s]*target=/repo/native/target[^\s]*)')
+_TARGET_MOUNT = re.compile(r'--mount=type=cache,([^\s]*target=/repo/engine/target[^\s]*)')
 
 
 def test_a_cargo_build_never_mounts_a_shared_target_cache() -> None:
@@ -1362,7 +1362,7 @@ def test_video_engine_runtime_drops_the_deepstream_samples_tree() -> None:
 
 
 def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
-    for path in (REPO_ROOT / 'native/video_engine').rglob('*'):
+    for path in (REPO_ROOT / 'engine/video_engine').rglob('*'):
         if path.suffix in {'.cpp', '.hpp', '.txt', '.yml', '.sh'} and path.is_file():
             assert 'deepstream/samples' not in path.read_text(errors='ignore'), str(path)
 

@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- The Rust workspace moved from `native/` to `engine/`: workspace files in `engine/`, every crate in `engine/crates/<crate>/`, the C++ video engine in `engine/video_engine/`. Crate names, the `native` CI job and the `native` pytest marker are unchanged; build output is `engine/target/`.
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights

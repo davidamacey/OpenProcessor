@@ -1,5 +1,5 @@
-"""The analysis worker's client of the video engine (``native/video_engine/``, contract
-``native/video_engine/proto/video_engine_v1.proto``, stubs in ``src/clients/_video_engine_pb/``).
+"""The analysis worker's client of the video engine (``engine/video_engine/``, contract
+``engine/video_engine/proto/video_engine_v1.proto``, stubs in ``src/clients/_video_engine_pb/``).
 
 One channel per engine address (``OP_VIDEO_ENGINE_URLS``). ``Status`` is a unary call with a deadline;
 ``Analyse`` is a server-streaming call read one event at a time (grpc.aio's ``UnaryStreamCall.read``,

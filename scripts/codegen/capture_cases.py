@@ -4,7 +4,7 @@
 Writes ``contracts/json/capture_cases.json``: tag sets (the dictionary one ExifTool read returns,
 ``-j -G1 -n``) and what ``src.domain.capture_metadata.parse_capture`` and
 ``src.domain.location_policy.apply_location_policy`` answered. The expectations are never typed
-here: the Python functions are the definition and ``native/op_media`` is held to them case by case.
+here: the Python functions are the definition and ``engine/crates/op_media`` is held to them case by case.
 
 The tag sets come from two places:
 
@@ -13,7 +13,7 @@ The tag sets come from two places:
 * ``HAND_CASES`` below: missing tags, clocks with and without an offset or sub-seconds, GPS
   references and range limits, orientation 1 to 8 and values around them, focal lengths, texts with
   control characters, very long strings and numbers where text is expected;
-* ``native/op_media/tests/fixtures/exiftool/recorded.json``: outputs of the real ExifTool over the
+* ``engine/crates/op_media/tests/fixtures/exiftool/recorded.json``: outputs of the real ExifTool over the
   committed test images and over copies of one of them that ExifTool itself tagged with made-up
   values (nothing private). ``--record`` writes that file (it needs ``exiftool`` on the PATH); the
   normal run and ``--check`` only read it, so they need no ExifTool.
@@ -56,7 +56,9 @@ def _domain() -> tuple[Any, Any]:
 
 OUT = ROOT / 'contracts' / 'json' / 'capture_cases.json'
 RULES_OUT = ROOT / 'contracts' / 'json' / 'quicktime_time_rules.json'
-RECORDED = ROOT / 'native' / 'op_media' / 'tests' / 'fixtures' / 'exiftool' / 'recorded.json'
+RECORDED = (
+    ROOT / 'engine' / 'crates' / 'op_media' / 'tests' / 'fixtures' / 'exiftool' / 'recorded.json'
+)
 
 OT = 'ExifIFD:DateTimeOriginal'
 OFF = 'ExifIFD:OffsetTimeOriginal'
@@ -916,7 +918,7 @@ def record() -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     sources = sorted(
         p.relative_to(ROOT).as_posix()
-        for base in ('native/frame_engine/tests/golden/host', 'tests/fixtures')
+        for base in ('engine/crates/frame_engine/tests/golden/host', 'tests/fixtures')
         for p in (ROOT / base).rglob('*')
         if p.suffix.lower() in IMAGE_SUFFIXES
     )

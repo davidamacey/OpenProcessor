@@ -1,7 +1,7 @@
 # Sharpness thresholds on the 1024 px scale
 
 Question: after the signals picture moved from a long edge of 2048 px to 1024 px (so film grain and
-sensor noise no longer score as detail, `native/frame_engine/tests/signals_grain.rs`), where do the three
+sensor noise no longer score as detail, `engine/crates/frame_engine/tests/signals_grain.rs`), where do the three
 constants that read `photo_signals.sharpness` belong?
 
 Decision: the default blur limit (`DEFAULT_BLUR_MAX`, was 30) is **60**; `SHARP_SPAN` stays **4.0**

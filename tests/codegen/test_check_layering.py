@@ -230,7 +230,7 @@ def _metadata() -> dict:
 def _add_dependency(metadata: dict, crate: str, dependency: str, kind: str | None = None) -> None:
     package = next(p for p in metadata['packages'] if p['name'] == crate)
     package['dependencies'].append(
-        {'name': dependency, 'kind': kind, 'path': f'/w/native/{dependency}'}
+        {'name': dependency, 'kind': kind, 'path': f'/w/engine/crates/{dependency}'}
     )
 
 

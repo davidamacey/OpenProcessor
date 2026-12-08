@@ -105,7 +105,7 @@ class VideoModel:
 
 
 #: YOLO26 takes RGB ``v / 255`` (``add_uint8_input`` without mean and std, the photo engine's
-#: preprocessing) and its letterbox is centred (``native/frame_engine/src/geometry.rs``).
+#: preprocessing) and its letterbox is centred (``engine/crates/frame_engine/src/geometry.rs``).
 YOLO_INPUT: dict[str, Any] = {
     'infer-dims': [3, 640, 640],
     'model-color-format': 0,

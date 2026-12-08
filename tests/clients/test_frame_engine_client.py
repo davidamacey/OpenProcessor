@@ -21,9 +21,10 @@ from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 
 
-#: The engine's settings reader on an empty environment, recorded (native/frame_engine/tests/golden/).
+#: The engine's settings reader on an empty environment, recorded (engine/crates/frame_engine/tests/golden/).
 SETTINGS_CASES = (
-    Path(__file__).resolve().parents[2] / 'native/frame_engine/tests/golden/settings_cases.json'
+    Path(__file__).resolve().parents[2]
+    / 'engine/crates/frame_engine/tests/golden/settings_cases.json'
 )
 PLAN = wire.EnginePlan(
     branches=('detect', 'embed_frame'),

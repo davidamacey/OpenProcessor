@@ -1,17 +1,17 @@
 #!/bin/bash
-# Run a command (cargo, cargo-deny, rustc, ...) in native/ under the toolchain native/rust-toolchain.toml pins.
+# Run a command (cargo, cargo-deny, rustc, ...) in engine/ under the toolchain engine/rust-toolchain.toml pins.
 #
 #   scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
 #   scripts/dev/native_cargo.sh env 'RUSTDOCFLAGS=-D warnings' cargo doc --workspace --no-deps --locked
 #
 # Why: rustup picks the toolchain from the working directory (an override file in the directory or a
 # parent, https://rust-lang.github.io/rustup/overrides.html). A cargo started at the repository root with
-# --manifest-path never sees native/rust-toolchain.toml and falls back to the default toolchain.
-# Running from native/ resolves the file, so the pre-commit hooks and a developer agree with CI.
+# --manifest-path never sees engine/rust-toolchain.toml and falls back to the default toolchain.
+# Running from engine/ resolves the file, so the pre-commit hooks and a developer agree with CI.
 #
 # Build output, first match wins: CARGO_TARGET_DIR; $NATIVE_CARGO_SCRATCH/<checkout folder name>; the
 # git setting op.cargoScratch (`git config op.cargoScratch <folder>`, kept in the common dir, so every
-# worktree sees it) plus /<checkout folder name>; else nothing is set and cargo builds into native/target
+# worktree sees it) plus /<checkout folder name>; else nothing is set and cargo builds into engine/target
 # inside the checkout, which `git worktree remove` deletes with the worktree. Nothing is ever built in .git.
 # Cargo setting: https://doc.rust-lang.org/cargo/reference/environment-variables.html (CARGO_TARGET_DIR).
 # Debug info: line tables only unless the caller set CARGO_PROFILE_{DEV,TEST}_DEBUG (backtraces keep file
@@ -35,5 +35,5 @@ if [[ -z ${CARGO_TARGET_DIR:-} ]]; then
 fi
 export CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-line-tables-only}
 export CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-line-tables-only}
-cd "$ROOT/native"
+cd "$ROOT/engine"
 exec "$@"

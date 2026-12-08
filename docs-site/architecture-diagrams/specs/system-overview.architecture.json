@@ -119,7 +119,7 @@
           "label": "api"
         },
         {
-          "path": "native/op_api/src/routes.rs",
+          "path": "engine/crates/op_api/src/routes.rs",
           "line": 22
         }
       ],
@@ -217,7 +217,7 @@
           "label": "frame-engine"
         },
         {
-          "path": "native/frame_engine/src/lib.rs",
+          "path": "engine/crates/frame_engine/src/lib.rs",
           "line": 1
         }
       ],
@@ -243,7 +243,7 @@
           "label": "postgres"
         },
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 1
         }
       ],

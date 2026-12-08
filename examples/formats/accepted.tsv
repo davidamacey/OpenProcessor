@@ -1,6 +1,6 @@
 # The one list of the file types OpenProcessor accepts (chapter 9, row A2). Tab separated; lines that
 # start with # are comments. Python reads it as src/domain/accepted_formats.py, Rust as
-# native/op_config/src/formats.rs (embedded at build time); no other list of extensions exists.
+# engine/crates/op_config/src/formats.rs (embedded at build time); no other list of extensions exists.
 # kind: photo (decoded by the engine, by content), video, track, member (a sidecar of a photo) or raw
 # (a camera RAW candidate). decoder: the library that reads the content (none for non-photos).
 # media_type is the IANA type, "-" where none exists.

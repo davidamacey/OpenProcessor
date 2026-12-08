@@ -2,7 +2,7 @@
 
 The batch-patched SCRFD ONNX (``scrfd_onnx.make_batch_dynamic``) ends in nine stride tensors
 (``score_*``, ``bbox_*``, ``kps_*``). The photo engine decodes them in Rust
-(``native/frame_engine/src/branches/faces/scrfd.rs``); here the same arithmetic is appended to the
+(``engine/crates/frame_engine/src/branches/faces/scrfd.rs``); here the same arithmetic is appended to the
 graph so ``nvinfer`` produces the tensor YOLO26's one-to-one head already is, and one parser serves
 both:
 

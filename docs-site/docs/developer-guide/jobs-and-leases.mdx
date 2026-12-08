@@ -152,7 +152,7 @@ sequencer pauses VLM work (`deployment_settings('vlm_paused_for_training')`) ins
 
 ## The Rust job runner
 
-`native/op_jobs` implements the same semantics in Rust (claim, lease, heartbeat, fencing, exclusive groups,
+`engine/crates/op_jobs` implements the same semantics in Rust (claim, lease, heartbeat, fencing, exclusive groups,
 the periodic framework) on the same tables, against the shared kind table, with conformance tests. It is not
 wired into a server role: Celery runs every job today, and a change to the semantics must keep both in step
 (`contracts/json/job_kinds.json` and the conformance suite are the guard).

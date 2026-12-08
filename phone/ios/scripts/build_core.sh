@@ -42,7 +42,7 @@ for arg in "$@"; do
 done
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
-NATIVE=$ROOT/native
+NATIVE=$ROOT/engine
 GENERATED=$ROOT/phone/ios/Generated
 FRAMEWORK=$GENERATED/OPPhoneCore.xcframework
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$NATIVE/target}
@@ -65,7 +65,7 @@ if [[ $DRY == 0 ]]; then
         echo "build_core.sh builds for Apple platforms: run it on the Mac build host (tools/mac_build.sh)." >&2
         exit 3
     }
-    # native/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory
+    # engine/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory
     installed=$(cd "$NATIVE" && rustup target list --installed)
     for target in "$DEVICE_TARGET" "${SIM_TARGETS[@]}"; do
         grep -qx "$target" <<< "$installed" || {

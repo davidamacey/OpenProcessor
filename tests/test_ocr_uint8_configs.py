@@ -1,5 +1,5 @@
 """The shipped ``config.pbtxt`` of the frame engine's two OCR builds are what the export scripts write,
-and name the tensors the ``ocr`` branch reads (``native/frame_engine/src/branches/ocr/mod.rs``)."""
+and name the tensors the ``ocr`` branch reads (``engine/crates/frame_engine/src/branches/ocr/mod.rs``)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import export_paddleocr_rec as rec
 
 def _branch_constant(name: str) -> str | int:
     """A ``pub const`` of the engine's ocr branch: its string or integer value."""
-    text = (ROOT / 'native/frame_engine/src/branches/ocr/mod.rs').read_text()
+    text = (ROOT / 'engine/crates/frame_engine/src/branches/ocr/mod.rs').read_text()
     found = re.search(rf'pub const {name}: (?:&str|i64) = ("?)([\w]+)\1;', text)
     assert found, name
     return found.group(2) if found.group(1) else int(found.group(2))

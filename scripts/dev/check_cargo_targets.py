@@ -6,7 +6,7 @@ Fails (exit 1, one line per finding) when:
   2. a folder <scratch>/<name> exists whose name is not the folder name of a worktree of the
      repository (an orphan left by a removed worktree). Plain files and --ignore names are skipped.
      --scratch defaults to `git config --get op.cargoScratch`; when unset, this check is skipped.
-Warns (a failure only with --strict) when a worktree's native/target has not changed for more than
+Warns (a failure only with --strict) when a worktree's engine/target has not changed for more than
 --max-idle-days (default 3).
 Exit 2 on a usage error or when git fails (fail closed).
 
@@ -70,10 +70,10 @@ def _parser() -> argparse.ArgumentParser:
         '--max-idle-days',
         type=float,
         default=3.0,
-        help='idle age that makes a worktree native/target a warning',
+        help='idle age that makes a worktree engine/target a warning',
     )
     parser.add_argument(
-        '--strict', action='store_true', help='count idle native/target warnings as failures'
+        '--strict', action='store_true', help='count idle engine/target warnings as failures'
     )
     return parser
 
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     now = time.time()
     for tree in worktrees:
-        target = tree / 'native' / 'target'
+        target = tree / 'engine' / 'target'
         if target.is_dir() and now - target.stat().st_mtime > args.max_idle_days * SECONDS_PER_DAY:
             warnings.append(f'warning: {target}: idle for more than {args.max_idle_days:g} days')
 

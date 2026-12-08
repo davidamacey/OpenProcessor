@@ -35,7 +35,7 @@ abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
 // The Kotlin half of the platform certificate verifier must be exactly the version of the Rust crate.
 val rustlsPlatformVerifierVersion =
   providers.of(RustlsVersion::class.java) {
-    parameters.lockFile.set(layout.projectDirectory.file("../../../native/Cargo.lock"))
+    parameters.lockFile.set(layout.projectDirectory.file("../../../engine/Cargo.lock"))
   }
 
 configurations.configureEach {

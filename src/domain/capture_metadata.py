@@ -1,7 +1,7 @@
 """Capture metadata of one photo: when and with what it was taken, and where.
 
 ``parse_capture`` is pure: it takes the tag dictionary ExifTool prints for one file and returns a
-:class:`CaptureMetadata`. The ExifTool call itself is the Rust front's (``native/op_media``, the
+:class:`CaptureMetadata`. The ExifTool call itself is the Rust front's (``engine/crates/op_media``, the
 ``capture`` call); Python never starts a reader.
 The tags are requested with ``-json -n -G1``: numeric values (GPS as signed decimals), each key
 prefixed by its family 1 group (``ExifIFD:DateTimeOriginal``, ``XMP-dc:Subject``,

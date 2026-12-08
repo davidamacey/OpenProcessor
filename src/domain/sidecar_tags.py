@@ -4,7 +4,7 @@ A sidecar holds what a person changed or the library serves for one photo: the c
 its offset, the position (under the project's location policy), the title, the caption and the
 keywords. Favourites have no standard tag and are not written. Names and value formats are the ones
 ExifTool takes (https://exiftool.org/TagNames/XMP.html); ExifTool writes the file, nothing here
-serialises XMP. ``native/op_media/src/sidecar`` lists the tags a sidecar may hold and refuses any
+serialises XMP. ``engine/crates/op_media/src/sidecar`` lists the tags a sidecar may hold and refuses any
 other, so this module and that list move together.
 
 A date is ExifTool's ``YYYY:MM:DD HH:MM:SS`` with the offset (``+02:00``) when it is known: XMP has no

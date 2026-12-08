@@ -12,7 +12,7 @@ from src.clients.storage.roots import RootedStore
 from src.domain.storage_keys import STORE_WRITABLE_KINDS, store_kind_key
 
 
-KEYS_RS = Path(__file__).parents[3] / 'native/op_storage/src/keys.rs'
+KEYS_RS = Path(__file__).parents[3] / 'engine/crates/op_storage/src/keys.rs'
 EXPORT = 'store/projects/12/derived/exports/run1'
 
 

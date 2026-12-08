@@ -225,8 +225,8 @@ _TEMPLATE_SIDE_ALLOWLIST = {
 
 def _rust_env_vars_read_by_code() -> set[str]:
     found: set[str] = set()
-    for path in (REPO_ROOT / 'native').rglob('*.rs'):
-        if _RUST_SKIP_DIRS & set(path.relative_to(REPO_ROOT / 'native').parts):
+    for path in (REPO_ROOT / 'engine').rglob('*.rs'):
+        if _RUST_SKIP_DIRS & set(path.relative_to(REPO_ROOT / 'engine').parts):
             continue
         text = path.read_text(encoding='utf-8', errors='ignore').split('#[cfg(test)]')[0]
         found.update(_RUST_ENV_READ_RE.findall(text))

@@ -25,7 +25,7 @@ SHOP = _CATALOGUE.profile('shop_bleed')
 A4 = _CATALOGUE.page_size('a4_portrait')
 A4_WIDE = _CATALOGUE.page_size('a4_landscape')
 _WEEKS = 6
-_FONT = Path(__file__).parents[2] / 'native/op_print/assets/fonts/NotoSans-Regular.ttf'
+_FONT = Path(__file__).parents[2] / 'engine/crates/op_print/assets/fonts/NotoSans-Regular.ttf'
 _ASCENT_PLUS_DESCENT_EM = 1.362
 _LINE_PITCH_EM = 1.25
 _COLUMNS = 7
@@ -252,7 +252,7 @@ def _lines_in_font(text: str, size_pt: float, width_mm: float) -> int:
 
 
 def _box_lines(box: Box, size_pt: float) -> int:
-    """Lines the program's block formula puts in ``box`` at ``size_pt`` (``native/op_print/src/pdf/text.rs``)."""
+    """Lines the program's block formula puts in ``box`` at ``size_pt`` (``engine/crates/op_print/src/pdf/text.rs``)."""
     height_pt = (box[3] - box[1]) / pc.MM_PER_INCH * pc.POINTS_PER_INCH
     one = _ASCENT_PLUS_DESCENT_EM * size_pt
     return 0 if height_pt < one else int((height_pt - one) / (_LINE_PITCH_EM * size_pt)) + 1

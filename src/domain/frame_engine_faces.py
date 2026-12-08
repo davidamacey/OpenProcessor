@@ -24,7 +24,7 @@ class FaceSpec:
     drew (``x1, y1, x2, y2``, fractions of the oriented frame, at most :data:`MAX_FACE_REGIONS`):
     each adds a detector pass over itself grown by 0.4 of its side a side, and the faces end with
     one template face per region in order (score 0, five points placed in the box), so a drawn
-    box always has a face to embed (``native/frame_engine/src/branches/faces/region.rs``)."""
+    box always has a face to embed (``engine/crates/frame_engine/src/branches/faces/region.rs``)."""
 
     detector: str
     input_size: int

@@ -1,6 +1,6 @@
 """Per-photo colour statistics of a folder of photos, stored once as one compact ``.npz``.
 
-Each photo is read the way the engine's ``signals`` branch reads it (``native/frame_engine/src/branches/signals.rs``):
+Each photo is read the way the engine's ``signals`` branch reads it (``engine/crates/frame_engine/src/branches/signals.rs``):
 an sRGB picture at a long edge of at most 2,048 px (a smaller frame is used as it is; a larger one is
 resampled with Lanczos, as ``Image.thumbnail`` does), and every pixel is a cell of the 64-level table
 (``(r >> 2) << 12 | (g >> 2) << 6 | b >> 2``, ``src/domain/colours.py`` ``TABLE_BITS``). What is stored per photo is

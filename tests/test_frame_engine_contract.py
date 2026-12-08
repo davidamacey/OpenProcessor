@@ -2,7 +2,7 @@
 wire module and the API's client.
 
 The engine answers the contract on the wire; ``tests/native/`` holds it to the contract (check
-order, request rules, metadata, readiness) and ``native/frame_engine/tests/`` to the plan and source
+order, request rules, metadata, readiness) and ``engine/crates/frame_engine/tests/`` to the plan and source
 cases. What stays here is what only Python defines: the plan parser of
 ``src/domain/frame_engine_wire.py`` and the channel options of ``src/clients/frame_engine.py``, and
 the reference reading of the ``source`` rules.

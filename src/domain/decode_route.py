@@ -1,9 +1,9 @@
 """The closed vocabulary of decode routes: how one photo's pixels were decoded.
 
-``gpu`` is the frame engine's nvJPEG decode (``native/frame_engine/``). Every other name starts with
+``gpu`` is the frame engine's nvJPEG decode (``engine/crates/frame_engine/``). Every other name starts with
 ``cpu_`` and says why the engine decoded the photo on a CPU, inside the engine
-(``native/frame_engine/src/host/``), for an image nvJPEG does not take: the reason is one of
-:data:`CPU_REASONS` (``native/frame_engine/src/jpeg_header.rs`` ``route``), and the engine's answer
+(``engine/crates/frame_engine/src/host/``), for an image nvJPEG does not take: the reason is one of
+:data:`CPU_REASONS` (``engine/crates/frame_engine/src/jpeg_header.rs`` ``route``), and the engine's answer
 carries ``cpu_<reason>`` as its ``decode_route``. Python decodes no photo: one the engine cannot
 answer fails (``engine_unavailable``, ``decode_failed``) and carries no route.
 
@@ -17,7 +17,7 @@ from __future__ import annotations
 GPU = 'gpu'
 
 #: Why the engine decodes an image on the host (the ``reason`` of a ``cpu`` route in
-#: ``native/frame_engine/src/jpeg_header.rs``).
+#: ``engine/crates/frame_engine/src/jpeg_header.rs``).
 CPU_REASONS: tuple[str, ...] = (
     'not_jpeg',
     'precision',
@@ -47,7 +47,7 @@ DECODE_ROUTES: tuple[str, ...] = (
 )
 
 
-#: How a video's frames were decoded (``native/video_engine/``): ``video_gpu`` is NVDEC on the original,
+#: How a video's frames were decoded (``engine/video_engine/``): ``video_gpu`` is NVDEC on the original,
 #: ``video_prepared`` NVDEC on the progressive H.264 analysis copy made for a codec NVDEC lacks. A separate
 #: closed list: the photo engine's answer and its contract only ever carry :data:`DECODE_ROUTES`.
 VIDEO_GPU = 'video_gpu'

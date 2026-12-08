@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate (or ``--check``) the Python stubs of the video engine's gRPC contract.
 
-Source: ``native/video_engine/proto/video_engine_v1.proto`` (the engine owns it). Output:
+Source: ``engine/video_engine/proto/video_engine_v1.proto`` (the engine owns it). Output:
 ``src/clients/_video_engine_pb/`` with ``video_engine_v1_pb2.py`` and ``video_engine_v1_pb2_grpc.py``
 from ``grpc_tools.protoc`` (gRPC Python's quick start, https://grpc.io/docs/languages/python/basics/)
 and the typed ``.pyi`` beside each from mypy-protobuf's ``--mypy_out`` and ``--mypy_grpc_out``
@@ -27,7 +27,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PROTO = REPO_ROOT / 'native' / 'video_engine' / 'proto' / 'video_engine_v1.proto'
+PROTO = REPO_ROOT / 'engine' / 'video_engine' / 'proto' / 'video_engine_v1.proto'
 PACKAGE_REL = Path('src') / 'clients' / '_video_engine_pb'
 PACKAGE_DIR = REPO_ROOT / PACKAGE_REL
 INIT_TEXT = (

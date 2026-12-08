@@ -1,4 +1,4 @@
-"""Pixel geometry shared by the CPU paths and the frame engine (``native/frame_engine/src/geometry.rs``).
+"""Pixel geometry shared by the CPU paths and the frame engine (``engine/crates/frame_engine/src/geometry.rs``).
 
 Pure arithmetic on sizes and boxes, standard library only: the frame engine's image carries
 ``src/domain`` and nothing else of ``src``.

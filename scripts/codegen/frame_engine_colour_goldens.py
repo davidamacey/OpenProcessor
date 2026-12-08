@@ -7,7 +7,7 @@ engine holds the same parameters and builds the same table (``branches/colour_na
 writes the names, the parameters, a digest of the whole table, the centre box of every picture size,
 and the ``[2, 12]`` counts numpy makes of seeded pictures (the pictures of
 ``frame_engine_signals_goldens.pattern``) and of solid patches, to
-``native/frame_engine/tests/golden/colours.json``; ``tests/golden_colours.rs`` holds the engine's
+``engine/crates/frame_engine/tests/golden/colours.json``; ``tests/golden_colours.rs`` holds the engine's
 constants, table, ``centre_box`` and ``host_counts`` to them exactly. ``--check`` regenerates in memory
 and compares with the file.
 """
@@ -37,7 +37,7 @@ from src.domain import colours
 
 ROOT = Path(__file__).resolve().parents[2]
 
-OUT = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'colours.json'
+OUT = ROOT / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden' / 'colours.json'
 
 # CSS Color 4 sample code (conversions.js): sRGB's own D65 matrix, Bradford D65 to D50, D50 white.
 _TO_XYZ = np.array(

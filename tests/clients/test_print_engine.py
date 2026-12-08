@@ -129,7 +129,9 @@ def test_the_programs_error_becomes_a_typed_error_with_a_served_sentence(tmp_pat
 
 
 def test_every_code_the_program_can_print_has_a_sentence() -> None:
-    rust = (Path(__file__).resolve().parents[2] / 'native/op_print/src/report.rs').read_text()
+    rust = (
+        Path(__file__).resolve().parents[2] / 'engine/crates/op_print/src/report.rs'
+    ).read_text()
     start = rust.index('pub fn as_str')
     codes = {
         part.split('"')[1] for part in rust[start:].split('=>')[1:] if part.lstrip().startswith('"')

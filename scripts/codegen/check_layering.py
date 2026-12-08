@@ -21,10 +21,10 @@ function bodies). Contracts:
    ``src.utils`` and itself, so the trainer, export and evaluator images can carry it without
    FastAPI or torch.
 8. Nothing in ``src``, ``scripts``, ``docker`` or ``export`` imports ``frame_engine``: the engine is
-   the Rust build in ``native/frame_engine/`` and the API reaches it over gRPC, through the shared
+   the Rust build in ``engine/crates/frame_engine/`` and the API reaches it over gRPC, through the shared
    wire module ``src/domain/frame_engine_wire.py``. There is no exception.
 
-9. ``--crates``: the Rust workspace ``native/`` (read from ``cargo metadata --no-deps``) may only
+9. ``--crates``: the Rust workspace ``engine/`` (read from ``cargo metadata --no-deps``) may only
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a
    section 2.2); a workspace crate without a row fails, so the slice that adds a crate adds its row.
 
@@ -172,7 +172,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
 # Crates the table already has a row for that a later slice creates (plan 18a section 2.2); a
 # row for any other crate that is not in the workspace is stale.
 PLANNED_CRATES = frozenset({'op_domain', 'op_store'})
-NATIVE_MANIFEST = 'native/Cargo.toml'
+NATIVE_MANIFEST = 'engine/Cargo.toml'
 
 
 def crate_violations(metadata: dict[str, Any]) -> list[str]:

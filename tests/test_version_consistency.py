@@ -83,9 +83,9 @@ def test_the_cli_and_the_frontend_image_default_to_the_current_release() -> None
 
 
 def test_the_native_workspace_and_its_lock_carry_the_release() -> None:
-    manifest = tomllib.loads((ROOT / 'native/Cargo.toml').read_text())
+    manifest = tomllib.loads((ROOT / 'engine/Cargo.toml').read_text())
     assert manifest['workspace']['package']['version'] == VERSION
-    lock = tomllib.loads((ROOT / 'native/Cargo.lock').read_text())
+    lock = tomllib.loads((ROOT / 'engine/Cargo.lock').read_text())
     members = {m.rsplit('/', 1)[-1] for m in manifest['workspace']['members']}
     ours = {p['name']: p['version'] for p in lock['package'] if 'source' not in p}
     assert members <= set(ours)

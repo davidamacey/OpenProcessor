@@ -3,7 +3,7 @@
 Every file is generated: Pillow writes a small JPEG and ``exiftool`` itself writes the tags into
 it, so no photo is stored in the repository. The binary comes from Debian's
 ``libimage-exiftool-perl`` (the api image installs it; CI installs it before this module). The
-capture read is the front's (``native/op_media/tests/exiftool_real.rs``).
+capture read is the front's (``engine/crates/op_media/tests/exiftool_real.rs``).
 """
 
 from __future__ import annotations

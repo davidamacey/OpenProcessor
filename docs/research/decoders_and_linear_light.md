@@ -14,14 +14,14 @@ gate. Python 3.12, numpy 2.5.5, Pillow 13.0.0 (the repository's `.venv`).
 ## Setup
 
 Engine today (read at the base commit): `image =0.25.10` with `bmp gif ico png pnm qoi tga tiff webp`
-(`native/frame_engine/Cargo.toml:26`), `libheif-rs =3.0.0` with feature `v1_17` (:33), `turbojpeg =1.5.1`
-and `turbojpeg-sys =1.2.0`, `tiff =0.11.3` (`native/Cargo.toml:72,86,87`). The host route decodes by content
+(`engine/crates/frame_engine/Cargo.toml:26`), `libheif-rs =3.0.0` with feature `v1_17` (:33), `turbojpeg =1.5.1`
+and `turbojpeg-sys =1.2.0`, `tiff =0.11.3` (`engine/Cargo.toml:72,86,87`). The host route decodes by content
 and takes only `ACCEPTED` formats of the `image` crate (GIF, BMP, TIFF, WebP; `src/host/formats.rs:16`), JPEG
 by libjpeg-turbo, and HEIC and HEIF by libheif brands (`src/host/heic.rs:20-23`; `avif` and `avis` are left
 out of the brand list on purpose). Every decoder of the host route must give Pillow 13.0.0's pixels on the
 corpus (`tests/golden_host.rs`), so a new decoder is accepted against that bar or its difference is stated.
 The engine image is `debian:trixie-slim` with `libheif1` and `libheif-plugin-libde265` installed
-(`docker/frame-engine/Dockerfile:112`); `native/deny.toml` allows MIT, Apache-2.0, BSD-2/3, ISC, Zlib,
+(`docker/frame-engine/Dockerfile:112`); `engine/deny.toml` allows MIT, Apache-2.0, BSD-2/3, ISC, Zlib,
 MPL-2.0 and others, and no GPL.
 
 Pages read this session, each with the version or date shown:

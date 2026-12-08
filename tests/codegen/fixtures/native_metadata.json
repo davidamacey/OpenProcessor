@@ -10,12 +10,12 @@
     {
      "name": "gpu_frame",
      "kind": null,
-     "path": "/w/native/gpu_frame"
+     "path": "/w/engine/crates/gpu_frame"
     },
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     }
    ]
   },
@@ -29,17 +29,17 @@
     {
      "name": "gpu_frame",
      "kind": null,
-     "path": "/w/native/gpu_frame"
+     "path": "/w/engine/crates/gpu_frame"
     },
     {
      "name": "op_engine_client",
      "kind": null,
-     "path": "/w/native/op_engine_client"
+     "path": "/w/engine/crates/op_engine_client"
     },
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     }
    ]
   },
@@ -49,17 +49,17 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     },
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     },
     {
      "name": "frame_engine",
      "kind": "dev",
-     "path": "/w/native/frame_engine"
+     "path": "/w/engine/crates/frame_engine"
     }
    ]
   },
@@ -73,7 +73,7 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     }
    ]
   },
@@ -83,7 +83,7 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     }
    ]
   },
@@ -93,17 +93,17 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     },
     {
      "name": "op_storage",
      "kind": null,
-     "path": "/w/native/op_storage"
+     "path": "/w/engine/crates/op_storage"
     },
     {
      "name": "op_upload_loadgen",
      "kind": "dev",
-     "path": "/w/native/op_upload_loadgen"
+     "path": "/w/engine/crates/op_upload_loadgen"
     }
    ]
   },
@@ -113,12 +113,12 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     },
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     }
    ]
   },
@@ -128,7 +128,7 @@
     {
      "name": "frame_engine_loadgen",
      "kind": null,
-     "path": "/w/native/frame_engine_loadgen"
+     "path": "/w/engine/crates/frame_engine_loadgen"
     }
    ]
   },
@@ -138,12 +138,12 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     },
     {
      "name": "op_db",
      "kind": null,
-     "path": "/w/native/op_db"
+     "path": "/w/engine/crates/op_db"
     }
    ]
   },
@@ -153,12 +153,12 @@
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     },
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     }
    ]
   },
@@ -172,7 +172,7 @@
     {
      "name": "op_local_file",
      "kind": null,
-     "path": "/w/native/op_local_file"
+     "path": "/w/engine/crates/op_local_file"
     }
    ]
   },
@@ -182,7 +182,7 @@
     {
      "name": "op_phone_core",
      "kind": null,
-     "path": "/w/native/op_phone_core"
+     "path": "/w/engine/crates/op_phone_core"
     }
    ]
   },
@@ -192,12 +192,12 @@
     {
      "name": "op_api",
      "kind": null,
-     "path": "/w/native/op_api"
+     "path": "/w/engine/crates/op_api"
     },
     {
      "name": "op_config",
      "kind": null,
-     "path": "/w/native/op_config"
+     "path": "/w/engine/crates/op_config"
     }
    ]
   }

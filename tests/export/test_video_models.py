@@ -321,7 +321,7 @@ def test_each_models_input_is_what_the_photo_engine_feeds_that_model(name: str) 
 
 
 def test_the_padding_side_is_the_photo_engines_for_each_model() -> None:
-    repo = Path(__file__).resolve().parents[2] / 'native' / 'frame_engine' / 'src'
+    repo = Path(__file__).resolve().parents[2] / 'engine' / 'crates' / 'frame_engine' / 'src'
     centred = 'let left = (target - new_w).div_euclid(2);' in (repo / 'geometry.rs').read_text()
     top_left = 'window: [0, 0, sw, sh]' in (repo / 'branches' / 'faces' / 'passes.rs').read_text()
 

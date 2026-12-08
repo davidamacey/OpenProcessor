@@ -1,7 +1,7 @@
 """Maintenance mode: the rules, the writer, the reader, the middleware, the route and readiness.
 
 The request and file tables are ``maintenance_cases.json``, read by the Rust front's test
-(``native/op_api/tests/maintenance.rs``) too, so the two implementations answer the same cases.
+(``engine/crates/op_api/tests/maintenance.rs``) too, so the two implementations answer the same cases.
 """
 
 from __future__ import annotations

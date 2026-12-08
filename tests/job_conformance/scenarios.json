@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "Job conformance scenarios (plan 18a section 3.5). Replayed by the Rust runner (native/op_jobs, in memory and, behind the db feature, on PostgreSQL) and by the Python claim loop in its database tier; both must give the same row states. Jobs are named by alias; `token` is current (the latest claim's fencing token) or first (the first claim's); `reap` runs reaper rule a (expired leases) then rule b (interrupted auto_resume jobs, settle 0 s) in separate transactions; `expire_lease` moves a lease into the past.",
+ "about": "Job conformance scenarios (plan 18a section 3.5). Replayed by the Rust runner (engine/crates/op_jobs, in memory and, behind the db feature, on PostgreSQL) and by the Python claim loop in its database tier; both must give the same row states. Jobs are named by alias; `token` is current (the latest claim's fencing token) or first (the first claim's); `reap` runs reaper rule a (expired leases) then rule b (interrupted auto_resume jobs, settle 0 s) in separate transactions; `expire_lease` moves a lease into the past.",
  "ops": {
   "insert": "start a job of `kind` (project alias optional, params optional): created | busy (names `active`) | existing",
   "claim": "a runner claims up to `limit` jobs of `kinds`: the aliases claimed, in claim order",

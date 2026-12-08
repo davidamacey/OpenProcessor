@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write ``native/op_db/schema/head.sql``: the schema the Rust database tests load.
+"""Write ``engine/crates/op_db/schema/head.sql``: the schema the Rust database tests load.
 
 Alembic owns the schema until the Rust server takes the migrations over (plan 18, section 3.2). The
 Rust database tier (``op_db::testing``) starts a bare PostgreSQL, loads this dump, and applies every
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUT = REPO_ROOT / 'native' / 'op_db' / 'schema' / 'head.sql'
+DEFAULT_OUT = REPO_ROOT / 'engine' / 'crates' / 'op_db' / 'schema' / 'head.sql'
 REVISION_PREFIX = '-- alembic revision: '
 DUMP_TIMEOUT_S = 300
 REVISION_TIMEOUT_S = 30

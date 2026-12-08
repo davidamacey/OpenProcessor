@@ -5,7 +5,7 @@ Writes ``contracts/json/cors_cases.json``: a request (method plus the four CORS 
 sent through the middleware ``src/core/cors.py`` installs (``add_cors``, Starlette's
 ``CORSMiddleware``) around a tiny app, and what came back: the status, the body text and every
 ``access-control-*`` and ``vary`` header. Nothing is typed as an expectation; Starlette is the
-definition and ``native/op_api`` is held to it case by case.
+definition and ``engine/crates/op_api`` is held to it case by case.
 
 The allowed origins come from the settings of ``src/config/accounts.py``, so the generator pins the
 three variables that decide them (``ENV`` below) and writes them into the file as ``env``: the

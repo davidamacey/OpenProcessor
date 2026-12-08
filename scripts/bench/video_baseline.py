@@ -310,7 +310,7 @@ def _parser() -> argparse.ArgumentParser:
                    help='one clip of a codec class of set V (repeat; several per class allowed)')  # fmt: skip
     p.add_argument('--transcode-facts', type=Path, required=True,
                    help='JSON list: path + VideoFacts columns of the three transcode files')  # fmt: skip
-    p.add_argument('--loadgen', default='native/target/release/op-fe-loadgen')
+    p.add_argument('--loadgen', default='engine/target/release/op-fe-loadgen')
     p.add_argument('--engine-url', default='127.0.0.1:4621')
     p.add_argument('--stats-url', default='127.0.0.1:4620')
     p.add_argument('--list', type=Path, required=True, help=f'the photo list of {PHOTO_SET}')

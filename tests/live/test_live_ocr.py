@@ -24,7 +24,7 @@ from ._record import cohort_crop_ids, item_doc
 
 pytestmark = pytest.mark.live
 
-# The two lines the engine's stub pipeline answers (native/frame_engine/src/stub.rs, `ocr_texts`),
+# The two lines the engine's stub pipeline answers (engine/crates/frame_engine/src/stub.rs, `ocr_texts`),
 # every line scored 0.9 in the 10% to 90% rectangle of the frame (`ocr_quads`).
 STUB_OCR_LINES = ['STOP', 'caf\u00e9']
 

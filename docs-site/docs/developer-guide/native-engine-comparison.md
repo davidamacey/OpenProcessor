@@ -20,7 +20,7 @@ measures both engines, so a difference is the engine's.
 
 | Part | Where |
 |---|---|
-| The measuring client: `engine` (a closed loop of photos in flight against any engine at an address), `z` (the models alone), `ready`, `regions` | `native/frame_engine_loadgen/` |
+| The measuring client: `engine` (a closed loop of photos in flight against any engine at an address), `z` (the models alone), `ready`, `regions` | `engine/crates/frame_engine_loadgen/` |
 | The photo lists, built from header reads | `scripts/bench/frame_engine_sets.py` |
 | The stand-in models: null (cost nothing, answer constants) and capture (record every input row) | `scripts/bench/frame_engine_stand_ins.py` |
 | The plans each photo carries, the parity rows and the comparison of the capture models' inputs | `scripts/bench/gpu_prep_parity.py` |
@@ -34,7 +34,7 @@ sent byte for byte by the load generator, so the rule that builds a plan exists 
 
 ```bash
 # the load generator and the engine (a build, no GPU)
-cargo build --release --manifest-path native/Cargo.toml -p frame_engine -p frame_engine_loadgen
+cargo build --release --manifest-path engine/Cargo.toml -p frame_engine -p frame_engine_loadgen
 
 # the two photo sets, then the lists (headers only; the report holds each list's SHA-256)
 python scripts/datasets/fetch_coco_subset.py --out data/samples/coco_bench_2000 --bench-set 2000 \
@@ -114,7 +114,7 @@ with the engine's own `OP_FRAME_ENGINE_*` settings; they have no script of their
 A single row by hand:
 
 ```bash
-native/target/release/op-fe-loadgen engine --url 127.0.0.1:4621 \
+engine/target/release/op-fe-loadgen engine --url 127.0.0.1:4621 \
   --list artifacts_local/native_engine/n0/lists/coco.txt \
   --plan-file artifacts_local/native_engine/n0/h2.jsonl.d/plans/ingest_real.json \
   --in-flight 32 --warmup-s 5 --window-s 20 --stats-url 127.0.0.1:4620 \
@@ -161,7 +161,7 @@ never bulk-deleted.
 
 ## Settings, metrics and lane parity (N2)
 
-Three generated files in `native/frame_engine/tests/golden/` keep the native engine swappable for
+Three generated files in `engine/crates/frame_engine/tests/golden/` keep the native engine swappable for
 the Python one. `scripts/codegen/frame_engine_parity_goldens.py` writes them (`--check` is the
 pre-commit hook `frame-engine-parity-goldens-drift`) and the Rust tests replay them:
 
@@ -179,7 +179,7 @@ listed with a reason.
 The lane arithmetic is one function, `lanes_that_fit`: free card memory minus the pool cap, minus 10
 percent, divided by the bytes one lane holds for the largest photo (8,502,545 bytes per megapixel,
 from 5,305,587,712 bytes over 24 lanes at 26 MP), at least 1 and at most 256. To change the constant, edit
-the three measured numbers in both `frame_engine_lane_budget.py` and `native/frame_engine/src/lane_budget.rs`
+the three measured numbers in both `frame_engine_lane_budget.py` and `engine/crates/frame_engine/src/lane_budget.rs`
 and regenerate; COCO and 20 MP measurements are still owed.
 
 The image's C libraries that no package manager lists (libjpeg-turbo, Little CMS, nvJPEG, NVRTC, the

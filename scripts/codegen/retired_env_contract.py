@@ -2,7 +2,7 @@
 """Render ``contracts/json/retired_env.json``: the environment variables a process refuses to start with.
 
 ``src/config/retired_env.py`` stays the one definition (``RETIRED_ENV``). Every role of the Rust
-server reads this file (``native/op_config``, module ``retired``) and refuses to start when any
+server reads this file (``engine/crates/op_config``, module ``retired``) and refuses to start when any
 listed name is set, with the same words ``reject_retired_env`` uses: ``<name> was <was>``, where
 ``<was>`` is ``renamed to <new name>`` or ``removed: <what to use instead>``.
 

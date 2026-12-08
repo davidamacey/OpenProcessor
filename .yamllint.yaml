@@ -1,8 +1,8 @@
 # yamllint (https://yamllint.readthedocs.io/en/stable/configuration.html), run by pre-commit on the tracked YAML.
 extends: default
 ignore: |
-  native/video_engine/configs/
-  native/video_engine/tests/fixtures/configs/
+  engine/video_engine/configs/
+  engine/video_engine/tests/fixtures/configs/
   # cloud-init needs the first line to be exactly `#cloud-config`; the files are generated (render_cloud_init.py).
   deploy/cloud/user-data.yaml
   deploy/cloud/vultr/vendor-data.yaml

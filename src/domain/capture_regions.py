@@ -1,4 +1,4 @@
-"""The named face regions a file carries: the Python twin of ``native/op_media/src/capture/regions.rs``.
+"""The named face regions a file carries: the Python twin of ``engine/crates/op_media/src/capture/regions.rs``.
 
 ``parse_regions`` reads the structured tags of one ExifTool read (``-struct``): the Metadata Working
 Group's ``XMP-mwg-rs:RegionInfo`` (https://exiftool.org/TagNames/MWG.html#Regions: ``AppliedToDimensions``

@@ -287,7 +287,7 @@ services:
       dockerfile: Dockerfile
       target: runtime
       additional_contexts:
-        engine_src: ./native/video_engine
+        engine_src: ./engine/video_engine
 
   curation-trainer:
     build:

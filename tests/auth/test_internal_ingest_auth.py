@@ -336,7 +336,7 @@ def test_the_front_serves_the_quota_sentence_of_the_accounts_words() -> None:
 
     from src.domain.account_words import ACCOUNT_REFUSALS
 
-    refusal = Path(__file__).resolve().parents[2] / 'native/op_ingest/src/upload/refusal.rs'
+    refusal = Path(__file__).resolve().parents[2] / 'engine/crates/op_ingest/src/upload/refusal.rs'
     source = refusal.read_text(encoding='utf-8')
     assert f'"{ACCOUNT_REFUSALS["quota_exceeded"]}"' in source
     assert 'QUOTA_EXCEEDED_CODE: &str = "quota_exceeded"' in source

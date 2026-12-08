@@ -21,7 +21,7 @@ and the code it names; nothing else is required.
    deleted; superseded code is deleted in the same change (no shims, no dead code).
 6. Worktree `.claude/worktrees/<lane>` on branch `lane/<lane>`; the main checkout's `.venv` and
    `node_modules`; `export CARGO_TARGET_DIR` to the lane's own folder in the shell of every commit.
-   Exact pins in `native/Cargo.toml`; `Cargo.lock` lands in the same commit as a new dependency.
+   Exact pins in `engine/Cargo.toml`; `Cargo.lock` lands in the same commit as a new dependency.
 7. One commit per concern, conventional message, hooks on; never `--no-verify`, never push, never merge.
    No pkill, no `pgrep -f`; every wait bounded.
 8. `unsafe` only in launch wrappers, memory and FFI modules, each block with a `// SAFETY:` note;
@@ -40,14 +40,14 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 ### P0.1 Workspace on `cudakit::cudarc`
 - **Goal:** one copy of the CUDA libraries per process; `gpu_frame` and `frame_engine` reach cudarc only
   through `cudakit`.
-- **Files:** `native/Cargo.toml` (add `cudakit =0.3.0` with the features the two crates use, remove the
-  upstream `cudarc` entry), `native/gpu_frame/**`, `native/frame_engine/**` (import paths only),
-  `native/deny.toml` if needed.
+- **Files:** `engine/Cargo.toml` (add `cudakit =0.3.0` with the features the two crates use, remove the
+  upstream `cudarc` entry), `engine/crates/gpu_frame/**`, `engine/crates/frame_engine/**` (import paths only),
+  `engine/deny.toml` if needed.
 - **Inputs:** owner question 2 answered yes.
 - **Library:** cudakit 0.3.0 `README.md` ("cudarc" section: reach cudarc through `cudakit::cudarc`),
   `docs/design.md`; cudarc 0.19.10 feature gates (`cuda-13020` and cudakit's `cuda-12040` floor resolve by
   feature union).
-- **Tests:** existing `native/frame_engine/tests/golden_*.rs` and engine stub tests unchanged and green;
+- **Tests:** existing `engine/crates/frame_engine/tests/golden_*.rs` and engine stub tests unchanged and green;
   `cargo tree -d -p frame_engine` shows one cudarc.
 - **Done when:** workspace builds and tests with no upstream `cudarc` in `cargo metadata`.
 
@@ -64,7 +64,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 
 ### P0.3 `gpu_parity`
 - **Goal:** the CUDA-free parity crate (plan §4.1, §7).
-- **Files:** `native/gpu_parity/{Cargo.toml,README.md,src/*.rs,tests/*.rs}`; workspace member; layering row.
+- **Files:** `engine/crates/gpu_parity/{Cargo.toml,README.md,src/*.rs,tests/*.rs}`; workspace member; layering row.
 - **Library:** sibling `ot-whisper` `parity` module and `ot-nn/tests/kernel_tolerances.toml`,
   `tests/kernel_numerics/` (format, six classes, 2x-of-three rule, `reason` required to loosen);
   `npyz` or `ndarray-npy` for `.npy` if either is already allowed by `deny.toml`, else a reader of the
@@ -76,10 +76,10 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 
 ### P0.4 Kernel toolchain
 - **Goal:** kernels in Rust built offline into committed PTX and exact cubins (plan §4.1, §8).
-- **Files:** `native/xtask/` (`kernels build|build-cubins|embeds|check [--rebuild]`),
-  `docker/kernel-builder/Dockerfile`, `native/kernels/op-nn-kernels/` (skeleton, one feature per area,
-  `rust-toolchain.toml`), `native/kernels/manifests/<area>.manifest`, `native/kernels/tolerances.toml`
-  (empty classes), `native/gpu_kernels_ptx_sm80/`, `_sm120/` (and `_sm75/` on question 6) as empty
+- **Files:** `engine/xtask/` (`kernels build|build-cubins|embeds|check [--rebuild]`),
+  `docker/kernel-builder/Dockerfile`, `engine/kernels/op-nn-kernels/` (skeleton, one feature per area,
+  `rust-toolchain.toml`), `engine/kernels/manifests/<area>.manifest`, `engine/kernels/tolerances.toml`
+  (empty classes), `engine/crates/gpu_kernels_ptx_sm80/`, `_sm120/` (and `_sm75/` on question 6) as empty
   `#![no_std]` crates, a GPU-free pre-commit hook `xtask kernels check`.
 - **Library:** sibling `engine/xtask/src/kernels/`, `engine/kernels/manifest.toml`,
   `engine/docker/Dockerfile.kernel-builder` (same cuda-oxide rev `918bbde`, nightly `2026-08-28`, LLVM 21
@@ -128,7 +128,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 
 ### P1.1 `gpu_sched`
 - **Goal:** batcher, class queue, admission, residency states (plan §6.2, §6.3), CUDA-free.
-- **Files:** `native/gpu_sched/**`; layering row.
+- **Files:** `engine/crates/gpu_sched/**`; layering row.
 - **Inputs:** P0.2.
 - **Library:** copy sibling `ot-engine-core/src/{queue,admission,class}.rs`,
   `ot-engine-gpu/src/batcher.rs` (sha header); Triton docs "Dynamic batcher", "Model configuration"
@@ -142,7 +142,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 ### P1.2 `gpu_runtime`
 - **Goal:** governor, staging, weight store, arena and planner, registry, runner, `Model` trait, cuBLASLt
   plan cache, graph capture, fake backend (plan §4.1, §6.3).
-- **Files:** `native/gpu_runtime/**`; layering row; pins `safetensors`, `nvml-wrapper` (exists),
+- **Files:** `engine/crates/gpu_runtime/**`; layering row; pins `safetensors`, `nvml-wrapper` (exists),
   `memmap2`.
 - **Inputs:** P0.1, P1.1.
 - **Library:** cudakit `Gpu`, `Runtime`, `DeviceTensor`, `MatmulPlan`/`MatmulCache` (fixed algorithm per
@@ -158,8 +158,8 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 ### P1.3 `gpu_nn` base and PTX crates
 - **Goal:** the kernel launch layer and the first shared kernels (layout, im2col, element-wise epilogues
   bias/SiLU/GELU(erf)/ReLU/PReLU/residual, layer norm, softmax, arg-max, top-k).
-- **Files:** `native/gpu_nn/**`, kernel sources under `native/kernels/op-nn-kernels/src/{norm,elementwise}/`,
-  rows in `native/kernels/tolerances.toml`; artifacts committed by the coordinator.
+- **Files:** `engine/crates/gpu_nn/**`, kernel sources under `engine/kernels/op-nn-kernels/src/{norm,elementwise}/`,
+  rows in `engine/kernels/tolerances.toml`; artifacts committed by the coordinator.
 - **Inputs:** P0.3, P0.4.
 - **Library:** sibling `ot-nn` (`nconv`, `npool`, `nattn`) and `ot-whisper` (`wenc_layernorm`, `wgelu_erf`
   with libdevice `erff` in its own area); cuda-oxide intrinsics reference at `918bbde`.
@@ -167,27 +167,27 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 - **Done when:** launchers compile against embedded PTX; CPU tiers green.
 
 ### P1.4 Frame-engine kernels offline, NVRTC removed (C3)
-- **Goal:** the seven `native/frame_engine/kernels/*.cu` compiled offline by the same NVRTC with the same
+- **Goal:** the seven `engine/crates/frame_engine/kernels/*.cu` compiled offline by the same NVRTC with the same
   options into committed cubins per architecture; no NVRTC at run time.
-- **Files:** `native/gpu_frame/src/kernels.rs` (load embedded cubins/PTX instead of compiling),
-  `native/xtask` (an NVRTC step in the builder image), `docker/frame-engine/Dockerfile` and
+- **Files:** `engine/crates/gpu_frame/src/kernels.rs` (load embedded cubins/PTX instead of compiling),
+  `engine/xtask` (an NVRTC step in the builder image), `docker/frame-engine/Dockerfile` and
   `cuda-pins.txt` (drop `nvidia-cuda-nvrtc`), the embed crate for frame kernels.
 - **Library:** NVRTC user guide (compile options, `nvrtcGetCUBIN`); the CuPy-matching option rule already
-  in `native/gpu_frame/src/kernels.rs`.
+  in `engine/crates/gpu_frame/src/kernels.rs`.
 - **Tests (red):** a test that the loader refuses a missing architecture with a typed error.
 - **Gate (wave 1):** offline cubins byte-identical to run-time NVRTC output on sm_86; every
-  `native/frame_engine/tests/golden_*.rs` green; the image starts without NVRTC.
+  `engine/crates/frame_engine/tests/golden_*.rs` green; the image starts without NVRTC.
 - **Done when:** CPU tests green, gate rows owed.
 
 ### P1.5 In-process filling and settings
 - **Goal:** `frame_engine/src/models/` with `InProcess` and `Routed` fillings of `ModelCalls`, a stub model
   family, input slots leased to `prep.cu`, event hand-off (plan §6.1).
-- **Files:** `native/frame_engine/src/models/**`, `src/settings.rs`, `src/health.rs`, `src/metrics.rs`;
-  `CallError::Overload` in `native/gpu_frame/src/model_calls.rs`; `env.template`; `src/config/` env
+- **Files:** `engine/crates/frame_engine/src/models/**`, `src/settings.rs`, `src/health.rs`, `src/metrics.rs`;
+  `CallError::Overload` in `engine/crates/gpu_frame/src/model_calls.rs`; `env.template`; `src/config/` env
   surface tests if they list engine variables.
 - **Settings:** `OP_FRAME_ENGINE_NATIVE_MODELS`, `OP_FRAME_ENGINE_MODEL_DIR`,
   `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`.
-- **Library:** the existing stub pattern (`native/frame_engine/src/stub*.rs`); tonic 0.14 docs.
+- **Library:** the existing stub pattern (`engine/crates/frame_engine/src/stub*.rs`); tonic 0.14 docs.
 - **Tests (red):** the same answers through `Routed` and the old filling on the stub; settings refusals;
   `Overload` maps to `RESOURCE_EXHAUSTED`.
 - **Done when:** branch code unchanged (diff shows none under `src/branches/`).
@@ -196,7 +196,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
 - **Goal:** nvJPEG lane count capped at the measured knee with oversized lane buffers released (F3);
   hardware JPEG backend and batched decode where the card has the engine (F10); release profile (F13) if
   v0.7.0 did not set it.
-- **Files:** `native/gpu_frame/src/nvjpeg*`, `native/frame_engine/src/lane_budget.rs`, `native/Cargo.toml`
+- **Files:** `engine/crates/gpu_frame/src/nvjpeg*`, `engine/crates/frame_engine/src/lane_budget.rs`, `engine/Cargo.toml`
   `[profile.release]`.
 - **Library:** nvJPEG docs (`NVJPEG_BACKEND_HARDWARE`, `nvjpegDecodeBatched`, backend support per GPU);
   Cargo profiles (`lto`, `codegen-units`, `strip`).
@@ -245,7 +245,7 @@ retried without new evidence.
 - **Done when:** converted manifests verified; goldens owed to wave 2.
 
 ### P2.2 Y1: FP32 path
-- **Goal:** `native/yolors` with `arch`, `weights`, `plan`, `exec`, `reference`; K2, K3 (FP32), K4 to K9 in
+- **Goal:** `engine/crates/yolors` with `arch`, `weights`, `plan`, `exec`, `reference`; K2, K3 (FP32), K4 to K9 in
   FP32; YOLO26 s and the plate detector.
 - **Inputs:** P1.2, P1.3, P2.1.
 - **Library:** sam3rs `src/cuda/gpu.rs` (one stream, private pool, graph-safe buffers), speakrs
@@ -264,7 +264,7 @@ retried without new evidence.
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;
   crops written into PE crop input slots.
-- **Files:** `native/frame_engine/src/models/yolo.rs` (wiring only), settings for the model list.
+- **Files:** `engine/crates/frame_engine/src/models/yolo.rs` (wiring only), settings for the model list.
 - **Tests (red):** the engine answers identically through both fillings on the stub.
 - **Gate (wave 2):** rung 4 through the engine on the 80 photos; an nsys capture shows only the box copy
   crossing PCIe.
@@ -273,9 +273,9 @@ retried without new evidence.
 
 ### P3.1 PE image 336 and 224
 - **Goal:** one PE-Core-L14 model, two shape buckets, one weight copy if L0's hashes match.
-- **Files:** `native/vit_rs/**` (blocks: layer norm, QKV GEMM, 2-D rope with the shipped channel
+- **Files:** `engine/crates/vit_rs/**` (blocks: layer norm, QKV GEMM, 2-D rope with the shipped channel
   permutation of #227, flash attention FP16, GELU MLP; FP32 reference forward), kernels in areas `attn`
-  and `norm`, `export/weights/pe.py`, `native/frame_engine/src/models/pe.rs`.
+  and `norm`, `export/weights/pe.py`, `engine/crates/frame_engine/src/models/pe.rs`.
 - **Inputs:** P1.2, P1.3, W0-M7, L0 (sam3rs block comparison).
 - **Library:** sibling `ot-encoder` (graph assembly, one CUDA graph per pass shape, FP32 host forward);
   sam3rs PE backbone kernels where L0 found them equal; cudakit `MatmulPlan` fused bias/GELU epilogues;
@@ -287,7 +287,7 @@ retried without new evidence.
 ### P3.2 Plate reader (CCT-S)
 - **Goal:** fast-plate-ocr `cct-s-v2-global-model` in `vit_rs` (conv tokenizer, transformer blocks,
   arg-max).
-- **Files:** `native/vit_rs/src/cct/`, `export/weights/identity_text.py`, engine wiring.
+- **Files:** `engine/crates/vit_rs/src/cct/`, `export/weights/identity_text.py`, engine wiring.
 - **Library:** `export/export_identity_text_reader.py` (the shipped graph); the PE blocks of P3.1.
 - **Gate (wave 3):** decoded text identical on every golden input (rung 3); identical reads at least 0.99.
 
@@ -296,21 +296,21 @@ retried without new evidence.
 ### P4.1 Y4: YOLO family widened
 - **Goal:** YOLO11 head (K8, K10), promoted models (custom class counts, every scale), segment and pose
   heads (K11), trainer promotion writes verified safetensors.
-- **Files:** `native/yolors/src/heads/{detect_dfl,segment,pose}.rs`, `docker/trainer/` promotion step,
+- **Files:** `engine/crates/yolors/src/heads/{detect_dfl,segment,pose}.rs`, `docker/trainer/` promotion step,
   `src/domain/model_families.py` only to refuse families outside native support per question 17.
 - **Tests (red):** NMS keep sets equal to the oracle's; promoted manifest round trip (train on public data,
   convert, verify, serve: the serve part owed).
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
-- **Files:** `native/faces_rs/**`, `export/weights/{scrfd,arcface}.py`, engine wiring.
+- **Files:** `engine/crates/faces_rs/**`, `export/weights/{scrfd,arcface}.py`, engine wiring.
 - **Library:** insightface ONNX graphs (the shipped ones); the frame engine's anchors, NMS, alignment, L2
   norm stay as they are.
 - **Gate (wave 3):** rung 3 (SCRFD scores 1e-4, boxes 1e-3 px; ArcFace cosine 0.99999); face bars plan §9.3.
 
 ### P4.3 OCR (`ppocr_rs`)
 - **Goal:** PP-OCRv6 medium det (conv stack, dynamic H and W in shape buckets) and rec (conv + SVTR).
-- **Files:** `native/ppocr_rs/**`, `export/weights/ppocr.py`, engine wiring.
+- **Files:** `engine/crates/ppocr_rs/**`, `export/weights/ppocr.py`, engine wiring.
 - **Library:** `export/download_paddleocr.py` (the ONNX files); usls DB/SVTR as reading reference only.
 - **Tests (red):** shape-bucket planning; batches only among equal shapes.
 - **Gate (wave 3):** det map max abs 1e-4, DB boxes identical; rec text identical; COCO-Text F1, identical
@@ -319,8 +319,8 @@ retried without new evidence.
 ### P4.4 MobileCLIP, text towers and the tensor front
 - **Goal:** MobileCLIP2-S2 image (reparameterised conv folded at conversion, attention stages) and both
   text towers in `vit_rs`; tensor `ModelInfer` in the front; both encoders fully usable.
-- **Files:** `native/vit_rs/src/{mobileclip,text}/`, `export/weights/mobileclip.py`,
-  `native/frame_engine/src/front/` (tensor `ModelInfer`), `scripts/codegen/export_api_contracts.py`,
+- **Files:** `engine/crates/vit_rs/src/{mobileclip,text}/`, `export/weights/mobileclip.py`,
+  `engine/crates/frame_engine/src/front/` (tensor `ModelInfer`), `scripts/codegen/export_api_contracts.py`,
   `contracts/json/frame_engine_v1.json` (`make contracts`, committed in the same commit),
   `tests/native/` contract test with `tritonclient` against the stub engine.
 - **Library:** KServe v2 inference protocol (binary tensor extension); `src/clients/pe_text_backends.py`,
@@ -330,8 +330,8 @@ retried without new evidence.
 ## Phase 5: residency and the switch
 
 ### P5.1 Residency, sharing, repository API, metrics
-- **Files:** `native/gpu_runtime/src/residency/`, the content-addressed store, governor;
-  `native/gpu_frame/src/budget.rs` (one ledger); the front's `RepositoryIndex`, `RepositoryModelLoad`,
+- **Files:** `engine/crates/gpu_runtime/src/residency/`, the content-addressed store, governor;
+  `engine/crates/gpu_frame/src/budget.rs` (one ledger); the front's `RepositoryIndex`, `RepositoryModelLoad`,
   `RepositoryModelUnload`, `ModelConfig`, `ModelStatistics` subset; `config.pbtxt` reader (`prost-reflect`
   text format, vendored proto); metrics of plan §6.5.
 - **Library:** prost-reflect 0.16.5 `DynamicMessage::parse_text_format`; Triton "Model management".
@@ -346,8 +346,8 @@ retried without new evidence.
   no plan build), `scripts/lib/{cli_gpu,config,gpu,image_keys,footprint}.sh`, `scripts/release/*`,
   `images.lock`, `.github/workflows/security-scan.yml`, `scripts/release/image_budgets.tsv` (coordinator
   approves rows), `src/config/retired_env.py`, `scripts/lib/retired_env.sh`,
-  `contracts/json/retired_env.json`, `native/op_config/src/retired.rs`.
-- **Delete:** `Dockerfile.triton`, `docker/triton/`, `native/gpu_frame/src/model_server.rs` and
+  `contracts/json/retired_env.json`, `engine/crates/op_config/src/retired.rs`.
+- **Delete:** `Dockerfile.triton`, `docker/triton/`, `engine/crates/gpu_frame/src/model_server.rs` and
   `model_server/`, `region.rs` and `slab.rs` IPC export (if L0 found no other user), `Routed`,
   `OP_FRAME_ENGINE_NATIVE_MODELS`, the `.plan` build path and TensorRT build settings for every native
   family.
@@ -394,31 +394,31 @@ retried without new evidence.
   Docs: NVIDIA Video Codec SDK "NVDEC Video Decoder API Programming Guide"; the SDK header licence.
 
 ### P7.1 Tracker capture (C++)
-- A capture option in `native/video_engine/src/cli/batch_main.cpp` writing per frame the detections that
+- A capture option in `engine/video_engine/src/cli/batch_main.cpp` writing per frame the detections that
   enter the tracker and its targets (id, box, state, terminated list) as JSONL under
   `artifacts_local/native_runtime/tracker_capture/` (private by the DeepStream licence); C++ test.
 
 ### P7.2 `gpu_video` and the engine's video service
-- **Files:** `native/gpu_video/{src/{lib,ffi,session,demux}.rs}`;
-  `native/frame_engine/src/video/{slots,sampling,stills,service}.rs` serving `op.video_engine.v1` (proto
+- **Files:** `engine/crates/gpu_video/{src/{lib,ffi,session,demux}.rs}`;
+  `engine/crates/frame_engine/src/video/{slots,sampling,stills,service}.rs` serving `op.video_engine.v1` (proto
   unchanged); compose service points at the engine image.
 - **Tests (red):** slot admission, seek-resume, refusal codes, rotation, all with a stub decoder.
 
 ### P7.3 `gpu_track` core and NvSORT-equivalent
-- **Files:** `native/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from
+- **Files:** `engine/crates/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from
   `tracker_nvdcf_perf.yml` (`maxShadowTrackingAge`, `minTrackerConfidence`, `probationAge`, ...); the
-  expiry rule of `native/video_engine/src/core/track_state.cpp` ported.
+  expiry rule of `engine/video_engine/src/core/track_state.cpp` ported.
 - **Library:** trackforge (MIT) or ultralytics/inference trackers (AGPL) as the starting core; the
   Gst-nvtracker page; SORT and DeepSORT papers.
-- **Tests (red):** replay tests in the pattern of `native/video_engine/tests/core_replay.hpp`, ported.
+- **Tests (red):** replay tests in the pattern of `engine/video_engine/tests/core_replay.hpp`, ported.
 
 ### P7.4 NvDCF-equivalent
-- **Files:** `native/gpu_track/src/dcf/`, its kernels in area `track` (feature extraction, FFT
+- **Files:** `engine/crates/gpu_track/src/dcf/`, its kernels in area `track` (feature extraction, FFT
   correlation; cuFFT through cudakit only if measured faster).
 - **Tests:** kernel references; replay on captured fixtures (GPU owed). Opus if it fails twice.
 
 ### P7.5 Video switch
-- After the video gate: delete `native/video_engine/`, `docker/video-engine/`, DeepStream notes in
+- After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in
   `ATTRIBUTION.md`, `OP_VIDEO_DETECTOR_PRECISION` if unused; keep `docs/research/video_engine.md` as a dated
   record; compose and installer; guard test.
 
@@ -426,7 +426,7 @@ retried without new evidence.
 
 ### P8.1 (only under plan §6.9's start conditions)
 - A `frame_engine` branch converting the device frame to HWC RGB on the GPU and calling sam3rs from a
-  device buffer on the engine's stream; `native/op_segment` reused unchanged; VRAM from the engine's ledger
+  device buffer on the engine's stream; `engine/crates/op_segment` reused unchanged; VRAM from the engine's ledger
   (sam3rs's never-returning pool capped or taken from the arena). Delete `op-segmenter` and its image after
   Gate 2's bars pass inside the engine.
 
@@ -457,7 +457,7 @@ from the Python service instead (ask the owner).
   `docs/benchmarks/sam3rs/`.
 
 ### S2 `op_segment` and `op_segmenter`
-- **Files:** `native/op_segment` (library), `native/op_segmenter` (axum 0.8.9 binary `op-segmenter`),
+- **Files:** `engine/crates/op_segment` (library), `engine/crates/op_segmenter` (axum 0.8.9 binary `op-segmenter`),
   `contracts/json/segmenter_wire_cases.json` (drift-checked).
 - **Design:** `SegmentModel` owns `sam3rs::Sam3` on one OS thread behind a bounded `crossbeam-channel`
   (full answers 503); `Sam3::load(dir, 0, precision)`, `default-features = false`; contour work on the model
@@ -473,7 +473,7 @@ from the Python service instead (ask the owner).
   crop_size, elapsed_ms}`, at most 32 prompts, per-prompt errors in place; `op-segmenter health`
   subcommand. Env: `SEGMENTER_LISTEN_PORT`, `SEGMENTER_LOG_LEVEL`, `SEGMENTER_MODEL_DIR`,
   `SEGMENTER_PRECISION`. Retired (into `src/config/retired_env.py`, refused at start through
-  `native/op_config/src/retired.rs`): `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,
+  `engine/crates/op_config/src/retired.rs`): `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`,
   `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS`, `SEGMENTER_DEVICE`.
 - **Library:** sam3rs 0.4.0 README, `docs/parity.md`, docs.rs; axum 0.8; imageproc; thiserror.
 - **Tests (red, behind a `Segmenter` trait stub):** queue full 503; unready 503 with reason; `min_score` and

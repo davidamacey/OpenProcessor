@@ -637,7 +637,7 @@ worker and the trainer all can, INTERFACE fact 7); (2) uvicorn trusts IP literal
 be the `cropwright` service name that INTERFACE section 13 lets the **front** use (the front resolves names itself): L-FR and
 L-AU pick one of a CIDR for the compose network, a resolved list written at start, or an own check of the peer before reading
 the header (what `client_address` is for), and record which; (3) the front's own peer is the nginx container, so the same
-rule applies one hop earlier in `native/op_api/src/forward/headers.rs` (L-FR).
+rule applies one hop earlier in `engine/crates/op_api/src/forward/headers.rs` (L-FR).
 
 ## Pending wave run
 

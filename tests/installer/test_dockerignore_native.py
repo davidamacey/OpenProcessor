@@ -12,19 +12,19 @@ from tests.installer.test_dockerignore_context import is_ignored, load_rules
 
 
 NEEDED = [
-    'native/Cargo.toml',
-    'native/Cargo.lock',
-    'native/rust-toolchain.toml',
-    'native/frame_engine/Cargo.toml',
-    'native/frame_engine/build.rs',
-    'native/frame_engine/src/main.rs',
-    'native/frame_engine/kernels/prep.cu',
-    'native/gpu_frame/proto/grpc_service.proto',
-    'native/frame_engine_loadgen/Cargo.toml',
-    'native/op_server/Cargo.toml',
-    'native/op_server/src/main.rs',
-    'native/op_api/src/lib.rs',
-    'native/op_config/src/retired.rs',
+    'engine/Cargo.toml',
+    'engine/Cargo.lock',
+    'engine/rust-toolchain.toml',
+    'engine/crates/frame_engine/Cargo.toml',
+    'engine/crates/frame_engine/build.rs',
+    'engine/crates/frame_engine/src/main.rs',
+    'engine/crates/frame_engine/kernels/prep.cu',
+    'engine/crates/gpu_frame/proto/grpc_service.proto',
+    'engine/crates/frame_engine_loadgen/Cargo.toml',
+    'engine/crates/op_server/Cargo.toml',
+    'engine/crates/op_server/src/main.rs',
+    'engine/crates/op_api/src/lib.rs',
+    'engine/crates/op_config/src/retired.rs',
     'docker/frame-engine/cuda-pins.txt',
 ]
 STILL_EXCLUDED = [
@@ -32,7 +32,7 @@ STILL_EXCLUDED = [
     'contracts/json/retired_env.json',  # so does the server image
     'requirements.lock',
     'docker/frame-engine/stand_in/null_detector_640/1/model.plan',
-    'native/target/release/op-frame-engine',
+    'engine/target/release/op-frame-engine',
 ]
 
 

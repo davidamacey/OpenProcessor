@@ -29,7 +29,7 @@
 # (https://docs.docker.com/build/building/multi-stage/). OP_BUILD_SHA is declared at the very end
 # of each target: a commit changes only the last metadata layer, never a multi-GB layer's cache key.
 #
-# The api image also carries `op-print` (native/op_print, built in the op-print-build stage), the
+# The api image also carries `op-print` (engine/crates/op_print, built in the op-print-build stage), the
 # program that writes print PDFs and tags print JPEGs; the library worker runs that image.
 #
 # VOLUME MOUNTS (for development):
@@ -740,7 +740,7 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
-# op-print-build: the print program (native/op_print): a print PDF writer and a JPEG tagger
+# op-print-build: the print program (engine/crates/op_print): a print PDF writer and a JPEG tagger
 # -----------------------------------------------------------------------------
 # One Rust binary and its assets (the Noto fonts and two ICC profiles with their licence files), built
 # the way docker/op-server/Dockerfile builds op-server: the pinned Rust image and the same cargo cache
@@ -751,7 +751,7 @@ FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcf
 ENV RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
-COPY native /repo/native
+COPY engine /repo/engine
 # Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
 # ARG expansion): the registry (crates are content-addressed, so a shared locked cache is safe) and the
 # target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
@@ -760,11 +760,11 @@ COPY native /repo/native
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-print,target=/repo/native/target,sharing=locked \
-    cargo build --release --locked --manifest-path native/Cargo.toml -p op_print \
-    && install -D -m 0755 native/target/release/op-print /out/usr/local/bin/op-print \
-    && install -D -m 0644 -t /out/usr/local/share/op-print/fonts native/op_print/assets/fonts/*.ttf native/op_print/assets/fonts/OFL.txt \
-    && install -D -m 0644 -t /out/usr/local/share/op-print/profiles native/op_print/assets/profiles/*.icc native/op_print/assets/profiles/*.txt
+    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-print,target=/repo/engine/target,sharing=locked \
+    cargo build --release --locked --manifest-path engine/Cargo.toml -p op_print \
+    && install -D -m 0755 engine/target/release/op-print /out/usr/local/bin/op-print \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/fonts engine/crates/op_print/assets/fonts/*.ttf engine/crates/op_print/assets/fonts/OFL.txt \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/profiles engine/crates/op_print/assets/profiles/*.icc engine/crates/op_print/assets/profiles/*.txt
 
 # -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)

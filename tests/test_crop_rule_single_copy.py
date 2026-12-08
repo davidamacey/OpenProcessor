@@ -3,7 +3,7 @@
 A crop is the whole box scaled to fit the encoder's square and padded with the plan's fill. The
 centre-crop rule it replaced (shorter edge to the size, centre square) lost about half of a wide
 box and is gone from every path that prepares a crop: the engine's kernels
-(``native/frame_engine/src/branches/embed.rs``) and the callers of them. These tests fail if it
+(``engine/crates/frame_engine/src/branches/embed.rs``) and the callers of them. These tests fail if it
 comes back.
 
 One centre crop exists, and it is not the retired one: MobileCLIP's own rule for the core routes
@@ -27,7 +27,7 @@ from src.services.core_encoder import install_encoder
 ROOT = Path(__file__).resolve().parent.parent
 #: The trees that ship: nothing here may cut a crop square the old way.
 PRODUCT = ('src', 'docker', 'scripts/curation')
-ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
+ENGINE_SRC = ROOT / 'engine' / 'crates' / 'frame_engine' / 'src'
 
 
 def _python_files() -> list[Path]:

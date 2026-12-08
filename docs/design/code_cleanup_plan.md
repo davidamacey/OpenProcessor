@@ -351,7 +351,7 @@ which is an owner call, not part of this lane).
 
 ### L8. Retired-environment guard
 
-`src/config/retired_env.py` (271 lines, 93 retired names) is mirrored in `native/op_config/src/retired.rs`
+`src/config/retired_env.py` (271 lines, 93 retired names) is mirrored in `engine/crates/op_config/src/retired.rs`
 (225), `scripts/lib/retired_env.sh` (77), `tests/config/test_retired_env.py` (240) and
 `scripts/codegen/retired_env_contract.py` (90): 900 lines to keep four copies in step. Many names belong to
 the 0.6.0 stack (OpenSearch, job-file directories, IVF/HNSW tuning, `OP_REGION_FIELD_*`). The owner
@@ -366,13 +366,13 @@ retired before the first PostgreSQL release".
 
 - `frontend/knip.json`: remove `"pgrep"` from `ignoreBinaries` (knip prints it as unneeded). Run
   `frontend/node_modules/.bin/knip` and expect no output.
-- `native/op_db/Cargo.toml:21`: `serde_json` is not used by any `op_db` source and the `tokio-postgres`
+- `engine/crates/op_db/Cargo.toml:21`: `serde_json` is not used by any `op_db` source and the `tokio-postgres`
   `with-serde_json-1` feature brings its own copy. Remove the line, `cargo check -p op_db --locked`,
-  `cargo deny check` (via `scripts/dev/native_cargo.sh`). Also confirm `native/frame_engine/Cargo.toml:93`
+  `cargo deny check` (via `scripts/dev/native_cargo.sh`). Also confirm `engine/crates/frame_engine/Cargo.toml:93`
   `prost-types = "=0.14.6"` in `[build-dependencies]` is needed by the pinned `protox`/`tonic-prost-build`
   graph (install `cargo-udeps` or run `cargo +nightly udeps`; no name of it appears in `build.rs`). The
   `tonic-prost` hits in four crates are used by generated code: keep.
-- `#[expect(dead_code)]` appears twice outside tests: `native/op_api/src/middleware/maintenance.rs:103`
+- `#[expect(dead_code)]` appears twice outside tests: `engine/crates/op_api/src/middleware/maintenance.rs:103`
   ("read to be validated, never used"): decide read it or delete the field.
 - 26 `# noqa: PLW0603` lazy-singleton `global` statements (`src/utils/cache.py:174,195,224`,
   `src/config/curation_accessors.py:100`, `src/config/gpu_arbiter.py:236`, `src/services/projects/registry.py:198,206`,
@@ -415,7 +415,7 @@ Nothing here is deleted by a lane. `feedback-deletes-are-run-by-the-owner`: meas
 ## 4. Half-wired surface (decide, do not auto-delete)
 
 Routes in `contracts/openapi/curation.json` that no frontend or script reads (name scan over
-`frontend/src`, `scripts`, `native/op_phone_*`, `phone`): `POST /curation/projects/{project}/vlm/region_visible_batch`
+`frontend/src`, `scripts`, `engine/crates/op_phone_*`, `phone`): `POST /curation/projects/{project}/vlm/region_visible_batch`
 and `.../vlm/verify_region_batch` (called only by `tests/live/test_live_vlm.py`; the worker calls the
 labeler in process, `scripts/curation/worker/stage_a.py:264`), and the research-config families
 `culling_profiles`, `meaning_sets`, `location_policy` (served by the generic
@@ -444,7 +444,7 @@ squashed or edited. Do not touch.
   outputs; `scripts/datasets/manifests/`; the research scripts under `scripts/research/` (they are
   evidence for published methods).
 - `contracts/` (generated, never hand edited), `contracts/json/fold_oracle/` (the recorded oracle),
-  `native/frame_engine/tests/golden/` (golden outputs).
+  `engine/crates/frame_engine/tests/golden/` (golden outputs).
 - `src/db/migrations/versions/**`, `released_revisions.txt`, `schema_*` snapshots: a live install has
   applied them.
 - `scripts/codegen/vulture_whitelist.py` entries for Alembic, `http.server`, protobuf, `torch`/`onnxruntime`

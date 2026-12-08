@@ -4,7 +4,7 @@ A route that has done its checks answers ``200`` with an empty body, its own ``c
 ``cache-control``, ``etag`` and ``content-disposition``, and ``x-op-store-key: <key>`` in the Rust form
 (Python's key without ``store/``). The front replaces the body with the object, whether the store is a
 folder or a bucket, honours one byte range and answers ``404`` or ``503`` when it cannot read it
-(``native/op_api/src/forward/store_file.rs``). It is the pattern nginx documents as ``X-Accel-Redirect``
+(``engine/crates/op_api/src/forward/store_file.rs``). It is the pattern nginx documents as ``X-Accel-Redirect``
 (https://nginx.org/en/docs/http/ngx_http_core_module.html#internal), with the store in place of nginx's
 mount. Python never holds the bytes and a bucket's credentials never leave the server.
 """

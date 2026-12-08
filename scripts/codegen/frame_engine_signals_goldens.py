@@ -6,7 +6,7 @@ of squares, the grey values at or below ``EXPOSURE_LOW`` and those at or above `
 This script computes them with numpy from run R5's definitions (``scripts/research/photo_quality/
 signals.py``: ``grey_bt601``, the mirrored-border 4-neighbour Laplacian of ``laplacian_variance``,
 the exposure thresholds) over seeded pictures and writes them to
-``native/frame_engine/tests/golden/signals.json``. ``tests/golden_signals.rs`` rebuilds the same
+``engine/crates/frame_engine/tests/golden/signals.json``. ``tests/golden_signals.rs`` rebuilds the same
 pictures from ``pattern`` and holds ``branches::signals::host_sums`` to the numbers exactly.
 
 Every case is at least 2 pixels on each side: R5's ``laplacian_variance`` returns 0.0 below that,
@@ -40,7 +40,7 @@ def load_r5() -> Any:
 
 
 r5 = load_r5()
-OUT = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'signals.json'
+OUT = ROOT / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden' / 'signals.json'
 
 #: byte of pixel (x, y) channel c, before the mode: hash of the position in 32-bit arithmetic.
 PATTERN = (

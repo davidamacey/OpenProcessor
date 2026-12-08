@@ -58,7 +58,7 @@
       "sublabel": "upload, scan or phone",
       "sources": [
         {
-          "path": "native/op_ingest/src/lib.rs",
+          "path": "engine/crates/op_ingest/src/lib.rs",
           "line": 1
         }
       ]
@@ -73,11 +73,11 @@
       "tag": "Rust front",
       "sources": [
         {
-          "path": "native/op_api/src/photo_path/mod.rs",
+          "path": "engine/crates/op_api/src/photo_path/mod.rs",
           "line": 1
         },
         {
-          "path": "native/op_storage/src/lib.rs",
+          "path": "engine/crates/op_storage/src/lib.rs",
           "line": 1
         }
       ]
@@ -138,11 +138,11 @@
       "tag": "GPU",
       "sources": [
         {
-          "path": "native/frame_engine/src/jpeg_header.rs",
+          "path": "engine/crates/frame_engine/src/jpeg_header.rs",
           "line": 361
         },
         {
-          "path": "native/gpu_frame/src/nvjpeg.rs",
+          "path": "engine/crates/gpu_frame/src/nvjpeg.rs",
           "line": 1
         }
       ]
@@ -157,7 +157,7 @@
       "tag": "two rounds",
       "sources": [
         {
-          "path": "native/frame_engine/src/branches/mod.rs",
+          "path": "engine/crates/frame_engine/src/branches/mod.rs",
           "line": 9
         }
       ]
@@ -176,7 +176,7 @@
           "line": 118
         },
         {
-          "path": "native/gpu_frame/src/model_server/registration.rs",
+          "path": "engine/crates/gpu_frame/src/model_server/registration.rs",
           "line": 1
         }
       ]
@@ -209,7 +209,7 @@
       "sublabel": "photos, items, vectors",
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4466
         }
       ]

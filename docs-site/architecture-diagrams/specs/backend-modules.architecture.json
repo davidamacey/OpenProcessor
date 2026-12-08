@@ -17,7 +17,7 @@
       "id": "front",
       "type": "backend",
       "label": "Rust front",
-      "sublabel": "native/op_api",
+      "sublabel": "engine/crates/op_api",
       "pos": [
         30,
         280
@@ -28,7 +28,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_api/src/lib.rs",
+          "path": "engine/crates/op_api/src/lib.rs",
           "line": 1
         }
       ],
@@ -266,7 +266,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 1
         }
       ]

@@ -161,7 +161,7 @@ Two `node_modules` folders exist because `main` (ch7p/ch8 lock) and `int/combine
 | 0 | Baseline snapshot | none | 0 |
 | 1 | Code: cargo target from git config, `check_cargo_targets.py` + test, harness model cache from `OP_MODEL_CACHE_DIR`, docs (int/consolidate lane) | review + merge | 0 |
 | 2 | Machine: set `op.cargoScratch`, update the private gc, lane and cleanup tools, timer runs the check | step 1 merged into consolidate | 0 |
-| 3 | Rust cleanup: delete `.git/native-target/consolidate`, idle worktree `native/target` | step 2, 2 h idle | 17-21 GB now; 12 GB more when `c14-motion` goes |
+| 3 | Rust cleanup: delete `.git/native-target/consolidate`, idle worktree `engine/target` | step 2, 2 h idle | 17-21 GB now; 12 GB more when `c14-motion` goes |
 | 4 | Docker: remove old local tags | none (no container churn) | 0 (NAS) |
 | 5 | Trivy: one cache | bake scripts updated | 3.8-5.7 GB |
 | 6 | Models: remove `stack_assets` duplicates; **OWNER** on the unique 5.3 GB | none | 6.3 GB (+5.3) |
@@ -202,14 +202,14 @@ Make one commit per concern. Hooks stay on.
   1. `CARGO_TARGET_DIR` if set;
   2. else `$NATIVE_CARGO_SCRATCH/<checkout folder name>`;
   3. else `$(git config --get op.cargoScratch)/<checkout folder name>`;
-  4. else nothing is exported, so cargo uses its default `native/target` inside the checkout. That folder
+  4. else nothing is exported, so cargo uses its default `engine/target` inside the checkout. That folder
      is ignored by git and is deleted by `git worktree remove` together with the worktree
      ([git-worktree](https://git-scm.com/docs/git-worktree)).
 - Delete the `<git common dir>/native-target` default: no fallback, no shim.
 - Update the header comment and `--help`.
 - Tests in `tests/native/test_native_cargo_wrapper.py`:
   - Replace `test_without_a_scratch_folder_the_build_goes_beside_the_git_common_dir` with three tests.
-    Each copies the wrapper into a fresh `git init` repo under `tmp_path` (with `native/` made), so the
+    Each copies the wrapper into a fresh `git init` repo under `tmp_path` (with `engine/` made), so the
     developer's own git config cannot leak in:
     1. `op.cargoScratch` set (through `git -C tmp config`) gives `CARGO_TARGET_DIR=<value>/<tmp folder name>`;
     2. nothing set: no `CARGO_TARGET_DIR` line, and no path under the git common dir;
@@ -227,7 +227,7 @@ Make one commit per concern. Hooks stay on.
   2. a folder `<scratch>/<name>` exists and `<name>` is not the folder name of a checkout in
      `git worktree list --porcelain`. These are ignored: plain files such as `gc.log`, and names listed with
      `--ignore NAME` (repeatable; default `sccache`);
-  3. a live worktree has a `native/target` folder that has not changed for more than `--max-idle-days`
+  3. a live worktree has a `engine/target` folder that has not changed for more than `--max-idle-days`
      (default 3). This is a warning, not a failure, unless `--strict` is given.
 - Exit 2 on a usage error or when git fails (fail closed).
 - It reads only. It never deletes.

@@ -3,7 +3,7 @@ the expiry, and the status of a zip.
 
 The database half (the statements and their plans) is pending the wave run: see ``tests/db/test_library9_plans.py``
 (``test_zx_the_zip_reads_take_their_photos_by_primary_key``). The tags the front removes are read back with
-ExifTool in ``native/op_media/tests/location_real.rs`` (``-G1``, a file that carries every group).
+ExifTool in ``engine/crates/op_media/tests/location_real.rs`` (``-G1``, a file that carries every group).
 """
 
 from __future__ import annotations

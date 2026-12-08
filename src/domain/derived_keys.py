@@ -3,7 +3,7 @@
 The engine (Rust) writes every derived file and Python computes the same key to read or erase it,
 so the two languages keep one rule. ``contracts/json/derived_key_cases.json`` (generated from this
 module by ``scripts/codegen/derived_key_cases.py``) holds
-``native/frame_engine/src/photo/derived_files.rs`` to it case by case.
+``engine/crates/frame_engine/src/photo/derived_files.rs`` to it case by case.
 
 A derived file's key inside the store is
 ``projects/<project key>/derived/<kind>/<image id>/<name>``; the image id is the photo's wire id.
@@ -52,7 +52,7 @@ class Rendition(NamedTuple):
     quality: int
 
 
-#: The thumbnails, smallest first. ``native/frame_engine/src/photo/derived_files.rs`` has the same table.
+#: The thumbnails, smallest first. ``engine/crates/frame_engine/src/photo/derived_files.rs`` has the same table.
 RENDITIONS: tuple[Rendition, ...] = (
     Rendition('grid_360', 360, 80),
     Rendition('mid_720', 720, 85),
@@ -70,7 +70,7 @@ class JpegClass(NamedTuple):
 
 
 #: What the engine's ``derived.jpeg_class`` names (``JpegClass`` in
-#: ``native/frame_engine/src/photo/derived_files.rs``). A photo's thumbnails keep their table's quality
+#: ``engine/crates/frame_engine/src/photo/derived_files.rs``). A photo's thumbnails keep their table's quality
 #: and 4:2:0 chroma; a video's poster, which is the picture its colour is judged by, is q90 4:4:4.
 JPEG_CLASSES: tuple[JpegClass, ...] = (
     JpegClass('photo', None, '420'),
@@ -121,7 +121,7 @@ def cache_key_of_hex(content_sha256: str | None, imohash: str) -> str:
 def raw_preview_path(sha256: str) -> str:
     """The embedded JPEG of the RAW whose content has ``sha256``, relative to the project's derived
     folder: ``raw_previews/<sha256[0:2]>/<sha256>.jpg`` (``StorageKey::raw_preview`` in
-    ``native/op_storage/src/keys.rs`` names the same file)."""
+    ``engine/crates/op_storage/src/keys.rs`` names the same file)."""
     if not isinstance(sha256, str) or not SHA256.fullmatch(sha256):
         raise ValueError(f'a SHA-256 is 64 lowercase hex characters, got {sha256!r}')
     return f'{RAW_PREVIEWS}/{sha256[:2]}/{sha256}.jpg'

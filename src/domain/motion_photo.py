@@ -1,7 +1,7 @@
 """The video inside a motion photo: what the job asks the front for and the words it gets back.
 
 The range rules themselves (the video ends the file, the image ends before it, the clip begins an
-``ftyp`` box) are written once, in ``native/op_media/src/motion_photo.rs``, which is the one place the
+``ftyp`` box) are written once, in ``engine/crates/op_media/src/motion_photo.rs``, which is the one place the
 bytes are read; the Android Motion Photo format 1.0
 (https://developer.android.com/media/platform/motion-photo-format) is its source. This module holds the
 cap the job passes and the closed set of codes the front answers with.

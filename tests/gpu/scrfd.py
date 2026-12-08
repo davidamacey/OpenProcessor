@@ -23,7 +23,7 @@ A tile drops the detections that touch one of its edges inside the frame: the ov
 so such a face is whole in a neighbouring tile or in the whole-frame pass.
 
 This is the numpy reference of ``tests/gpu/test_gpu_faces.py`` and of the null face detector test in
-``tests/bench/test_frame_engine_stand_ins.py``; the engine itself is ``native/frame_engine/``.
+``tests/bench/test_frame_engine_stand_ins.py``; the engine itself is ``engine/crates/frame_engine/``.
 """
 
 from __future__ import annotations

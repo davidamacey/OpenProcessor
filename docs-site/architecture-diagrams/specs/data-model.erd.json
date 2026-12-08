@@ -89,7 +89,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 6362
         }
       ]
@@ -117,7 +117,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 3009
         }
       ]
@@ -150,7 +150,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 6217
         }
       ]
@@ -193,7 +193,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 6002
         }
       ]
@@ -229,7 +229,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 5966
         }
       ]
@@ -262,7 +262,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 5856
         }
       ]
@@ -297,7 +297,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4466
         }
       ]
@@ -333,7 +333,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4402
         }
       ]
@@ -375,7 +375,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 6458
         }
       ]
@@ -413,7 +413,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4002
         }
       ]
@@ -455,7 +455,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 2920
         }
       ]
@@ -484,7 +484,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 3652
         }
       ]
@@ -518,7 +518,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 3619
         }
       ]
@@ -552,7 +552,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4534
         }
       ]
@@ -589,7 +589,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 4501
         }
       ]
@@ -619,7 +619,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 2547
         }
       ]
@@ -642,7 +642,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 2589
         }
       ]
@@ -679,7 +679,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 7524
         }
       ]
@@ -700,7 +700,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 7464
         }
       ]
@@ -730,7 +730,7 @@
       ],
       "sources": [
         {
-          "path": "native/op_db/schema/head.sql",
+          "path": "engine/crates/op_db/schema/head.sql",
           "line": 6663
         }
       ]
@@ -851,7 +851,7 @@
       "dot": "cyan",
       "title": "Not every column",
       "items": [
-        "Keys and the columns the docs name are shown; native/op_db/schema/head.sql has all 215 tables and every column",
+        "Keys and the columns the docs name are shown; engine/crates/op_db/schema/head.sql has all 215 tables and every column",
         "Every project-scoped table (entities, embedding_spaces, jobs, share_grants too) also carries project_id under row-level security; those links are not drawn"
       ]
     },

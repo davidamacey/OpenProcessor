@@ -1,4 +1,4 @@
-"""The Python frame engine is gone: one image engine, the Rust build in ``native/frame_engine/``.
+"""The Python frame engine is gone: one image engine, the Rust build in ``engine/crates/frame_engine/``.
 
 The guard keeps its paths, its imports, its launch command, its requirements file, the old name of
 the native image's folder and its one retired setting out of the tracked tree (plan 17, N3).
@@ -27,7 +27,7 @@ _RETIRED_SETTING_HOMES = (
     'src/config/retired_env.py',
     'scripts/lib/retired_env.sh',
     'contracts/json/retired_env.json',
-    'native/',
+    'engine/',
     'tests/native/test_native_process.py',
     'tests/compose/test_n0_bed.py',
     'tests/test_env_surface.py',  # the scan that leaves a refused name out of the settings

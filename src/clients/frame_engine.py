@@ -1,4 +1,4 @@
-"""The API's client of the frame engine (``native/frame_engine/``, protocol version 1).
+"""The API's client of the frame engine (``engine/crates/frame_engine/``, protocol version 1).
 
 One unary KServe v2 ``ModelInfer`` per image to the model ``frame_engine``
 (:mod:`src.domain.frame_engine_wire`), sent through an :class:`AsyncTritonPool` opened on the
@@ -83,7 +83,7 @@ MIN_TRY_SECONDS = 0.05
 RETRY_SLEEP = asyncio.sleep
 MIB = 1024 * 1024
 #: The API's channels to the engine, defined here and nowhere else (the engine's own server side is
-#: ``native/frame_engine/src/front/mod.rs`` holds the engine's side; the two must agree. gRPC keepalive guide and the C-core keepalive document
+#: ``engine/crates/frame_engine/src/front/mod.rs`` holds the engine's side; the two must agree. gRPC keepalive guide and the C-core keepalive document
 #: (https://github.com/grpc/grpc/blob/master/doc/keepalive.md): a client that pings while no call
 #: is in flight needs ``keepalive_permit_without_calls`` on the server too, and its
 #: ``keepalive_time_ms`` may not be below the server's

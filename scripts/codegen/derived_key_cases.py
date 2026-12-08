@@ -4,8 +4,8 @@
 Writes ``contracts/json/derived_key_cases.json``: boxes with their box id, crop variants and
 file names, the plain crop name of a detector's float pixel box (the name the engine gives at ingest), the table of thumbnail names with their long side and quality, and whole keys in the
 Rust store's form and in Python's. The answers are never typed here: ``src/domain/derived_keys.py``
-and ``src/domain/storage_keys.py`` are the definition, and ``native/frame_engine/src/photo/derived_files.rs``
-(and ``native/op_storage`` for the key) are held to them case by case.
+and ``src/domain/storage_keys.py`` are the definition, and ``engine/crates/frame_engine/src/photo/derived_files.rs``
+(and ``engine/crates/op_storage`` for the key) are held to them case by case.
 """
 
 from __future__ import annotations

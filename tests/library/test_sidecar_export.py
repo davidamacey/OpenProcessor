@@ -2,7 +2,7 @@
 chunks.
 
 The files themselves are written by ExifTool in the Rust front and read back with ``exiftool`` by
-the front's tests (``native/op_media/tests/sidecar_real.rs``, ``native/op_api/tests/front/
+the front's tests (``engine/crates/op_media/tests/sidecar_real.rs``, ``engine/crates/op_api/tests/front/
 photo_sidecar.rs``): Python never starts ExifTool, so the literals below are the ones those tests
 write and read back.
 """

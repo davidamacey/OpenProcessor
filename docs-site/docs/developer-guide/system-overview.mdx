@@ -6,7 +6,7 @@ title: System overview
 # System overview
 
 For developers. What the services are, how a request reaches the code that answers it, and where
-state lives. Every statement here is read from `docker-compose.yml`, `src/` and `native/`; the
+state lives. Every statement here is read from `docker-compose.yml`, `src/` and `engine/`; the
 diagrams are drawn from the same files. The other developer pages go one level deeper:
 [backend modules](./backend-modules.mdx), [the data model](./data-model.mdx), [the image
 engine](./image-engine.mdx), [the inference path](./inference-path.mdx),
@@ -28,7 +28,7 @@ mobile one.
 ```
 browser / phone / curl
    |  :4603
- api            Rust front (native/op_server, `op-server api`): answers /live, the photo upload
+ api            Rust front (engine/crates/op_server, `op-server api`): answers /live, the photo upload
    |            receiver and its internal photo-path listener; forwards every other request unchanged
    v
  api-py         FastAPI (src/main.py, uvicorn workers), port 4613 on the compose network, not published
@@ -38,10 +38,10 @@ browser / phone / curl
  postgres       the one datastore: record, control plane, vectors, events, job rows
 ```
 
-- **`api`** (`native/op_api`, `native/op_server`). The Rust front listens on `API_PORT` (4603). The
-  routes Rust owns are listed in `native/op_api/src/routes.rs`; today they are the probes, the upload
+- **`api`** (`engine/crates/op_api`, `engine/crates/op_server`). The Rust front listens on `API_PORT` (4603). The
+  routes Rust owns are listed in `engine/crates/op_api/src/routes.rs`; today they are the probes, the upload
   receiver (`op_ingest`) and the internal photo-path calls Python makes to put files in the store
-  (`native/op_api/src/photo_path/`). Everything else passes through `forward/` with body and event
+  (`engine/crates/op_api/src/photo_path/`). Everything else passes through `forward/` with body and event
   streams intact, so a client sees one API. Requests for `/internal/` and the Python metrics path are
   refused with 404 on the public listener.
 - **`api-py`**. The FastAPI app: `src/main.py` builds the app, `src/app/factory.py::create_app` mounts
@@ -58,8 +58,8 @@ browser / phone / curl
 | Role | Services | What they do |
 |---|---|---|
 | Model serving | `triton-server` (4600 HTTP, 4601 gRPC, 4602 metrics) | TensorRT plans of every model in `models/`; explicit model control; promote loads here |
-| Image engine | `frame-engine` (Rust, `native/frame_engine`) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, calls Triton as a client |
-| Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `native/video_engine`; built locally, never pushed (NVIDIA license) |
+| Image engine | `frame-engine` (Rust, `engine/crates/frame_engine`) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, calls Triton as a client |
+| Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `engine/video_engine`; built locally, never pushed (NVIDIA license) |
 | Control plane | `postgres`, `valkey`, `db-migrate`, `volumes-init` | PostgreSQL 18 with VectorChord; Valkey as the Celery broker and event wake-ups; Alembic once at start; the shared volumes populated once |
 | Workers | `jobs-worker`, `interactive-worker`, `periodic-worker`, `backup-worker`, `open-vocab-worker`, `library-worker`, `library-scan-worker`, `media-remux-worker`, `media-transcode-worker`, `media-analyse-worker`, `jobs-beat` | One Celery consumer per queue family, same API image; `jobs-beat` is the single scheduler. [Jobs and leases](./jobs-and-leases.mdx) |
 | Curation tier (profile `curation`) | `cluster-worker`, `curation-detection-worker`, `curation-vlm-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `curation-probe-worker` | The region cascade, VLM labeling, auto-label and assist loops, probes, clustering |
@@ -78,9 +78,9 @@ The full per-service table with ports and profiles is
 
 | State | Where | Notes |
 |---|---|---|
-| Everything relational: projects, classes, claims, item and photo state, jobs, users, shares, backup runs | PostgreSQL, schema head `0068_plate_line_search` | [The data model](./data-model.mdx); one dump at `native/op_db/schema/head.sql` |
+| Everything relational: projects, classes, claims, item and photo state, jobs, users, shares, backup runs | PostgreSQL, schema head `0068_plate_line_search` | [The data model](./data-model.mdx); one dump at `engine/crates/op_db/schema/head.sql` |
 | Vectors | `vec.v<lock_key>_<target>_<space>` tables, VectorChord `vchordrq` index | One table per embedding space |
-| Photo files | the store volume (`openprocessor-store`), or an S3 bucket | Keys are `store/projects/<n>/originals/<aa>/<sha256>`, derived files under `derived/`; rows hold keys, never absolute paths (`src/domain/storage_keys.py`, `native/op_storage/`) |
+| Photo files | the store volume (`openprocessor-store`), or an S3 bucket | Keys are `store/projects/<n>/originals/<aa>/<sha256>`, derived files under `derived/`; rows hold keys, never absolute paths (`src/domain/storage_keys.py`, `engine/crates/op_storage/`) |
 | Landing zone | the same file system as the store | Uploads land here, the engine reads them by key, then the original is kept |
 | Broker | Valkey | Carries only job ids; the truth is the `jobs` row |
 | Maintenance flag | `maintenance/state.json` on the state volume | One file every process reads; see [Backup and restore](./library-backup-dev.mdx) |
@@ -95,8 +95,8 @@ a datastore directly.
 | Language | Where | Why there |
 |---|---|---|
 | Python 3.12 | `src/`, `scripts/`, `docker/trainer`, `export/` | Routes, services, job handlers, ML tooling, the trainer |
-| Rust (edition 2024) | `native/` | The image engine, the API front, upload receiver, storage layer, job runner crate, the phone core |
-| C++ | `native/video_engine/` | DeepStream video pipeline |
+| Rust (edition 2024) | `engine/` | The image engine, the API front, upload receiver, storage layer, job runner crate, the phone core |
+| C++ | `engine/video_engine/` | DeepStream video pipeline |
 | TypeScript, Svelte | `frontend/`, `docs-site/` | Cropwright and this site |
 | Swift, Kotlin | `phone/ios/`, `phone/android/` | Phone shells over the Rust core |
 

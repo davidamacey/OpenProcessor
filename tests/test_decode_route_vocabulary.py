@@ -10,7 +10,7 @@ import pytest
 from src.domain.decode_route import CPU_REASONS, DECODE_ROUTES, PREP_STATUSES, check_route
 
 
-ENGINE_SRC = Path(__file__).resolve().parents[1] / 'native' / 'frame_engine' / 'src'
+ENGINE_SRC = Path(__file__).resolve().parents[1] / 'engine' / 'crates' / 'frame_engine' / 'src'
 #: The files whose non-test code gives a photo a status instead of pixels.
 STATUS_FILES = ('photo/mod.rs', 'photo/calls.rs', 'engine/gpu.rs', 'host/mod.rs', 'photo/source.rs')
 

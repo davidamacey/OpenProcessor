@@ -121,8 +121,8 @@ To report a problem, use the list in [phone_device_testing.md](phone_device_test
 ### Layout
 
 ```text
-native/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client (all state and server calls)
-native/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else
+engine/crates/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client (all state and server calls)
+engine/crates/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else
 phone/ios/              SwiftUI app (project.yml for XcodeGen), scripts/, fastlane/
 phone/android/          Jetpack Compose app (Gradle), scripts/, fastlane/
 ```
@@ -152,7 +152,7 @@ call `build_core.sh`, which builds the Rust core for the targets; nothing else h
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
 scripts on a pull request or a push to main that touches `phone/ios/`, `phone/android/`, the phone core crates,
-`native/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
+`engine/Cargo.lock`, `contracts/` or the workflow. The core's cargo tests run once, in `ci.yml`'s `native` job.
 Neither workflow signs anything.
 
 ### Releasing

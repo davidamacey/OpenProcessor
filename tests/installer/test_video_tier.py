@@ -37,7 +37,7 @@ def _builds(shimmed: Shimmed) -> list[str]:
     [
         'docker/video-engine/Dockerfile',
         'docker/video-engine/entrypoint.sh',
-        'native/video_engine/CMakeLists.txt',
+        'engine/video_engine/CMakeLists.txt',
         'scripts/lib/source_roots.sh',
     ],
 )
@@ -54,7 +54,7 @@ def test_a_bundle_install_builds_the_engine_and_turns_analysis_on(shimmed: Shimm
     builds = _builds(shimmed)
     assert len(builds) == 1, builds
     assert '-f docker/video-engine/Dockerfile' in builds[0]
-    assert '--build-context engine_src=native/video_engine' in builds[0]
+    assert '--build-context engine_src=engine/video_engine' in builds[0]
     assert '--target runtime' in builds[0]
     assert '-t openprocessor-video-engine:local' in builds[0]
     # a local image is neither pulled nor held to images.lock

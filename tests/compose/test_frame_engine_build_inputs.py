@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-NATIVE = REPO_ROOT / 'native'
+NATIVE = REPO_ROOT / 'engine'
 DOCKERFILE = REPO_ROOT / 'docker' / 'frame-engine' / 'Dockerfile'
 ENGINE_CRATE = 'frame_engine'
 CONTRACT_FILE = re.compile(r'contracts/json/([A-Za-z0-9_.-]+\.json)')
@@ -42,7 +42,7 @@ def _path_dependencies(crate: Path) -> list[Path]:
 
 def _engine_crates() -> set[Path]:
     seen: set[Path] = set()
-    todo = [(NATIVE / ENGINE_CRATE).resolve()]
+    todo = [(NATIVE / 'crates' / ENGINE_CRATE).resolve()]
     while todo:
         crate = todo.pop()
         if crate not in seen:

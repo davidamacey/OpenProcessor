@@ -6,7 +6,7 @@ Sends every photo of ``--list`` to the engine at ``--url`` with the plan ``inges
 builds (the default policy: detect, the frame vector, a vector and a JPEG for every box), through
 the API's own client (``src.clients.frame_engine.process``), and writes one JSON object per line
 to ``--out``: a header with the plan text, then ``{"path": ..., "expected": ...}`` where
-``expected`` is the shape of ``native/op_engine_client/tests/goldens/answers.json``
+``expected`` is the shape of ``engine/crates/op_engine_client/tests/goldens/answers.json``
 (``summarise`` below). The ignored test ``native_engine`` of
 ``op_engine_client`` replays the list through the Rust client and compares field by field.
 

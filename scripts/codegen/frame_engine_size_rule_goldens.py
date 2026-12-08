@@ -1,6 +1,6 @@
 """The size rule of the frame engine, as an independent oracle, and the goldens it rewrites.
 
-``native/frame_engine/tests/golden/jpeg_header.json`` and ``host/cases.json`` were written by the
+``engine/crates/frame_engine/tests/golden/jpeg_header.json`` and ``host/cases.json`` were written by the
 Python engine's functions (deleted with it) and are otherwise frozen. What changed since is the size rule of
 ``docs/design/large_photo_decode_plan.md`` section 5, and only that: a baseline JPEG above the
 frame cap is routed ``cpu_over_cap`` (it is decoded reduced on the host, no longer refused), and the
@@ -28,7 +28,9 @@ import sys
 from pathlib import Path
 
 
-GOLDEN_DIR = Path(__file__).resolve().parents[2] / 'native' / 'frame_engine' / 'tests' / 'golden'
+GOLDEN_DIR = (
+    Path(__file__).resolve().parents[2] / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden'
+)
 JPEG_HEADER = GOLDEN_DIR / 'jpeg_header.json'
 HOST_DIR = GOLDEN_DIR / 'host'
 HOST_CASES = HOST_DIR / 'cases.json'

@@ -1,6 +1,6 @@
 # Video engine image
 
-The video engine (`native/video_engine/`, C++ on DeepStream 9.2 Service Maker) analyses many videos at
+The video engine (`engine/video_engine/`, C++ on DeepStream 9.2 Service Maker) analyses many videos at
 once on one card and streams each video's stills, boxes and ended tracks back over gRPC. This folder
 holds its image: `Dockerfile` (stages `build`, `test`, `runtime`) and `entrypoint.sh`.
 
@@ -16,7 +16,7 @@ From the repository root:
 ```bash
 make video-engine-image                       # compose build of video-engine-0 (the dev overlay holds the build)
 
-docker build -f docker/video-engine/Dockerfile --build-context engine_src=native/video_engine \
+docker build -f docker/video-engine/Dockerfile --build-context engine_src=engine/video_engine \
   --target test -t op-video-engine-test:local docker/video-engine      # the unit tests (no GPU)
 ```
 

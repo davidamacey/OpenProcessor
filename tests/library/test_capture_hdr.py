@@ -1,8 +1,8 @@
 """The server knows which photos are HDR: the kind read from the tags (offline), carried by the capture row
 and served by the photo's info (database tier, pending the wave run).
 
-The dumps in ``native/op_media/tests/fixtures/exiftool/hdr_dumps.json`` are what ExifTool printed for public
-sample files (never the images); the Rust reader is held to the same file by ``native/op_media/tests/capture_hdr.rs``.
+The dumps in ``engine/crates/op_media/tests/fixtures/exiftool/hdr_dumps.json`` are what ExifTool printed for public
+sample files (never the images); the Rust reader is held to the same file by ``engine/crates/op_media/tests/capture_hdr.rs``.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 DUMPS = json.loads(
     (
         Path(__file__).resolve().parents[2]
-        / 'native/op_media/tests/fixtures/exiftool/hdr_dumps.json'
+        / 'engine/crates/op_media/tests/fixtures/exiftool/hdr_dumps.json'
     ).read_text()
 )['cases']
 JPEG = {'File:MIMEType': 'image/jpeg'}

@@ -6,7 +6,7 @@
 # repository root, with the engine source as a named context:
 #
 #   docker build -f docker/video-engine/Dockerfile \
-#     --build-context engine_src=native/video_engine --target <build|test|runtime> \
+#     --build-context engine_src=engine/video_engine --target <build|test|runtime> \
 #     -t op-video-engine-<stage>:<tag> docker/video-engine
 #
 # Stages (names fixed; the runtime stage copies exactly the /out/ paths below):
@@ -66,7 +66,7 @@ FROM ${DS_BASE} AS runtime
 # with no allow-list: the compilers and cmake (nothing compiles here); linux-libc-dev, the kernel
 # headers (39 CRITICAL, dpkg-purged past libc6-dev's dependency because `apt-get purge --auto-remove`
 # of the -dev chain would also pull GStreamer runtime libraries); the samples/ tree (NVIDIA demo
-# .onnx models; the engine's configs are copied from native/video_engine/configs, none read samples/);
+# .onnx models; the engine's configs are copied from engine/video_engine/configs, none read samples/);
 # Nsight Systems CLI (a profiler with a Go binary carrying a stdlib CVE); the Python packages of the
 # base's Triton tooling the C++ engine never imports (fastapi and starlette, virtualenv with its
 # python-discovery and filelock, setuptools with its vendored wheel and jaraco.context); apt and its

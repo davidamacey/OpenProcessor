@@ -1,7 +1,7 @@
 """The names of camera RAW files: the files that may be a RAW, which the front then decides by content.
 
 A name is only a candidate. ExifTool's ``File:FileType`` of the content decides whether a file is a
-camera RAW (``native/op_media/src/preview.rs``, ``raw_preview`` call): a ``.TIF`` of a Phase One back
+camera RAW (``engine/crates/op_media/src/preview.rs``, ``raw_preview`` call): a ``.TIF`` of a Phase One back
 is an ``IIQ`` and a plain TIFF is none. The suffixes (the table's ``raw`` rows, ``examples/formats/accepted.tsv``) are the lower-case
 ``FileType`` names of ExifTool's camera RAW formats (https://exiftool.org/#supported), so a file the list misses is a file
 the library never lists, and a name the list has that ExifTool refuses is reported by name.

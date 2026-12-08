@@ -1,5 +1,5 @@
 """A fake ``VideoEngine`` gRPC server on a Unix socket: it plays a recorded stream of events, can
-abort, stall or refuse, and records what it was asked. The stand-in for ``native/video_engine/`` in
+abort, stall or refuse, and records what it was asked. The stand-in for ``engine/video_engine/`` in
 the client and job tests (as ``docker/test/fake_triton.py`` stands in for Triton). Every wait in it
 is bounded."""
 

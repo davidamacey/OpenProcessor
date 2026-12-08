@@ -142,7 +142,7 @@ def ingest(
     """Ingest the named photos through ``/ingest/batch``; returns how many it stored or knew as
     duplicates, and appends the ids of those photos to ``image_ids``.
 
-    The answer (``batch_answer``, ``native/op_ingest/src/upload/core.rs``) carries counts
+    The answer (``batch_answer``, ``engine/crates/op_ingest/src/upload/core.rs``) carries counts
     (``processed``, ``duplicates``) and the ids of failures only, so each photo is sent with its
     file name as its own ``image_id`` and a photo not in ``error_details`` has that id."""
     done = 0

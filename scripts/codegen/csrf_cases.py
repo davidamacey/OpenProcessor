@@ -4,7 +4,7 @@
 Writes ``contracts/json/csrf_cases.json``: a request (method, the two headers the rule reads, whether
 it carries the session cookie, whether it is a public sign-in POST) and whether the rule lets it proceed.
 The Rust front's upload pair forwards ``Origin``, ``Sec-Fetch-Site`` and ``Cookie`` and applies the same
-rule; ``native/op_api`` is held to this file case by case. The allowed origins are fixed here (the product's
+rule; ``engine/crates/op_api`` is held to this file case by case. The allowed origins are fixed here (the product's
 own loopback ports and one public origin), so the file does not depend on a server's settings.
 """
 

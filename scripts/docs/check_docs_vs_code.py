@@ -88,7 +88,7 @@ _FRONT_ROUTES = tuple(
 
 _CODE_ENV_ROOTS = (
     'src',
-    'native/frame_engine/src',
+    'engine/crates/frame_engine/src',
     'scripts',
     'docker',
     'openprocessor',

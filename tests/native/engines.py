@@ -2,7 +2,7 @@
 
 :class:`RustEngine` starts the release binary ``op-frame-engine --pipeline stub`` on free ports.
 A photo whose bytes start with ``stub:`` is a list of ``key=value`` words (``fail=``, ``hold_ms=``,
-``stage=``, ``status=``; ``native/frame_engine/src/stub.rs``), so one case makes the engine fail,
+``stage=``, ``status=``; ``engine/crates/frame_engine/src/stub.rs``), so one case makes the engine fail,
 hold a request or refuse a photo.
 """
 
@@ -32,7 +32,7 @@ from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 
 
 ROOT = Path(__file__).resolve().parents[2]
-TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native' / 'target'))
+TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'engine' / 'target'))
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 15.0
 DETECTIONS = 2
@@ -46,7 +46,7 @@ def build_binary(package: str = 'frame_engine', binary: str = 'op-frame-engine')
     if Path(cargo).exists():
         done = subprocess.run(  # fixed argument list, no shell
             [cargo, 'build', '--release', '--locked', '-p', package],
-            cwd=ROOT / 'native',  # rustup picks the toolchain from native/rust-toolchain.toml here
+            cwd=ROOT / 'engine',  # rustup picks the toolchain from engine/rust-toolchain.toml here
             capture_output=True, text=True, timeout=1800, check=False,
         )  # fmt: skip
         if done.returncode != 0:
@@ -157,7 +157,7 @@ def _detect_tensors(input_size: int) -> dict[str, Any]:
 
 
 def _ocr_quad() -> np.ndarray:
-    """The stub's quad per OCR line (``ocr_quads`` in ``native/frame_engine/src/stub.rs``): the 10% to
+    """The stub's quad per OCR line (``ocr_quads`` in ``engine/crates/frame_engine/src/stub.rs``): the 10% to
     90% rectangle of the stub frame in frame pixels, corners clockwise from the top left, in f32."""
     w, h = (np.float32(v) for v in STUB_SIZE)
     lo, hi = np.float32(0.1), np.float32(0.9)
@@ -165,7 +165,7 @@ def _ocr_quad() -> np.ndarray:
 
 
 def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
-    """The tensors the stub gives for ``plan`` (``native/frame_engine/src/stub.rs``): ``rows`` is the
+    """The tensors the stub gives for ``plan`` (``engine/crates/frame_engine/src/stub.rs``): ``rows`` is the
     number of stored boxes, or the two detections; arrays, and lists of bytes for BYTES."""
     n, d = rows, DETECTIONS
     detect = _detect_tensors(plan.detector.input_size) if plan.detector is not None else {}
@@ -203,7 +203,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
     return out
 
 
-#: SCRFD's landmarks inside its box (``TEMPLATE`` in ``native/frame_engine/src/branches/faces/region.rs``).
+#: SCRFD's landmarks inside its box (``TEMPLATE`` in ``engine/crates/frame_engine/src/branches/faces/region.rs``).
 _FACE_TEMPLATE = [(0.264, 0.387), (0.708, 0.382), (0.483, 0.577), (0.323, 0.753), (0.671, 0.749)]
 
 

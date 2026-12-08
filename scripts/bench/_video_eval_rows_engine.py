@@ -396,7 +396,7 @@ def row_licence(ctx: Ctx) -> list[dict[str, Any]]:
 
     After it (``--licence-yes``): the LICENSE file and the ATTRIBUTION line are there. ``--measurements`` carries
     ``image_pushed`` (a count from ``docker manifest inspect`` of the public repository; the coordinator writes it)."""
-    folder = ctx.repo_root / 'native' / 'video_engine'
+    folder = ctx.repo_root / 'engine' / 'video_engine'
     licences = [p for p in folder.glob('LICENSE*') if p.is_file()] if folder.is_dir() else []
     attributed = 'video engine' in (ctx.repo_root / 'ATTRIBUTION.md').read_text().lower()
     if ctx.licence_yes:

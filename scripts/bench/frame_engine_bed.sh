@@ -10,7 +10,7 @@
 : "${GPU_INDEX:=}"
 : "${GPU_BUS_ID:=}"
 : "${PY:=${REPO:-.}/.venv/bin/python}"
-: "${LOADGEN:=${CARGO_TARGET_DIR:-${REPO:-.}/native/target}/release/op-fe-loadgen}"
+: "${LOADGEN:=${CARGO_TARGET_DIR:-${REPO:-.}/engine/target}/release/op-fe-loadgen}"
 : "${SERVER_URL:=127.0.0.1:4620}"
 : "${NATIVE_URL:=127.0.0.1:4621}"
 : "${PYTHON_URL:=127.0.0.1:4622}"

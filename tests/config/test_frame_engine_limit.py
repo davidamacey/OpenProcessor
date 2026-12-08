@@ -1,5 +1,5 @@
 """The file limit the API names in a refusal is the one the engine applies: same variable, same default
-and the same range as ``native/frame_engine/src/settings.rs``."""
+and the same range as ``engine/crates/frame_engine/src/settings.rs``."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from src.config import frame_engine
 from src.config.env import EnvError
 
 
-SETTINGS_RS = Path(__file__).resolve().parents[2] / 'native/frame_engine/src/settings.rs'
+SETTINGS_RS = Path(__file__).resolve().parents[2] / 'engine/crates/frame_engine/src/settings.rs'
 
 
 def test_the_default_and_the_range_are_the_engines_own() -> None:

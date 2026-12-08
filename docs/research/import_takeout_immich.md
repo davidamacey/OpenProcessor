@@ -178,7 +178,7 @@ is listed and ignored.
 | Copies across folders | A photo appears in its `Photos from YYYY` folder and in every album folder it is in (Ente; FolioSort) | Byte-equal copies are one photo: ingest already drops a second file with equal bytes as `duplicate` (`INTERFACE.md` fact 2). Album membership is the union over the folders where a copy occurs; `Photos from YYYY` is not an album. If the copies' JSON differ, take the one in the year folder and report the difference |
 | Split archives | JSON and media may sit in different archives (Ente; gphotos-fixer) | Unpack all archives into one tree before matching; refuse to start when an archive named in the export is missing, and report files that stay unmatched |
 | Trash | A `Trash` or `Bin` folder can be present | Skipped, with a count in the report. `trashed: true` in a JSON is also skipped |
-| Wrong extension | google-photos-migrate fixes extensions with ExifTool | The engine decodes by content (`native/frame_engine/src/host/formats.rs`), so a `.jpg` that is a HEIC still decodes; no rename |
+| Wrong extension | google-photos-migrate fixes extensions with ExifTool | The engine decodes by content (`engine/crates/frame_engine/src/host/formats.rs`), so a `.jpg` that is a HEIC still decodes; no rename |
 | File dates | Google: the download's file time may be new, the embedded time is the original | Never use the file's modification time as capture time |
 | Maintainers' caveats | "No guarantees on the correctness of the tools output" (GoogleTakeoutPhotoFixer); "won't be actively maintained" (google-photos-exif) | Report counts (matched, unmatched, skipped) so a person can judge the import |
 

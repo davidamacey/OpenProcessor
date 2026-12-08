@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the goldens of the reduced JPEG decode: ``native/frame_engine/tests/golden/scaled/``.
+"""Write the goldens of the reduced JPEG decode: ``engine/crates/frame_engine/tests/golden/scaled/``.
 
 A photo larger than the frame cap is decoded once at a fraction of the table TurboJPEG reports
 (``docs/design/large_photo_decode_plan.md`` sections 5 and 13). Three small JPEGs made here with
@@ -32,7 +32,7 @@ from PIL import Image, ImageFilter, ImageOps
 
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'scaled'
+OUT = ROOT / 'engine' / 'crates' / 'frame_engine' / 'tests' / 'golden' / 'scaled'
 #: Scales ``Image.draft`` can make, and the ones it cannot (the ladder of the engine's scale.rs).
 DRAFT_SCALES = ((1, 2), (1, 4))
 AREA_SCALES = ((7, 8), (3, 4), (5, 8), (3, 8))

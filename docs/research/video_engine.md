@@ -24,7 +24,7 @@ marks unconfirmed hold, and what does the licence of the pinned image allow?
 | Tracker | NVIDIA's sample `config_tracker_NvDCF_perf.yml`; for the ReID check the sample `config_tracker_NvDCF_accuracy.yml` with NVIDIA's ReIdentificationNet ONNX (NGC `nvidia/tao/reidentificationnet:deployable_v1.2`, SHA-256 checked against NGC's listing) and `outputReidTensor: 1` |
 | Mux | new `nvstreammux` (switched on by the environment variable the plugin page names), adaptive batching, `max-same-source-frames=1`, `drop-pipeline-eos=1`, no per-source scaling ([nvstreammux New](https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvstreammux2.html)) |
 | Stills | `nvds_obj_enc_process` with `isFrame=1` on the sink pad, JPEG quality 85, one still per 1 to 5 s of media per source, as the `deepstream-image-meta-test` sample in the image does |
-| Spike | out of tree, in the private research bundle (about 600 lines of C++ plus scripts); lane L-VE1a brings the code into `native/video_engine/` |
+| Spike | out of tree, in the private research bundle (about 600 lines of C++ plus scripts); lane L-VE1a brings the code into `engine/video_engine/` |
 | Container | one long-lived container on GPU 2 (`--gpus device=2`, `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`), every run through `docker exec` under a shared GPU lock |
 
 ## Method

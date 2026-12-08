@@ -27,8 +27,8 @@ FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcf
 ENV RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
-COPY native /repo/native
-# the table of accepted file types `op_config` embeds (`native/op_config/src/formats.rs`)
+COPY engine /repo/engine
+# the table of accepted file types `op_config` embeds (`engine/crates/op_config/src/formats.rs`)
 COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # the contract files the binary embeds (the retired-variable list, the QuickTime per-make time
 # table, the maintenance-mode rules), from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out
@@ -47,9 +47,9 @@ COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenanc
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server,target=/repo/native/target,sharing=locked \
-    cargo build --release --locked --manifest-path native/Cargo.toml -p op_server \
-    && install -D native/target/release/op-server /out/op-server
+    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server,target=/repo/engine/target,sharing=locked \
+    cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server \
+    && install -D engine/target/release/op-server /out/op-server
 
 # -- Stage 2: runtime -------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0

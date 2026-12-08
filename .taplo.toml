@@ -1,5 +1,5 @@
 include = ["**/*.toml"]
-exclude = ["**/target/**", "**/node_modules/**", "**/.venv/**", "**/venv/**", "native/frame_engine/tests/golden/**"]
+exclude = ["**/target/**", "**/node_modules/**", "**/.venv/**", "**/venv/**", "engine/crates/frame_engine/tests/golden/**"]
 
 [formatting]
 column_width = 120
