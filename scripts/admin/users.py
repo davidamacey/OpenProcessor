@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from src.config.accounts import is_loopback_address
+from src.config.curation_accessors import base_curation_config
 from src.config.env import env_optional_str
 from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
 from src.domain.access import USER_STATES
@@ -67,11 +68,11 @@ def _refused(exc: AccountRefusalError, what: str) -> int:
 def _api_redeem_steps(api_url: str, token: str) -> list[str]:
     """What to run to redeem ``token`` against the install's own API when no page serves the link.
 
-    The setup routes are public (``GET`` and ``POST /curation/auth/setup/{token}``, ``/password``); the
+    The setup routes are public (``GET`` and ``POST {api_prefix}/auth/setup/{token}``, ``/password``); the
     cross-site rule wants the API's own origin on a non-browser POST (``src/core/csrf.py``).
     """
     api = api_url.rstrip('/')
-    route = f'{api}/curation/auth/setup/{token}'
+    route = f'{api}{base_curation_config().api_prefix.rstrip("/")}/auth/setup/{token}'
     body = '{"password": "CHOOSE_A_PASSWORD", "email": "you@example.test", "display_name": "Owner"}'
     beyond_here = not is_loopback_address(urlsplit(api).hostname or '')
     notes = (

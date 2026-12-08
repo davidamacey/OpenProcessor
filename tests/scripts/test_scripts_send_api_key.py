@@ -188,6 +188,8 @@ NO_PERSON_KEY = {
     'scripts/bench/_accounts_rows_creds.py': 'the accounts kit signs people in itself (EK13)',
     'scripts/bench/phone_eval.py': 'sends the phone key of --key-file, the credential the phone rows act as',
     'scripts/bench/suite_probes.py': 'takes the client its caller made with the key',
+    'scripts/admin/users.py': 'reads the database; its curl lines for the public setup routes take no key',
+    'scripts/lib/cli_core.sh': 'names the port only, in the address the setup link tells a person to open',
     'scripts/validation/validate_models_lib.py': 'holds api_post, which sends the key',
 }
 
