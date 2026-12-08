@@ -117,10 +117,14 @@ _PERSONS = text(
     'SELECT entity_key, name IS NOT NULL AS named, merged_into FROM entity_state '
     "WHERE project_id = :p AND kind = 'person'"
 )
-# Whether the project has a person that is not merged away (ix_entity_state_list on project and kind).
+# A person of the project that is not merged away, if there is one. It is read in the order of
+# ix_entity_state_list (project, kind, member_count DESC, entity_key) so that the first row is the first
+# index entry and the planner never prices a scan of the table against it (a bare EXISTS looked cheaper
+# as a sequential scan on a small table).
 _ANY_PERSON = text(
-    'SELECT EXISTS (SELECT 1 FROM entity_state '
-    "WHERE project_id = :p AND kind = 'person' AND merged_into IS NULL)"
+    'SELECT 1 FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person' AND merged_into IS NULL "
+    'ORDER BY member_count DESC, entity_key LIMIT 1'
 )
 # The persons whose "forget this person" is running (ix_erasure_jobs_project_id).
 _UNDER_FORGET = text(
@@ -312,7 +316,7 @@ async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
 
 async def has_persons(session: AsyncSession, project: uuid.UUID) -> bool:
     """Whether the project has at least one person (one that is not merged into another)."""
-    return bool((await session.execute(_ANY_PERSON, {'p': project})).scalar_one())
+    return (await session.execute(_ANY_PERSON, {'p': project})).first() is not None
 
 
 async def persons_under_forget(session: AsyncSession, project: uuid.UUID) -> set[int]:
