@@ -25,6 +25,7 @@ from src.services.curation.derived_files import DerivedBusyError
 from src.services.curation.item_selection import ItemSelection, filter_where
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.region_text_read import PairReading
+from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
@@ -88,10 +89,11 @@ class _Ctx:
         return _Session()
 
     async def client(self, name: str) -> object:
-        assert name == job.ENGINE_CLIENT
-        return self.pool
+        assert name in {job.ENGINE_CLIENT, TRITON_CLIENT}
+        return self.pool if name == job.ENGINE_CLIENT else self.triton
 
     pool: object = field(default_factory=object)
+    triton: object = field(default_factory=object)
 
     def cancelled(self) -> bool:
         return self.cancel
@@ -128,6 +130,7 @@ class _World:
     opened: list[dict[str, Any]] = field(default_factory=list)
     finished: list[dict[str, int]] = field(default_factory=list)
     pool_seen: list[object] = field(default_factory=list)
+    triton_seen: list[object] = field(default_factory=list)
     locked: list[list[int]] = field(default_factory=list)
     mode: str = 'any'
     profile: Any = field(
@@ -195,6 +198,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     async def read(ocr: object, cuts: Any, region: tuple[float, ...], profile_: Any) -> Any:
         w.pool_seen.append(AppResources.frame_engine_pool)
+        w.triton_seen.append(AppResources.async_triton_pool)
         w.reads.append(region)
         if w.raises is not None:
             raise w.raises
@@ -229,6 +233,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(item_cuts, 'crop_store_keys', keys)
     monkeypatch.setattr(item_cuts, 'derived_bytes', lambda _key: b'jpeg')
     monkeypatch.setattr(AppResources, 'frame_engine_pool', None)
+    monkeypatch.setattr(AppResources, 'async_triton_pool', None)
     return w
 
 
@@ -366,7 +371,9 @@ async def test_the_job_sets_the_engine_pool_for_its_reads_and_resets_it(world: _
     await job.run_reread_job(ctx)  # type: ignore[arg-type]
 
     assert world.pool_seen == [ctx.pool]
+    assert world.triton_seen == [ctx.triton], 'the job loads models through its own Triton pool'
     assert AppResources.frame_engine_pool is None
+    assert AppResources.async_triton_pool is None
 
 
 @pytest.mark.asyncio
