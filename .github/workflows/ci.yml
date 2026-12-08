@@ -244,7 +244,10 @@ jobs:
           path: ~/.cache/op-test-weights
           key: op-test-weights-${{ hashFiles('requirements-test.txt', 'tests/_ultralytics_weights.py') }}-${{ env.YOLOV5_COMMIT }}
 
+      # The script imports src.utils.http_download; run as a file it has only tests/ on sys.path.
       - name: Fetch the weights (sha256-checked)
+        env:
+          PYTHONPATH: .
         run: python tests/_ultralytics_weights.py fetch
 
       - name: Export the original YOLOv5 ONNX files (official export.py, separate venv)
