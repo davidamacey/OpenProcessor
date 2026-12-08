@@ -79,6 +79,9 @@ x-media-env: &media-env
   OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
   OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
   OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+  # The front's internal listener (never published): a media task that reads or erases a photo's derived
+  # files calls it, and every Celery worker of the app has it (tests/compose/test_photo_path_consumers.py).
+  OP_PHOTO_PATH_URL: http://api:8001
   # The media workers have no env_file: the media settings reach them here, or they would run on defaults.
   OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
   OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
@@ -1214,6 +1217,9 @@ services:
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
       - OP_TRITON_HTTP_URL=http://triton-server:8000
+      # The front's internal listener (never published): share_sweep and library_zip_expire erase zips, backup_maintenance
+      # and the upload sweeps reach photo paths and derived files through it.
+      - OP_PHOTO_PATH_URL=http://api:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1534,6 +1540,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The front's internal listener (never published): the worker app's photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1931,8 +1939,6 @@ services:
     command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
     environment:
       <<: *media-env
-      # The front's internal listener (never published): the photo calls a crop on a miss makes.
-      OP_PHOTO_PATH_URL: http://api:8001
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
