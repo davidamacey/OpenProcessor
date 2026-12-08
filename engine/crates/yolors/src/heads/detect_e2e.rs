@@ -148,6 +148,7 @@ fn decode_step(
     let keys = |n: usize| n.div_ceil(TOPK_CHUNK) * k * 2;
     let buffers = DecodeBuffers {
         best: lw.buffer(anchors, 1),
+        best_index: lw.buffer(anchors, 1),
         sel1: lw.buffer(2 * k, 1),
         cand: lw.buffer(k * nc, 1),
         sel2: lw.buffer(2 * k, 1),

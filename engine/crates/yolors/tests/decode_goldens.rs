@@ -41,6 +41,7 @@ fn program(nc: usize, anchors: usize, k: usize, levels: Levels) -> Program {
         buffer(2 * k, 1),
         buffer(k, 6),
         buffer(2, 1),
+        buffer(anchors, 1),
     ];
     let id = |i: u32| BufferId(i);
     let decode = Decode {
@@ -52,6 +53,7 @@ fn program(nc: usize, anchors: usize, k: usize, levels: Levels) -> Program {
         levels,
         buffers: DecodeBuffers {
             best: id(2),
+            best_index: id(8),
             sel1: id(3),
             cand: id(4),
             sel2: id(5),
