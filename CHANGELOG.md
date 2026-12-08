@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- **`./openprocessor user setup-link` says so when the owner has already set up.** It used to make a new link for an owner who had a password. It now makes none, says the install owner has already set up and points to `./openprocessor user reset-link EMAIL` for a lost password or passkey (exit status 1), as the installer's closing message already does.
+
 ### Added
 
 - **Owner setup requires an email, with a password or a passkey.** A setup link whose email is still editable now refuses a missing email with 422 `email_required` on both `/auth/setup/{token}/password` and `/auth/setup/{token}/passkey/verify` (which takes `display_name` and `email`; an email another person holds answers 409 `email_taken`), and a refused setup no longer spends the link. The terminal setup link (`user create`, `user reset`) names this install's own web app, or `OP_PUBLIC_URL`, and never port 5184 when no web app runs. `backup now` and the other backup commands through the API need an admin-scope API key, now said in the docs.

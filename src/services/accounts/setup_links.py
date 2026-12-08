@@ -117,11 +117,16 @@ async def _queue(session: AsyncSession, user_key: int, token: str, *, reset: boo
     )
 
 
+class OwnerAlreadySetUpError(Exception):
+    """The install owner has already set up; their way back is a reset link made for their email."""
+
+
 async def issue_from_terminal(email: str | None) -> tuple[UserRecord, IssuedLink] | None:
     """A new link for the owner (no ``email``) or for the person with that email, made on the server's
     terminal: the one way to the install owner's first link (the admin route refuses the owner). ``None``
     when no such person exists; 403 ``user_not_active`` for one who is disabled or being deleted. An earlier
-    unused link of theirs stops working."""
+    unused link of theirs stops working. Without an ``email`` the owner must still be waiting to set up:
+    one who has set up gets ``OwnerAlreadySetUpError`` and no link (a lost password is ``reset-link EMAIL``)."""
     async with credential_tx('terminal setup link') as session:
         user = (
             await accounts.owner_user(session)
@@ -132,6 +137,8 @@ async def issue_from_terminal(email: str | None) -> tuple[UserRecord, IssuedLink
             return None
         if user.state not in SETUP_STATES:
             raise AccountRefusalError(403, 'user_not_active')
+        if email is None and user.state != 'pending':
+            raise OwnerAlreadySetUpError
         link = await issue(
             session, user_key=user.user_key, context=audit.AuditContext(), now=sessions.utc_now()
         )

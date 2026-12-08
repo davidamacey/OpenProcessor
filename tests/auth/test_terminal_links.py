@@ -107,6 +107,24 @@ def test_a_second_link_ends_the_first(owner_world: World) -> None:
     assert [f['used_at'] is None for f in owner_world.flows] == [False, True]
 
 
+def test_setup_link_for_an_owner_who_has_set_up_says_so_and_makes_no_link(
+    owner_world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner_world.add_user(is_owner=True, state='active', role='admin', email='o@example.test')
+    assert script.main(['setup-link']) == 1
+    err = capsys.readouterr().err
+    assert 'already set up' in err
+    assert './openprocessor user reset-link EMAIL' in err
+    assert owner_world.flows == []
+    assert owner_world.kinds() == []
+
+
+def test_reset_link_still_serves_an_owner_who_has_set_up(owner_world: World) -> None:
+    owner_world.add_user(is_owner=True, state='active', role='admin', email='o@example.test')
+    assert script.main(['reset-link', 'o@example.test']) == 0
+    assert len(owner_world.flows) == 1
+
+
 def test_reset_link_serves_any_active_person_and_refuses_the_disabled(
     owner_world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
