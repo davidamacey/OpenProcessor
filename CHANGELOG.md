@@ -11,6 +11,11 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
+  the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights
