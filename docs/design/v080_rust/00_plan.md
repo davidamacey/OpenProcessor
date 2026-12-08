@@ -126,7 +126,7 @@ question 5 changes it; ported files keep their Apache-2.0 or MIT notice in `ATTR
 | `gpu_frame` (exists) | generic | nvJPEG decode lanes and encoder, frame pool, budget, `ModelCalls` trait. Loses `kernels.rs` (NVRTC) in phase 1 and `model_server.rs`, `model_server/`, `region.rs`, `slab.rs` at the switch | ours |
 | `gpu_video` | generic | NVDEC through `libloading` (`libnvcuvid`) into device NV12 slots; demux (`mp4-atom`, Annex-B) | new; the sibling has nothing here (its playback runs ffmpeg children) |
 | `gpu_track` | generic | Kalman, association, lifecycle with shadow tracking; NvSORT-, then NvDCF-equivalent | new; core from trackforge (MIT) or ultralytics/inference (AGPL) code |
-| `yolors` | model family | YOLO26, YOLO11 (detect; segment and pose heads gated, no product route), plate detector, promoted models, video detector; CLI `info|run|bench|parity|tune` | new; design in 01_lane_cards phase 2 |
+| `yolors` | model family | YOLO26 and YOLO11, all five Ultralytics tasks (detect, segment, pose, classify, OBB; the non-detect heads are built and parity-tested, no product route yet), plate detector, promoted models, video detector; CLI `info|run|bench|parity|tune` | new; design in 01_lane_cards phase 2 |
 | `faces_rs` | model family | SCRFD 10G and ArcFace IResNet-50 forwards (anchors, NMS, alignment stay in `frame_engine`) | new |
 | `vit_rs` | model family | PE-Core image 336 and 224 (one weight copy if W0/L0 hashes match), PE text, MobileCLIP2-S2 image and text, plate reader (CCT-S) | new; `ot-encoder` graph pattern, sam3rs PE blocks |
 | `ppocr_rs` | model family | PP-OCRv6 medium det (DB, shape buckets) and rec (SVTR); DB boxes, Clipper, CTC stay in `frame_engine` | new |
@@ -196,7 +196,7 @@ only as the measured arm of each family gate, and leaves with Triton at the swit
 |---|---|---|---|---|
 | PE image 336, PE crop 224 | about 58 % | 952 MiB (image) | `vit_rs`, one weight copy, two shape buckets | W0-M7 shows a ViT-L block more than the spread slower and one optimisation lane does not close it |
 | YOLO26 s (default and video detector), plate detector (YOLO26 n) | about 3 % | 2,470 MiB | `yolors` | Y-spike beyond 1.5x TensorRT at batch 8 **and** plan F photos/s below the spread after one optimisation lane |
-| YOLO11 s end2end, promoted models | per use | [U] | `yolors` | as YOLO26 |
+| YOLO11 s end2end, promoted models (any of the five tasks) | per use | [U] | `yolors` | as YOLO26 |
 | SCRFD 10G, ArcFace R50 | part of the 9 ms | 1,508 / 700 MiB | `faces_rs` | M1 attributes a large share and our conv loses |
 | MobileCLIP2-S2 image | per plan | 1,654 MiB | `vit_rs` | as PE |
 | PE text, MobileCLIP text | query path | [U] | `vit_rs` | none expected (batch 1 to 32, GEMM-bound) |
@@ -451,7 +451,8 @@ wrong answer):
 | Family | Ground truth | Agreement with v0.7.0 |
 |---|---|---|
 | Detection, promoted, plate detector | COCO val mAP 50-95 not below by more than 0.3 point | photos whose detections match (class, IoU 0.9) at least 0.98 |
-| Segment, pose heads (YOLO26) | COCO mask and keypoint mAP within 0.5 of upstream published | none (no product route) |
+| Segment, pose heads (YOLO26 and YOLO11) | COCO mask and keypoint mAP within 0.5 of upstream published | none (no product route) |
+| Classify, OBB heads (YOLO26 and YOLO11) | top-1 and top-5 on the public validation set equal to the Ultralytics oracle's (top-k sets equal); OBB keep sets equal to the oracle's with rotated IoU | none (no product route) |
 | Embeddings (PE, MobileCLIP) | retrieval recall@10 not below by more than the two-run difference | min cosine 0.999 per vector; a miss means no switch, never a silent mix |
 | Faces | LFW, CALFW, CPLFW, WIDER FACE AP not below by more than the two-run difference | boxes at IoU 0.9 at least 0.98; embedding min cosine 0.999 |
 | OCR | COCO-Text strict F1 not below by more than the two-run difference | identical text share at least 0.98 |
@@ -602,13 +603,15 @@ answer, except where marked **blocking**.
    *Answered 8 Dec 2026: recommendation taken.*
 
 17. **Promoted models of the v9, v10 and v12 families** (research Q8): native YOLO26 and YOLO11 (detect,
-    then segment and pose heads), v5u and v8 almost free; v9, v10 and v12 would lose serving when Triton
+    then segment, pose, classify and OBB heads), v5u and v8 almost free; v9, v10 and v12 would lose serving when Triton
     goes. Build their blocks in phase 4, refuse them with a clear reason, or keep `gpu_trt` for them.
     *Recommended: refuse with a reason until asked, since no shipped model uses them.* **Blocking for
     phase 5.**
    *Answered 8 Dec 2026: recommendation taken. Refuse v9, v10 and v12 promoted models with a clear reason.*
 
 **Owner answers of 8 Dec 2026:** all 17 questions take the recommendation. Q2 is yes (`cudakit` 0.3.0). Q17 is to refuse promoted v9, v10 and v12 models with a clear reason. Nothing is blocking now.
+
+**Owner decision of 8 Dec 2026 (yolors tasks):** `yolors` supports all five Ultralytics tasks (detect, segment, pose, classify, OBB) for both the YOLO26 and YOLO11 families. Classify is wanted because the owner will train classifiers on detection crops as a new feature. Segment, pose, classify and OBB are built and tested in the crate (phase 4, P4.1); making them product features (routes, UI) is a later, separate decision.
 
 **Decided here** (from the owner's direction of 6 to 8 Dec and standing rules; the owner may overrule):
 one crate per model family, `yolors` first (Q-N4, research Q5); PE right after the first detector (research

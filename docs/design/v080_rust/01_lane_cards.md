@@ -216,7 +216,7 @@ port its kernels (P2.3); otherwise P2.2 still builds the FP32 path and detection
 `end2end`, strides, input size, live module attributes), `arch/graph.rs` (flat op list; residual fused
 into the producing conv; concat as views), `arch/blocks/` (`conv`, `c2f`, `c3k`, `c3k2` incl. `attn=True`,
 `bottleneck`, `sppf`, `c2psa`, `psa_block`, `attention`), `heads/{detect_e2e,detect_dfl}.rs` (later
-`segment`, `pose`), `weights/` (mmap, hash check, OIHW to OHWI, channels padded to multiples of 8),
+`segment`, `pose`, `classify`, `obb`; phase 4), `weights/` (mmap, hash check, OIHW to OHWI, channels padded to multiples of 8),
 `plan/` (liveness and arena per batch and precision; `tune.rs` keyed without batch size), `exec/`
 (`Session`: one stream, arena and input slots at load, `lease_input(b)`, `run(b)` launches the captured
 graph, completion as an event, outputs `[B,300,6]` on device and in a pinned ring), `reference/` (FP32
@@ -231,11 +231,20 @@ uint8 with `v / 255.0` fused (yolo.cu `k_conv0`); K4 depthwise 3x3 (`k_dwconv`);
 flash-style (yolo.cu `k_attn`; sibling and sam3rs attention); K8 DFL decode (`k_softmax_ch`, `k_decode`);
 K9 one-to-one decode and two-stage top-k, ties to the lower index (new); K10 NMS as Ultralytics
 `NMSModel` exports it (score filter, top 1,500, its box scaling, class-agnostic IoU 0.7, first 300, zero
-pad; from `k_nms`); K11 mask assembly, keypoint decode (later); K12 INT8 conv (research). yolo.cu's
+pad; from `k_nms`); K11 mask assembly, keypoint decode (later); K12 INT8 conv (research); K13 classify head tail: global
+average pool, linear and softmax over channels (later; Ultralytics `nn/modules/head.py` `Classify.forward`: `Conv`
+1x1 to 1280 channels (K1), `AdaptiveAvgPool2d(1)`, `Dropout(p=0.0)` (identity at inference), `Linear`, then
+`softmax(1)` in inference and export mode; the `Conv` reuses K1); K14 OBB decode (later; `OBB.forward_head`: angle
+branch `cv4` per level, `(sigmoid - 0.25) * pi` for YOLO11 `OBB` and the raw angle for YOLO26 `OBB26`; `OBB.decode_bboxes`
+calls `utils/tal.py` `dist2rbox`, which rotates the ltrb distances by the angle into centre, width, height); K15 rotated
+NMS (later; `utils/nms.py` `nms_boxes(..., rotated=True)` runs `TorchNMS.fast_nms` with `utils/metrics.py`
+`batch_probiou` as the IoU, boxes as xywhr, class offset first; tie order and the `regularize_rboxes` step in
+`utils/ops.py` are read from the installed 8.4.220 source and pinned by the oracle). yolo.cu's
 measured rejections (two-pass im2col for stride 2, 64x256 tiles, `cp.async.ca`, `cuda::pipeline`) are not
 retried without new evidence.
 
 ### P2.1 Y0: converter and goldens
+- **Task note:** `model.json` records the task (detect, segment, pose, classify, obb); the spec refuses a task without a head.
 - **Goal:** `export/weights/yolo.py convert|verify` for `yolo26s.pt`, `yolo11s.pt`, the plate detector
   ONNX asset and one promoted public-data model; oracle outputs with module cut points.
 - **Files:** `export/weights/yolo.py`, `scripts/native_parity/oracle_ort.py --family yolo`, tests.
@@ -248,6 +257,7 @@ retried without new evidence.
 - **Done when:** converted manifests verified; goldens owed to wave 2.
 
 ### P2.2 Y1: FP32 path
+- **Task note:** `model.json` records the task; `arch/spec.rs` refuses a task that has no head built yet.
 - **Goal:** `engine/crates/yolors` with `arch`, `weights`, `plan`, `exec`, `reference`; K2, K3 (FP32), K4 to K9 in
   FP32; YOLO26 s and the plate detector.
 - **Inputs:** P1.2, P1.3, P2.1.
@@ -297,12 +307,20 @@ retried without new evidence.
 ## Phase 4: remaining families (parallel lanes)
 
 ### P4.1 Y4: YOLO family widened
-- **Goal:** YOLO11 head (K8, K10), promoted models (custom class counts, every scale), segment and pose
-  heads (K11), trainer promotion writes verified safetensors.
-- **Files:** `engine/crates/yolors/src/heads/{detect_dfl,segment,pose}.rs`, `docker/trainer/` promotion step,
-  `src/domain/model_families.py` only to refuse families outside native support per question 17.
-- **Tests (red):** NMS keep sets equal to the oracle's; promoted manifest round trip (train on public data,
-  convert, verify, serve: the serve part owed).
+- **Goal:** YOLO11 head (K8, K10), promoted models (custom class counts, every scale), all five tasks for
+  YOLO26 and YOLO11 (owner decision 8 Dec 2026): segment and pose heads (K11), classify (K13), OBB (K14, K15);
+  trainer promotion writes verified safetensors for every task, including cls and obb models. No product
+  route or UI for the non-detect tasks here; that is a later decision.
+- **Files:** `engine/crates/yolors/src/heads/{detect_dfl,segment,pose,classify,obb}.rs`, `docker/trainer/`
+  promotion step, `src/domain/model_families.py` only to refuse families outside native support per question 17.
+- **Tests (red):** NMS keep sets equal to the oracle's; classify top-k (indices and order) equal to the oracle's;
+  OBB keep sets equal to the oracle's with rotated IoU (`batch_probiou`); promoted manifest round trip (train on
+  public data, convert, verify, serve: the serve part owed).
+- **Owed, not built here (trainer):** `src/services/training/promote_job.py` records `task='detect'` and
+  `family='yolo26'` as fixed values, and `docker/trainer/` builds detection datasets (`images/` and `labels/`
+  boxes, `data.yaml`); no `task=classify` or `task=obb` path was found (no classification folder-per-class dataset
+  export, no oriented-box labels, no promotion of those tasks). Adding them is owed to the classifier-on-crops
+  feature and to whichever lane takes cls and obb promotion; P4.1 only makes the promotion step task-aware.
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
