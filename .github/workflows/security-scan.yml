@@ -170,6 +170,21 @@ jobs:
           sudo docker image prune --all --force
           df -h /
 
+      # The api and render stages copy /ffmpeg from the local ffmpeg-base image, which
+      # scripts/release/build_ffmpeg_base.sh builds in about 2 h and no registry publishes, so a hosted
+      # runner cannot pull it. Trivy reads the OS and language packages of the layers and does not
+      # analyse a static C binary, so the scan is the same with an empty stand-in of the same tag and
+      # layout (/ffmpeg, /COPYING.GPLv3). The tag is read from the Dockerfile so the two cannot drift.
+      - name: Stand in for the locally built ffmpeg-base image
+        if: steps.gate.outputs.run == 'true' && contains(fromJSON('["api", "library_render"]'), matrix.image)
+        run: |
+          ref="$(sed -n 's/^ARG FFMPEG_BASE_IMAGE=//p' Dockerfile)"
+          dir="$(mktemp -d)"
+          : > "$dir/ffmpeg"
+          : > "$dir/COPYING.GPLv3"
+          printf 'FROM scratch\nCOPY ffmpeg COPYING.GPLv3 /\n' > "$dir/Dockerfile"
+          docker build -t "$ref" "$dir"
+
       - name: Build image
         if: steps.gate.outputs.run == 'true'
         env:
