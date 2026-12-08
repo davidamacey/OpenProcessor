@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 bytes.workspace = true
 crossbeam-channel.workspace = true
-cudarc.workspace = true
+cudakit.workspace = true
 libloading.workspace = true
 prost.workspace = true
 tokio = { workspace = true, features = ["macros", "sync", "time"] }

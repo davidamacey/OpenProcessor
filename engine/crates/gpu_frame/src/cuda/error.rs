@@ -4,13 +4,13 @@
 
 use std::fmt;
 
-use cudarc::driver::result;
+use cudakit::cudarc::driver::result;
 
-pub use cudarc::driver::sys::CUresult;
+pub use cudakit::cudarc::driver::sys::CUresult;
 
 /// The codes after which the CUDA documentation says the process "must be terminated and
 /// relaunched" (runtime API `cudaError`, plan 17 section 1.3), as the driver API names them.
-/// Three such runtime codes have no `CUresult` in cudarc 0.19.10's CUDA 13.2 bindings and cannot
+/// Three such runtime codes have no `CUresult` in cudakit's cudarc 0.19.10 CUDA 12.4 bindings and cannot
 /// be returned through them: 226 `cudaErrorContained`, 721 `cudaErrorTensorMemoryLeak`, 810
 /// `cudaErrorMpsClientTerminated` (the test `sticky_codes_follow_the_runtime_documentation`).
 pub const STICKY: [CUresult; 10] = [
@@ -125,7 +125,7 @@ mod tests {
     /// (runtime code, runtime name, the driver's code): every `cudaError` whose documentation
     /// says the process must be terminated and relaunched
     /// (<https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__TYPES.html>, read
-    /// 2026-11-15). `None`: no `CUresult` in cudarc 0.19.10's CUDA 13.2 bindings, so the driver
+    /// 2026-11-15). `None`: no `CUresult` in cudakit's cudarc 0.19.10 CUDA 12.4 bindings, so the driver
     /// calls this crate makes cannot return it.
     const RUNTIME_STICKY: [(i32, &str, Option<&str>); 13] = [
         (226, "cudaErrorContained", None),
