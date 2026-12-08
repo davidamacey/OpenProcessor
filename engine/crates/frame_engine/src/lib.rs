@@ -20,6 +20,7 @@ pub mod kernels;
 pub mod lane_budget;
 pub mod memory;
 pub mod metrics;
+pub mod models;
 pub mod photo;
 pub mod pipeline;
 pub mod proto;
