@@ -650,6 +650,37 @@ async fn a_gone_model_server_fails_the_photo_and_asks_for_a_probe() {
 }
 
 #[tokio::test]
+async fn a_busy_model_fails_the_photo_as_an_overload_and_needs_no_probe() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "det".into(),
+            CallError::Overload {
+                retry_after: Duration::from_millis(50),
+                detail: "queue full".into(),
+            },
+        );
+    });
+    let failed = b.flow.process(photo(INGEST)).await.expect_err("overload");
+    let PipelineError::Overload(overload) = failed else {
+        panic!("a busy model is an overload, got {failed:?}");
+    };
+    assert_eq!(overload.cause, "model");
+    assert!(overload.detail.contains("queue full"), "{overload}");
+    assert_eq!(
+        b.fake.wakes.load(Ordering::SeqCst),
+        0,
+        "the server is alive: no health probe"
+    );
+    let text = b.flow.metrics.render();
+    assert!(
+        text.contains("model=\"det\",code=\"StatusCode.RESOURCE_EXHAUSTED\",reason=\"overload\""),
+        "{text}"
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
 async fn decode_and_kernel_faults_answer_as_the_python_engine_does() {
     let b = bed();
     b.fake.set(|s| s.refuse = Some("decoder"));

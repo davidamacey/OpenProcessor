@@ -69,6 +69,7 @@ impl Models {
             CallError::Deadline => "z:deadline".to_string(),
             CallError::Model { code, .. } => format!("z:model:{code}"),
             CallError::RegionUnknown(_) => "z:region_unknown".to_string(),
+            CallError::Overload { .. } => "z:overload".to_string(),
         })
     }
 

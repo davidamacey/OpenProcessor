@@ -1,7 +1,7 @@
 //! The model call, behind one interface (plan 17 sections 1.5 and 2.0): inputs are slices of the
 //! registered region, the answer is the named output tensors or a typed error. The model server
-//! over CUDA shared memory is the one filling (`model_server.rs`); an in-process runtime would be
-//! a second filling only if a measurement reopens decision 4.1, and the loser is then deleted.
+//! over CUDA shared memory is the filling here (`model_server.rs`); the in-process runtime is the
+//! other (`frame_engine::models`, v0.8.0 plan section 6.1), and the server's is deleted at the switch.
 //!
 //! A call's future owns nothing but borrows: the slices it reads stay with the caller, who
 //! releases them only after the future completed or was dropped (dropping it cancels the call).
@@ -74,6 +74,15 @@ pub enum CallError {
     },
     /// The server does not know the region and it could not be registered again.
     RegionUnknown(String),
+    /// The model's queue is full or the card is out of memory for the call: the engine is busy,
+    /// not broken, and the call may be retried after the hint (`RESOURCE_EXHAUSTED`). Only the
+    /// in-process filling answers it.
+    Overload {
+        /// When a retry may succeed.
+        retry_after: Duration,
+        /// What was full, for the answer's text.
+        detail: String,
+    },
 }
 
 impl CallError {
@@ -91,6 +100,14 @@ impl fmt::Display for CallError {
             Self::Deadline => write!(f, "no answer within the call's deadline"),
             Self::Model { code, message } => write!(f, "model error {code}: {message}"),
             Self::RegionUnknown(m) => write!(f, "region unknown to the model server: {m}"),
+            Self::Overload {
+                retry_after,
+                detail,
+            } => write!(
+                f,
+                "model overloaded: {detail} (retry after {} ms)",
+                retry_after.as_millis()
+            ),
         }
     }
 }
@@ -146,6 +163,15 @@ mod tests {
             .suspects_server()
         );
         assert!(!CallError::RegionUnknown("x".into()).suspects_server());
+        let busy = CallError::Overload {
+            retry_after: Duration::from_millis(40),
+            detail: "queue full".into(),
+        };
+        assert!(!busy.suspects_server(), "a busy model is not a gone one");
+        assert_eq!(
+            busy.to_string(),
+            "model overloaded: queue full (retry after 40 ms)"
+        );
     }
 
     /// A filling without a server, standing in for the model server in engine tests.
