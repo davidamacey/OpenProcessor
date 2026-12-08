@@ -6,11 +6,17 @@ title: Backup and restore (developers)
 # Backup, restore and maintenance mode, for developers
 
 Routers `backup.py` and `maintenance.py` (`src/routers/curation/`); services `src/services/backup/`
-(`restore.py`, `dump_restore.py`, `restore_files.py`, `post_restore.py`, `maintenance_writer.py`). The
-consumer of the `backup` queue is `backup-worker`; the terminal half is `scripts/backup/cli.py`.
+(`runs.py`, `manifest.py`, `sources.py`, `retention.py`, `schedule.py`, `verify.py`, `restore.py`,
+`dump_restore.py`, `swap.py`, `post_restore.py`, `reconcile.py`, `restore_files.py`, `restore_accounts.py`,
+`maintenance_writer.py`); the engine is restic 0.20.0, started only through `src/clients/restic.py` (a typed,
+bounded, fail-closed child process; credentials reach it as files, never argv). The consumer of the `backup`
+queue is `backup-worker`; the terminal half is `scripts/backup/cli.py` behind `./openprocessor backup ...`.
 Backup targets belong to the install, so these routes sit outside `/curation/projects/{project}`. Behavior in
 full: [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md),
-sections "Maintenance mode", "Backup targets" and "Backup from the server's terminal".
+sections "Maintenance mode", "Backup targets" and "Backup from the server's terminal". The user view is
+[Backup and restore](../operations/library-backup-restore.mdx).
+
+<ArchitectureDiagram id="backup-and-restore" title="Backup and restore flow" height={1050} />
 
 | Area | Routes |
 |---|---|
@@ -18,6 +24,71 @@ sections "Maintenance mode", "Backup targets" and "Backup from the server's term
 | Runs | `GET /curation/backup/targets/{target_id}/runs`; `POST .../run`; `POST .../verify` |
 | Restore | `GET /curation/backup/targets/{target_id}/restore_points`; `POST /curation/backup/restore`; `POST /curation/backup/restore/undo`; `POST /curation/backup/restore/discard_previous` |
 | Maintenance | `GET /curation/maintenance` |
+
+## What a backup holds
+
+A **target** (`backup_targets`) is a restic repository: a folder below `OP_BACKUP_DIR`, a NAS folder (overlay
+`docker-compose.backup-nas.yml`, refused unless the folder is a mounted share of its own), an `s3:` or `rest:`
+repository. It carries its schedule (a period of `every_hours` in its own time zone starting at
+`schedule_hour`; slots, not "older than N hours", so a nightly backup stays at its hour), retention counts
+(`keep_daily`, `keep_weekly`, `keep_monthly`), what to include (uploaded originals, state files, promoted models,
+install files, named sources) and how often to prove it (`verify_every_days`, a rotating `check_groups`). The
+database is always copied; `sources.py` lists the files: everything a person decided and everything that costs
+GPU time to make again, never thumbnails, crops, previews, the secrets folder or monitoring history, and never
+the built `*.plan` engines (made again from ONNX). A folder a target names is a promise: a missing one stops the
+run (`SourcesError`). A bucket store is protected by the bucket, not read here.
+
+## A backup run (`runs.py`, job kind in the exclusive group `backup`)
+
+1. `restic cat config`: a missing repository is `target_missing` (never initialised by a run), a wrong password
+   `wrong_password`, a local target with too little room `target_full`.
+2. **File pass A**: the included folders and files, tagged `op`, `run:<id>`, `files`.
+3. One `REPEATABLE READ` transaction exports its snapshot (`pg_export_snapshot()`) and reads the **manifest**
+   (`manifest.py`): the exact row count of every table and, per project, the count, bytes and a SHA-256 over the
+   sorted keys of the uploaded originals. It stays open, kept busy, until the last file pass is done.
+4. `pg_dump --snapshot=<id>` streams into `restic backup --stdin-from-command`, tagged `db`; a failed dump makes
+   no snapshot. The owner role's password reaches `pg_dump` through a `PGPASSFILE` in the job's scratch folder.
+5. **File pass B** with `--parent` pass A (only new files are read) and the manifest file.
+
+A restic exit 3 still wrote its snapshot: the run is `partial` only when every unreadable path is a file the
+manifest does not name or one erased inside the run, otherwise `failed` with `source_unreadable`. After a run,
+the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
+(`retention.py`: `restic forget --group-by host,paths --keep-* --prune`) and then the **reconcile**
+(`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
+index; a run is a restore point when it holds a dump and a later file pass.
+
+## Verify: prove it by restoring
+
+Job `backup_verify` (`verify.py`) reads the target's next share (`restic check --read-data-subset=n/t`), and
+when a restore test is due restores the run's dump into the scratch PostgreSQL `backup-verify-db` (never the
+live one), migrates it, counts every table against the manifest and hashes a 200-photo sample of originals (for
+a bucket store, asks for every original's presence). A pass sets `verified_at`. The scratch database and files
+are removed at the end, on a failure too.
+
+## Restore: prepare, then swap
+
+**Prepare** (`restore.py`, job `backup_restore`): refuse before anything is made (`restore_running`,
+`backup_queue_paused`, `pooler_in_path`, a confirmation that is not the point's `confirm_phrase`,
+`kept_database_exists`); set maintenance `read_only`; check free space against the manifest
+(`not_enough_space`); `restic dump` of the point's database to scratch and `pg_restore` into
+`<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
+this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
+(`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; write the
+journal and send `op.backup.swap`.
+
+**Swap** (`swap.py`): not a job, because a job's heartbeat loses its lease when the database goes away. A
+journal in `maintenance/state.json` outlives every service; each step reads `pg_database` and the journal,
+does only what is not done, then advances it, so the executor can be sent again after any crash: `offline`;
+drain requests and stop running work (`jobs_still_running` stops the restore); `ALLOW_CONNECTIONS false` and
+terminate other sessions; **one transaction on the cluster's `postgres` database that renames live to
+`<before>` and the restored database to the live name**; check; the **post-restore transaction**
+(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
+restore missing files from the point (never overwriting); `off`; the health report of every library. Before
+the rename a failure is taken back; after it the executor only goes forward and the beat tick
+`backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
+`postgres` database so it survives the swap. Undo and discard of the kept database are the job
+`backup_restore_finish`.
 
 ## Rules a change must keep
 

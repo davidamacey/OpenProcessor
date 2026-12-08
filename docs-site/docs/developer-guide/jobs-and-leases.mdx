@@ -1,0 +1,158 @@
+---
+sidebar_position: 7
+title: Jobs, leases and queues
+---
+
+# Jobs, leases and queues
+
+How long-running work is run, kept alive and recovered. The operator view (queues, workers, what to watch)
+is [Jobs, queues and recovery](../operations/jobs.mdx) and [Workers and heartbeats](../operations/workers.mdx);
+this page is the mechanism and the rules for adding a kind. The design documents are
+`docs/design/v070_rebuild/02b_jobs_locking_events.md` and `03c_stage3_job_runtime.md`.
+
+<ArchitectureDiagram id="jobs-and-leases" title="Jobs and leases" height={1050} />
+
+## The idea
+
+A job is a **row** in `jobs` (PostgreSQL). Celery is only the delivery: a message carries nothing but the
+job id, Valkey is only the broker, and a lost or duplicated message cannot change a result because every
+action begins with a conditional statement on the row. The row holds the status, parameters, checkpoint,
+progress, lease owner, expiry, a **fencing token**, attempt counters, an idempotency key and cancel and
+pause requests. `job_attempts` records each try and `job_items` the item list of an item-wise job.
+
+Statuses (`src/domain/job_states.py`; the database `CHECK`, the transition trigger and the
+one-active-job-per-exclusive-group partial index are generated from it): `queued`, `running`, `paused`,
+`cancelling`, `completed`, `completed_with_errors`, `failed`, `cancelled`, `interrupted`.
+
+## Starting a job
+
+`start_job` (`src/services/jobs/service.py`) is the only way a row is born
+(`tests/test_jobs_single_entry.py`). The order is fixed:
+
+1. Insert the `queued` row in a savepoint inside the caller's transaction (exclusive groups and the
+   idempotency key are enforced here: a second start of an exclusive kind is `409 job_busy`; a repeated
+   `Idempotency-Key` returns the first job; other parameters under the same key are `422
+   idempotency_key_reused`).
+2. Commit.
+3. **Then** send the Celery message and set the dispatch marker. A worker therefore never receives an id it
+   cannot read. A broker failure marks the row `failed` and answers 503; a crash between 2 and 3 leaves a
+   `queued` row with no dispatch, which the reaper sends again (rule c).
+4. A caller that must queue jobs in the same transaction as another write passes an `Outbox`: the row is the
+   outbox, `Outbox.send` runs after the commit.
+
+Cancel, pause and resume are database writes the handler reads between slices; there is **no Celery
+`revoke`** anywhere. A stale message finds the row `cancelled`, `paused` or terminal at the claim and is
+acknowledged.
+
+## Kinds, queues and workers
+
+A kind is a `JobKind` record (`src/config/job_kinds/<family>.py`; fields in `kind.py`): task name, queue,
+project scope (`project`, `deployment`, `target`, `either`), soft and hard time limits, maximum queue wait,
+exclusive group and scope, `auto_resume`, `max_attempts` (3), `pausable`, `slice_s`, GPU affinity, whether
+it is a maintenance kind, the API scopes of the key the runtime mints for the run, and `writes_store`. The
+route to a queue is `src/config/task_routes/<family>.py`. `contracts/json/job_kinds.json` is generated from
+the table so the Rust runner reads the same data.
+
+| Queue (`TaskQueues`, `src/config/queue.py`) | Consumer (compose service) | Profile |
+|---|---|---|
+| `jobs` | `jobs-worker` (`OP_JOBS_CONCURRENCY`, replicas `OP_JOBS_REPLICAS`) | core |
+| `interactive` | `interactive-worker`: single label, cluster label, undo | core |
+| `periodic` | `periodic-worker`, fed by `jobs-beat` | core |
+| `open_vocab` | `open-vocab-worker` | core |
+| `library`, `library_scan` | `library-worker` (one job at a time), `library-scan-worker` (three slots, hour-long scans) | core |
+| `media_remux`, `media_transcode`, `media_analyse` | `media-remux-worker`, `media-transcode-worker` (NVDEC/NVENC), `media-analyse-worker` | core |
+| `backup` | `backup-worker`: the only holder of the database owner and superuser passwords | core |
+| `cluster`, `autolabel`, `assist_loop`, `gpu_probe` | `cluster-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `curation-probe-worker` | curation |
+| `gpu_train` | `curation-trainer` | training |
+| `gpu_eval` | `curation-evaluator` | evaluator |
+| `gpu_export` | `model-export-worker` (engine builds, promote) | export |
+| `media_render` | `library-render` | render |
+| `arbiter` | `gpu-arbiter-worker` (overlay `docker-compose.gpu-arbiter.yml`) | overlay |
+
+A queue whose profile is down holds its messages; the reaper fails the job after its maximum queue wait
+(`queue_wait_exceeded`). The home footprints (`OP_FOOTPRINT=tiny|small`) merge these consumers into `worker`
+and `worker-fast` (`docker-compose.home.yml`).
+
+## Running a job: claim, lease, heartbeat, fence
+
+`run_job` (`src/tasks/runtime/job_task.py`) is what every registered task calls:
+
+1. Refuse a project archived or deleted while the job waited. Refuse everything but the backup queue's work
+   while the install is in maintenance.
+2. **Claim** in one statement (`repos/jobs.py::claim`): `queued` to `running`, fencing token and attempt up by
+   one, a lease of `OP_JOB_LEASE_TTL_S` (120 s). A duplicate, cancelled, paused or finished row, or a spent
+   retry budget, matches nothing and the message is acknowledged. A job of a held queue stays `queued`.
+3. Start the **heartbeat thread** (`runtime/heartbeat.py`): every `OP_JOB_HEARTBEAT_TICK_S` (15 s), on its own
+   connection and never the task's event loop, it renews the lease **fenced by the token**. Zero rows means the
+   lease was lost and the stop event is set. The renewal also returns cancel and pause requests, which the
+   handler sees through `ctx.cancelled()` and `ctx.paused()`.
+4. Bind the scope **as the person who started the job** (`requested_by_user_key`). A person no longer an active
+   member fails the job at once (`not_a_member`, `user_not_active`), with no retry.
+5. Run the handler in an event loop of its own, with a cooperative soft-limit timer. Celery's limits stay the
+   backstop.
+6. Write the **one fenced terminal write**; zero rows means the lease was lost and nothing is written.
+
+`may_write()` is the self-fence for writes outside the database (files, HTTP): false once the last good renew
+is older than `OP_JOB_LEASE_TTL_S - OP_JOB_FENCE_MARGIN_S` (90 s at the defaults), so a holder that cannot reach
+the database stops before a reaper can give the job to someone else. A database outage shorter than that is
+ridden out instead of failing a job that would have finished.
+
+## The reaper and the beat
+
+`jobs-beat` is the only scheduler. It takes the session advisory lock `BEAT` on the cluster's `postgres`
+database (`src/tasks/beat_lock.py`), so a second beat exits with code 3; the lock is not on the live database
+so a restore swap does not drop it. Each schedule entry (`src/tasks/beat_schedule.py`) expires after its own
+interval, so a backlog behind a stalled consumer is dropped, not replayed. Period tasks that must not overlap
+take their own advisory lock (`src/config/advisory_locks.py`: `REAPER`, `INGEST_DISPATCH`, `CLUSTER_REFRESH`,
+`BACKUP_SCHEDULE`, `GPU_ARBITER`, the library sweeps, ...) or use `FOR UPDATE SKIP LOCKED`.
+
+`op.periodic.reaper` (every `OP_REAPER_INTERVAL_S`, 30 s; `src/services/jobs/reaper.py`) runs these rules, each in
+its own short deployment-scope transaction:
+
+| Rule | Does |
+|---|---|
+| a | A lease expired: `running` to `interrupted` (`cancelling` to `cancelled`); the attempt is `lost`; the run's API keys are revoked |
+| b | `interrupted` and `auto_resume`: requeue, or `failed` when the attempts are spent |
+| c | `queued` with no recent dispatch and no marker: send the message again (not a held queue's) |
+| d | `queued` past its maximum wait: `failed` (`queue_wait_exceeded`) |
+| f | Retention: events and finished jobs pruned; short-lived results cleared after an hour |
+| g | Expired stream-worker claims |
+| h | A system pause (project, VLM, held queue) whose cause is gone: requeue |
+
+If Valkey is down, rules a, b, d, f, g still run. Other beat ticks include the ingest dispatcher, the open-vocab
+sweep, `cluster_refresh`, the near-duplicate rescore, summary compaction (every 5 s), `serving_inventory`,
+`reload_promoted` (every 15 s, so a promoted model reaches every Triton), the GPU arbiter or home sequencer
+(15 s), the upload sweeps, library nightly work, share and account sweeps, and the backup schedule.
+
+## Events
+
+`GET /curation/events` and the project events route are Server-Sent Events from the `events` rows. A writer
+inserts the row in its transaction, then `PUBLISH op:events:<project|global>` on Valkey with no data
+(`runtime/event_wakeup.py`); the listener re-reads from its cursor, and a 2 s safety tick covers a lost
+publish. A client resumes with `Last-Event-ID`; a cursor older than the 24 h retention gets a `reset` first.
+This is what lets API replicas stay stateless ([Scale-out](../operations/scale-out.mdx)).
+
+## GPU claims
+
+A GPU job reserves cards through `gpu_claim.py` and `gpu_reservations` / `gpu_devices`. With the arbiter overlay
+the arbiter stops and restarts GPU-resident sibling containers around a training run; on a home footprint the
+sequencer pauses VLM work (`deployment_settings('vlm_paused_for_training')`) instead, with no Docker socket.
+
+## Adding a job kind
+
+1. Write the service function (`src/services/<area>/`) that does the work in slices that check `ctx.cancelled()`
+   and checkpoint.
+2. Add a `JobKind` to a family module in `src/config/job_kinds/`, its route in `src/config/task_routes/`, and a
+   task in `src/tasks/<family>.py` (add the module to `TASK_MODULES` in `src/tasks/app.py`).
+3. If the queue has no consumer yet, add the worker service (and its mounts: a kind with `writes_store` needs
+   the store read-write, checked by `tests/compose/test_store_write_policy.py`).
+4. Start it with `start_job`, answer `202` with the job id, run `make contracts`.
+5. Tests: handler logic offline against the fakes in `tests/jobs_fakes.py`; the claim, reaper and fencing
+   against PostgreSQL in the `db` tier (`tests/jobs/`, `tests/job_conformance/`).
+
+## The Rust job runner
+
+`native/op_jobs` implements the same semantics in Rust (claim, lease, heartbeat, fencing, exclusive groups,
+the periodic framework) on the same tables, against the shared kind table, with conformance tests. It is not
+wired into a server role: Celery runs every job today, and a change to the semantics must keep both in step
+(`contracts/json/job_kinds.json` and the conformance suite are the guard).
