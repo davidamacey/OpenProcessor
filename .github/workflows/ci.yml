@@ -136,14 +136,32 @@ jobs:
   # a published image, so the job builds the image with the fixture's own build first, and the fixture
   # starts one container of it per xdist worker (testcontainers) as a local run does.
   # https://docs.github.com/en/actions/using-containerized-services/about-service-containers
+  #
+  # Why 8 shards and 2 workers each: the tier is about 6,100 tests, 42 to 58 minutes with 8 workers on
+  # the big dev host, far past one hosted runner's 30 minutes. Each worker's server keeps its data in
+  # RAM (tmpfs), 3 to 4 GB while the 500,000-photo plan modules are seeded, so a 16 GB runner holds
+  # two workers, not more. Three runs of the single job ended in "The runner has received a shutdown
+  # signal" (exit 143) once the WAL of those servers (max_wal_size 8 GB, in RAM) filled the runner;
+  # the fixture now caps it at 1 GB (tests/fixtures/postgres.py). Splitting is pytest-split's
+  # duration_based_chunks, which keeps the tests of a module in one shard, and --dist loadfile, as
+  # `make test-db` runs it, keeps a module on one worker (a module seeds its database once). With no
+  # timings of the db tests it splits by test count. Store the timings once with
+  # `pytest -m db --store-durations --durations-path .test_durations_db` and the chunks balance by
+  # time. The resource sampler prints memory and disk into the log every 30 seconds
+  # so a runner that is killed still leaves its last readings.
+  # https://github.com/jerry-git/pytest-split
   db:
-    name: db tests (the product's PostgreSQL image)
+    name: db tests (the product's PostgreSQL image, shard ${{ matrix.group }}/8)
     needs: changes
     if: needs.changes.outputs.code == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
-      COVERAGE_FILE: .coverage.shard-db
+      COVERAGE_FILE: .coverage.shard-db${{ matrix.group }}
     steps:
       - uses: actions/checkout@v7
 
@@ -165,13 +183,29 @@ jobs:
 
       # The repositories and most job and project services run only against PostgreSQL, so the
       # coverage floor counts this tier together with the offline shards.
-      - name: Run the db tier
-        run: python -m pytest tests/ -q -n 2 -m db --cov=src --cov=scripts --cov-report=
+      - name: Run shard ${{ matrix.group }} of the db tier
+        run: |
+          scripts/dev/ci_resource_sampler.sh &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          python -m pytest tests/ -q -n 2 --dist loadfile -m db \
+            --splits 8 --group ${{ matrix.group }} --splitting-algorithm duration_based_chunks \
+            --durations-path .test_durations_db \
+            --cov=src --cov=scripts --cov-report=
+
+      - name: Memory and disk at the end of a failed shard
+        if: failure()
+        run: |
+          free -m
+          df -h
+          docker stats --no-stream || true
+          docker ps -a --format '{{.Names}} {{.Status}}' || true
+          sudo dmesg 2>/dev/null | grep -iE 'out of memory|oom-kill|killed process' | tail -20 || true
 
       - uses: actions/upload-artifact@v7
         with:
-          name: coverage-shard-db
-          path: .coverage.shard-db
+          name: coverage-shard-db${{ matrix.group }}
+          path: .coverage.shard-db${{ matrix.group }}
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
