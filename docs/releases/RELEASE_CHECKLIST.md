@@ -9,7 +9,7 @@ never `source` it.
 
 `images.lock` pins every image an install can pull, one `key=repo:tag@sha256:digest`
 line per key. The keys come from `scripts/lib/image_keys.sh`, the one table the release
-script and the installer share. After `make release` there are 21 lines:
+script and the installer share. After `make release` there are 24 lines:
 
 - Eleven images built from this repository and pushed by step 6
   (`davidamacey/...:0.7.0`, plus `latest`): `api` (`openprocessor`), `server`
@@ -19,8 +19,9 @@ script and the installer share. After `make release` there are 21 lines:
   (`openprocessor-trainer`), `library_render` (`openprocessor-library-render`), `cropwright`
   (`cropwright`, built from `frontend/Dockerfile` with `frontend/` as its build context plus the named
   context `contracts`=`contracts/`) and `postgres` (`openprocessor-postgres`, with VectorChord).
-- Ten third-party images, resolved from upstream tags by step 6: the two `vlm_*` keys, `mlflow`,
-  `prometheus`, `grafana`, `loki`, `alloy`, `node_exporter`, `dcgm_exporter` and `s3_local`. There is no
+- Thirteen third-party images, resolved from upstream tags by step 6: the two `vlm_*` keys, `mlflow`,
+  `prometheus`, `grafana`, `loki`, `alloy`, `node_exporter`, `dcgm_exporter`, `s3_local`, `valkey`,
+  `valkey_exporter` and `tusd`. There is no
   OpenSearch key any more. Each tag must be pulled locally first (`docker pull <image>`), because the
   script reads its RepoDigest.
 
@@ -163,9 +164,14 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    `scripts/lib/image_keys.sh`, then `scripts/release/build_and_publish.sh --push` (also `make release`;
    `VERSION` must equal the tag on HEAD, and an existing `v0.7.0` tag that is not at HEAD is refused).
    It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-triton,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.7.0`
-   (plus `latest`), resolves the third-party digests, and writes `images.lock` (21 lines) and
+   (plus `latest`), resolves the third-party digests, and writes `images.lock` (24 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing and that `rg -c . images.lock`
-   is 21 with a `cropwright=` line and no `opensearch` line.
+   is 24 with a `cropwright=` line, a `tusd=` line and no `opensearch` line.
+   `tests/compose/test_image_keys_cover_compose.py` fails when a compose service image has no key in the
+   table. If a key is added to the table after step 6 has pushed, do not rebuild: run
+   `scripts/release/build_and_publish.sh --third-party-only`, which pulls and pins only the keys the lock
+   lacks, keeps every other line as released, and rewrites `images.lock.sha256`; then redo step 7 and
+   rebuild the bundle (step 8).
 7. Commit the lock: `git add images.lock` then `git commit -m "chore(release): pin v0.7.0 image digests"`.
    (`images.lock.sha256` is a local artifact, not committed.)
 8. Build the release assets from the committed tree: `scripts/release/build_deploy_bundle.sh v0.7.0`. It

@@ -703,7 +703,7 @@ services:
   # The image is pinned by digest (the index of tusproject/tusd:v2.10.4, read from the registry).
   phone-upload:
     init: true
-    image: tusproject/tusd:v2.10.4@sha256:ec682f1113ec5a2855fd537a8c8316a6cef6060c945272396e5199a231693027
+    image: ${TUSD_IMAGE:-tusproject/tusd:v2.10.4@sha256:ec682f1113ec5a2855fd537a8c8316a6cef6060c945272396e5199a231693027}
     logging: *default-logging
     restart: always
     mem_reservation: 64m
@@ -880,7 +880,7 @@ services:
       - triton_net
 
   valkey:
-    image: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    image: ${VALKEY_IMAGE:-valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true

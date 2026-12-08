@@ -40,6 +40,9 @@ IMAGE_KEYS_TABLE=(
     "node_exporter|NODE_EXPORTER_IMAGE|third|prom/node-exporter:v1.13.1"
     "dcgm_exporter|DCGM_EXPORTER_IMAGE|third|nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04"
     "s3_local|S3_LOCAL_IMAGE|third|docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z"
+    "valkey|VALKEY_IMAGE|third|valkey/valkey:9.2.1-alpine3.24" # gitleaks:allow (an image tag, not a key)
+    "valkey_exporter|VALKEY_EXPORTER_IMAGE|third|oliver006/redis_exporter:v1.99.0-alpine"
+    "tusd|TUSD_IMAGE|third|tusproject/tusd:v2.10.4"
 )
 
 # image_keys [KIND] -> every key (of KIND "build" or "third"), table order
