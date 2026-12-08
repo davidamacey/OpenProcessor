@@ -36,6 +36,7 @@ pub mod device;
 mod error;
 pub mod governor;
 pub mod graphs;
+pub mod manifest;
 pub mod model;
 pub mod nvml;
 pub mod planner;
