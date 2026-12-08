@@ -6,20 +6,26 @@
       {
         "id": "system-overview",
         "title": "System Overview",
-        "description": "Every service in docker-compose.yml and how they talk: clients reach api, which calls Triton over gRPC and keeps its record in PostgreSQL; the opt-in profiles add the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. Start here.",
+        "description": "Every part of the stack and how they talk: the Rust API front, the FastAPI app, the image engine and Triton, PostgreSQL as the one datastore, Valkey as the job broker, the worker families and the opt-in curation and GPU job tiers. Start here.",
         "height": 1000
       },
       {
         "id": "backend-modules",
         "title": "Backend Modules",
-        "description": "How src/ is organized: src/main.py mounts the core and curation routers (curation routes are scoped by project), which are thin adapters over FastAPI-free services, configured by the src/config dataclasses and the per-project config store. The curation workers import the same detection and labeling services.",
+        "description": "How src/ is organized and which way imports may point: thin routers over FastAPI-free services, clients for everything out of process, repositories as the only SQL, pure domain rules, and the Celery task layer.",
         "height": 1000
       },
       {
         "id": "data-model",
         "title": "Data Model",
-        "description": "The PostgreSQL record: photos, items, machine results and the claims that win over them, the folded current state, one vector table per embedding space, and the control data (projects, class registries, config documents, jobs).",
-        "height": 1150
+        "description": "The main tables of the PostgreSQL schema at head 0068 and their keys: projects and classes, photos, items and boxes, claims and entities, embedding spaces, jobs and backup runs, accounts and shares.",
+        "height": 1100
+      },
+      {
+        "id": "deployment-tiers",
+        "title": "Deployment Tiers",
+        "description": "The compose layers and tiers an install is made of: the always-on core, the opt-in curation, model-host, training, web, render, video and monitoring profiles, and the installer and CLI that choose them.",
+        "height": 1000
       }
     ]
   },
@@ -28,22 +34,22 @@
     "label": "Workflows",
     "diagrams": [
       {
-        "id": "core-inference",
-        "title": "Core Inference",
-        "description": "What /detect, /faces, /embed and /ocr do: CPU preprocessing in the API, then TensorRT models in Triton. OCR is a single call to the frame engine's ocr branch, which calls the detection and recognition models in Triton.",
+        "id": "inference-and-ingest",
+        "title": "Inference and Ingest",
+        "description": "One photo from request to stored: landing in the store, dedup, the plan, route and decode once in the engine, the branches calling Triton, then the single commit into PostgreSQL.",
         "height": 1000
       },
       {
-        "id": "curation-pipeline",
-        "title": "Curation Pipeline",
-        "description": "The active-learning loop inside a project: ingest or import, PE-Core embeddings, clustering, VLM suggestions, human review, reprocess after config changes, export, training, bake-off and promote, with probe predictions feeding the next review cycle.",
-        "height": 1000
+        "id": "curation-workflow",
+        "title": "Curation Workflow",
+        "description": "The labeling loop of a project: ingest, region cascade, clustering, VLM suggestions, human review as claims, then export, train, bake-off and promote, with probe predictions coming back into review.",
+        "height": 900
       },
       {
-        "id": "region-cascade",
-        "title": "Region Cascade",
-        "description": "The detection worker's cascade for a project's active region profile: region detector, then the segmenter leg, then an OCR text-hinted re-segment; up to max_regions_per_item candidates are selected, verified by the VLM in one numbered call, and each box gets its own verdict and text.",
-        "height": 1000
+        "id": "backup-and-restore",
+        "title": "Backup and Restore",
+        "description": "A backup run (files, exported snapshot and manifest, pg_dump into restic, files again), the verify-by-restoring check, and a restore: prepare beside the live database, then the journaled swap.",
+        "height": 1100
       }
     ]
   },
@@ -52,10 +58,10 @@
     "label": "Sequences",
     "diagrams": [
       {
-        "id": "training-promote",
-        "title": "Training and Promote",
-        "description": "The API enqueues a train job and the trainer claims it from the gpu_train queue; both read and write only that project's job and run rows in PostgreSQL. The GPU arbiter claims GPUs for the run and releases them afterwards; promote checks the eval gate, writes the project-prefixed model into the repository and loads it into Triton.",
-        "height": 1300
+        "id": "jobs-and-leases",
+        "title": "Jobs and Leases",
+        "description": "Starting a job (row first, message after commit), running it under a fenced lease with a heartbeat thread, and the reaper recovering a job whose worker died.",
+        "height": 1100
       }
     ]
   }

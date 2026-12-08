@@ -48,6 +48,8 @@ if [[ -z "$ARCHIFY_DIR" ]] || [[ ! -f "$ARCHIFY_DIR/bin/archify.mjs" ]]; then
 fi
 
 mkdir -p "$OUT_DIR"
+report_dir="$(mktemp -d)"
+trap 'rm -rf "$report_dir"' EXIT
 
 shopt -s nullglob
 specs=("$SPEC_DIR"/*.json)
@@ -67,13 +69,15 @@ for spec in "${specs[@]}"; do
     fi
     diagram_type="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['diagram_type'])" "$spec")"
     out="$OUT_DIR/$name.html"
+    report="$report_dir/$name.json"
     echo "==> $name ($diagram_type)"
-    if ! node "$ARCHIFY_DIR/bin/archify.mjs" validate "$diagram_type" "$spec" --quality showcase --json > /tmp/archify-validate-"$name".json 2>&1; then
-        echo "    VALIDATION FAILED — see /tmp/archify-validate-$name.json" >&2
+    quality="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['meta'].get('quality_profile', 'showcase'))" "$spec")"
+    if ! node "$ARCHIFY_DIR/bin/archify.mjs" validate "$diagram_type" "$spec" --quality "$quality" --repo-root "$REPO_ROOT" --json > "$report" 2>&1; then
+        echo "    VALIDATION FAILED — see $report" >&2
         status=1
         continue
     fi
-    node "$ARCHIFY_DIR/bin/archify.mjs" deliver "$diagram_type" "$spec" "$out" --quality showcase --json \
+    node "$ARCHIFY_DIR/bin/archify.mjs" deliver "$diagram_type" "$spec" "$out" --quality "$quality" --repo-root "$REPO_ROOT" --json \
         | python3 -c "import json,sys; d=json.load(sys.stdin); print('    delivered:', d['validation']['compositionStatus'], d['artifact']['bytes'], 'bytes')"
     # Archify >= 3 writes a <name>.delivery.json provenance sidecar beside the HTML; it is not shipped.
     rm -f "${out%.html}.delivery.json"

@@ -5,83 +5,78 @@ title: Architecture
 
 # Architecture
 
-The interactive diagrams live on the **[Architecture](/architecture)**
-page. Each one is drawn from the current code, and each has views that
-highlight one part of it.
+The interactive diagrams live on the **[Architecture](/architecture)** page. Each one is drawn from the
+current code (compose files, `src/`, `native/`, the schema dump) and each has views that highlight one part of
+it. Every diagram has a written page; read the page for the detail and the diagram for the shape.
 
-| Group | Diagram | What it shows |
-| --- | --- | --- |
-| System | System overview | Every compose service and profile: clients, `api`, Triton, PostgreSQL, Valkey, the shared job volumes, the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. |
-| System | Backend modules | `src/main.py`, the core and curation routers (project-scoped), the FastAPI-free services under `src/services/` (projects, config store, dataset import, reprocess, combine), the clients, `src/config/`, and the workers that import the same services. |
-| System | Data model | The PostgreSQL record (photos, items, boxes, claims, current state, vectors, summaries, classes and the config store), the project's files, and the core library tables. |
-| Workflows | Core inference | `/detect`, `/faces`, `/embed` and `/ocr`: CPU preprocessing in the API, TensorRT models in Triton, and the frame engine's OCR branch. |
-| Workflows | Curation pipeline | Create a project, ingest or import, embed, cluster, VLM suggest, human review, reprocess, export, train, bake-off, promote, and probe predictions back into review. |
-| Workflows | Region cascade | The detection worker's legs (region detector, segmenter, OCR text hint) over a per-project profile, candidate selection up to `max_regions_per_item`, one numbered VLM verify per item, per-box verdicts and text, and the terminal statuses. |
-| Sequences | Training and promote | The job-file protocol between the API and the trainer for one project, the GPU arbiter, and the gated promote into Triton. |
+| Group | Diagram | Page |
+|---|---|---|
+| System | System overview: clients, the Rust front, the Python API, Triton, the image engine, PostgreSQL, Valkey, every worker family and the optional tiers | [System overview](../developer-guide/system-overview.mdx) |
+| System | Backend modules: `src/` packages, the layer rules and the path from route to repository | [Backend modules](../developer-guide/backend-modules.mdx) |
+| System | Data model: an ERD of the main tables of the PostgreSQL schema (head `0068`) | [The data model](../developer-guide/data-model.mdx) |
+| System | Deployment tiers: compose layers, profiles, footprints and the installer | [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) |
+| Workflows | Inference and ingest: a photo from request to stored, through the engine and Triton | [The image engine](../developer-guide/image-engine.mdx), [The inference path](../developer-guide/inference-path.mdx), [Frame engine and the ingest flow](./frame-engine-and-ingest.mdx) |
+| Workflows | Curation workflow: ingest, region, cluster, label, train, promote | [Curation internals](../developer-guide/curation-internals.mdx) |
+| Workflows | Backup and restore: the consistent copy, verify by restoring, the prepared restore and the swap | [Backup and restore](../developer-guide/library-backup-dev.mdx) |
+| Sequences | Jobs and leases: start, claim, heartbeat, fence, reap | [Jobs, leases and queues](../developer-guide/jobs-and-leases.mdx) |
+
+The rest of the developer guide: [accounts, sharing and access](../developer-guide/accounts-dev.mdx),
+[the phone apps](../developer-guide/phone-dev.mdx), [testing and gates](../developer-guide/testing.mdx),
+[contracts and generated code](../developer-guide/contracts.mdx) and [code quality
+gates](../developer-guide/code-quality.md).
 
 ## The product in one picture
 
 ```
- browser (Cropwright, Svelte)
+ browser (Cropwright, Svelte) / phone / API client
         |  :4603
-   api (Rust front)  ---- routes not ported ---->  api-py (FastAPI) --- jobs ---> Celery workers
-        |                                              |    |                      (Valkey broker)
-        v                                              |    v
+   api (Rust front, op-server) ---- every route it does not own ---->  api-py (FastAPI) --- job rows ---> Celery workers
+        |  uploads, photo-path calls                                       |    |                         (Valkey broker)
+        v                                                                  |    v
    frame-engine (Rust)  -- model calls -->  triton-server (TensorRT, GPU)
    decodes each photo once on the GPU                  |
         |                                              v
-        +--------- writes ------------------>  postgres (record, vectors, events)
+        +--------- writes ------------------>  postgres (record, vectors, events, jobs)
 
- tiers:  core + cropwright (+ render) = the photo library
-         + curation, vlm, trainer     = projects: label your own classes, train a model
+ tiers:  core + cropwright (+ render, video) = the photo library
+         + curation, vlm, segmenter, trainer = projects: label your own classes, train a model
 ```
 
-Rust does every step that touches a photo's bytes; Python owns routes, database writes and jobs.
-The project tiers can be added to a library-only install later, with no re-ingest
+Rust does every step that touches a photo's bytes; Python owns routes, database writes and jobs. The project
+tiers can be added to a library-only install later, with no re-ingest
 ([Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both)).
 
-The diagrams predate the 0.7.0 control plane in places. In 0.7.0 the control
-data is in PostgreSQL, long jobs run on Celery workers with Valkey as the
-broker, and the shared job volumes are gone. The text below is current:
+## Three ideas the curation parts share
 
-| Part | What it does | Page |
-| --- | --- | --- |
-| `postgres`, `valkey`, `db-migrate` | Projects, classes, configs, settings, jobs, events; the broker and event wake-ups | [Control plane](../operations/control-plane.mdx) |
-| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `cluster-worker`, `jobs-beat` | Every long operation is a job row; a reaper recovers dead workers | [Jobs](../operations/jobs.mdx) |
-| API replicas | Stateless processes behind a proxy; SSE resumes with `Last-Event-ID` | [Scale-out](../operations/scale-out.mdx) |
-| `frame-engine` | Decodes each photo once on the GPU and runs every model branch from that frame; ingest moves photo by photo from its answer to its write | [Frame engine and the ingest flow](./frame-engine-and-ingest.mdx) |
+- A **project** owns its rows in the record store, its files and settings. Requests bind one project through the
+  route; workers visit every active project in turn. See [Projects](../guides/projects.mdx).
+- The **config store** holds each project's prompt packs, region profiles, active VLM endpoint, keymap and
+  settings, with revisions. Workers re-read it at quiesce points. The VLM endpoint registry is the one global
+  store. See [Settings and config store](../guides/settings-and-config.mdx).
+- A **region** is a list of boxes on an item (`region_boxes`), each with its own state, text, cluster and
+  embedding. See [Multi-box regions](../guides/multi-box-regions.mdx).
 
-The curation parts of these diagrams share three ideas:
+## What comes next
 
-- A **project** owns its rows in the record store, files and settings. Requests bind one
-  project through the route; workers visit every active project in turn.
-  See [Projects](../guides/projects.mdx).
-- The **config store** holds each project's prompt packs, region profiles,
-  active VLM endpoint, keymap and settings, with revisions. Workers
-  re-read it at quiesce points. The VLM endpoint registry is the one
-  global store. See [Settings and config store](../guides/settings-and-config.mdx).
-- A **region** is a list of boxes on an item (`region_boxes`), each with
-  its own state, text, cluster and embedding. See
-  [Multi-box regions](../guides/multi-box-regions.mdx).
+The image engine is moving to standalone Rust crates with our own GPU kernels, one crate per model family, with
+TensorRT kept only as the measuring stick until each family passes its speed and parity gates. It is a plan, not
+code: [Standalone Rust GPU crates](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/rust_gpu_crates_plan.md)
+(the summary is on [The image engine](../developer-guide/image-engine.mdx#next-standalone-rust-gpu-crates)). Other
+work in progress is on the [Roadmap](../about/roadmap.mdx).
 
 ## Related pages
 
-- [Introduction](../getting-started/introduction.mdx): the services and
-  what each capability is backed by.
-- [Compose profiles](../getting-started/compose-profiles.mdx): every
-  service, which profile starts it, and how a frontend joins the network.
-- [Model export](../getting-started/model-export.mdx): the Triton models
-  and how they are built.
-- [Workers and heartbeats](../operations/workers.mdx): the curation
-  workers and their shared job state.
-- [Roadmap and work in progress](../about/roadmap.mdx): what is not shipped yet.
-- [Training, bake-off and promote](../operations/training-and-promote.mdx):
-  the file protocol between the API, trainer and evaluator.
+- [Introduction](../getting-started/introduction.mdx): the services and what each capability is backed by.
+- [Compose profiles](../getting-started/compose-profiles.mdx): every service, which profile starts it, and how a
+  frontend joins the network.
+- [Model export](../getting-started/model-export.mdx): the Triton models and how they are built.
+- [Control plane](../operations/control-plane.mdx), [Jobs](../operations/jobs.mdx) and
+  [Workers and heartbeats](../operations/workers.mdx): the operator view of the runtime.
 
 ## Regenerating the diagrams
 
-The sources are hand-authored [Archify](https://github.com/tt-a1i/archify)
-specs (MIT) in `docs-site/architecture-diagrams/specs/`. After changing one,
-run `scripts/generate-architecture-diagrams.sh` from the repo root; it
-validates each spec at showcase quality and writes the HTML to
-`docs-site/static/architecture/`.
+The sources are hand-authored [Archify](https://github.com/tt-a1i/archify) specs (MIT) in
+`docs-site/architecture-diagrams/specs/`, written from the repository files named in each spec. After changing
+one, run `scripts/generate-architecture-diagrams.sh` from the repo root; it validates each spec at showcase
+quality and writes the HTML to `docs-site/static/architecture/`. Treat a stale diagram like a stale doc: when the
+code it draws changes, edit the spec.

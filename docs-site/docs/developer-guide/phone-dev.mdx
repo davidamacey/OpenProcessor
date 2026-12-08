@@ -5,15 +5,71 @@ title: Phone apps (developers)
 
 # The phone apps, for developers
 
-A Rust core (`native/op_phone_core`, `native/op_phone_ffi`) owns state and server calls; SwiftUI
-(`phone/ios/`) and Jetpack Compose (`phone/android/`) shells own screens and system background work. Each app
-has one build and test script (`phone/<app>/scripts/test.sh`, which calls `build_core.sh`); `tools/mac_build.sh`
-runs a script on the Mac build host and cleans up after itself.
+A Rust core owns state and every server call; SwiftUI and Jetpack Compose shells own screens and the
+system's background work. The user guide is [Phone app](../guides/phone-app.mdx).
 
-CI is `.github/workflows/phone-ios.yml` and `phone-android.yml`, path-filtered, unsigned; the core's cargo tests
-run in the `native` job of `ci.yml`. Releases are `bundle exec fastlane beta` (iOS, TestFlight, certificates by
-`match` read-only) and `bundle exec fastlane internal` (Android, Play internal testing), run by hand on the
-owner's word; each names the secrets it needs and stops when one is missing.
+```text
+native/op_phone_core/   Rust core: store, sync engine, upload planner, HTTP client
+native/op_phone_ffi/    UniFFI bindings (Swift and Kotlin) over the core; nothing else, no unsafe code
+phone/ios/              SwiftUI app (project.yml for XcodeGen), scripts/, fastlane/
+phone/android/          Jetpack Compose app (Gradle; app/ and core/ modules), scripts/, fastlane/
+src/services/phone/     the server side: feed, acks, view rule, marking jobs, prune, restore settle, upload hooks
+```
 
-The variables, the build number rule and the references are in
+## The core (`native/op_phone_core`)
+
+`content_key` is the same content key the server computes (the `imohash` port shared through
+`op_local_file`), so a phone knows what the server holds without asking. `wire*` are the wire types of the sync
+feed and backup calls (checked against `contracts/json/phone_lines.json`), `store/` is the SQLite store of what the
+feed sent, `feed` decodes feed lines into store writes and acks, `planner` decides what to upload next, `client/`
+is the HTTP client with its retry and timeout rules, `engine` the sync engine, `hints` and `titles` the readings
+and title drafts the phone sends, `upload_answer` the answer of an upload, `cache` the picture cache, `changes`
+the change signal, `placeholder` the ThumbHash decoder (the server encodes it in `frame_engine`), and `stub`
+a transport that answers with the contract's examples (stub-mode UI tests). `op_phone_ffi` turns the core into
+objects, records and errors a shell can use; every long call takes a `CancelToken`, because UniFFI futures have
+no built-in cancellation. Only `op_local_file` is a dependency of the core.
+
+## The server side
+
+| Part | Where | Does |
+|---|---|---|
+| Pairing and devices | `src/services/accounts/device_pairing.py`, `device_connect.py`, `devices.py`; routes `/curation/account/devices/...`, `.../library/phone/connect`, `.../phone/devices` | Approve-and-connect: a phone shows a code, an admin approves it, the phone gets a scoped device key |
+| Change feed | `src/services/phone/feed.py`; `POST .../library/phone/sync/stream` (JSON lines) and `.../phone/sync/ack` | A stream opens in one short transaction that reads the device, its checkpoints, the library floor and the horizon `pg_snapshot_xmin(pg_current_snapshot())`; then a page of `OP_PHONE_SYNC_PAGE` marks per `project_tx`, no pooled connection held while the client reads. Each line is decided at read time under the rules in force (`phone_view_keys` in `view.py` is the one rule of what a phone may see), so a rule written a moment ago applies before the marking job has run. The stream ends with `sync.complete.v1`, whose ack is the horizon itself |
+| Marks, floors, checkpoints | `phone_sync_marks`, `phone_sync_floors`, `phone_sync_checkpoints`; `marks_job.py`, `prune.py`, `restore.py` | A restore settles marks to the restored database (`post_restore`) |
+| Upload | `phone-upload` (tusd), `upload_hooks.py`, `upload_access.py`, `upload_admission.py`, `upload_finish.py`, route `/internal/phone/v1/upload_hooks` | tusd stores nothing of ours: blocking hooks admit the upload, and at pre-finish the file moves (a rename on the store volume) into landing and is ingested before tusd answers |
+| Backup status | `src/services/phone/backup.py`; `.../phone/backup/check`, `.../phone/backup/verify` | Whether each local photo is held and verified on the server |
+| Hints and titles | `hints.py`, `titles.py`, `title_facts.py`; `.../phone/hints`, `.../phone/title_drafts`, `.../phone/title_requests` | Readings (places, motion) and title drafts the phone offers |
+| Media | `media.py`; `.../phone/photos/{image_id}/thumbnail`, `preview`, `original`, `members/{role}` and the shared variants | Reads gated by the same view rule |
+
+## Build and test (one recipe per app)
+
+| App | Command | Where |
+|---|---|---|
+| iOS | `phone/ios/scripts/test.sh` (lint, unit tests, stub-mode UI tests) | a Mac with Xcode 26, XcodeGen, SwiftLint |
+| Android | `phone/android/scripts/test.sh [--device]` | any host with JDK 21, the Android SDK and NDK 28; `--device` needs an emulator with KVM |
+
+`tools/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself;
+the scripts call `build_core.sh`, which builds the Rust core for the targets, and nothing else holds a build
+recipe. The `gate_backup.sh`, `gate_offline.sh` and `gate_space.sh` scripts of each app are the app's own gates.
+The core's cargo tests run on Linux: `cd native && cargo test -p op_phone_core -p op_phone_ffi`. Server tests
+are `tests/phone/`.
+
+## CI and release
+
+`.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux, KVM) run the same scripts on a
+change to `phone/ios/`, `phone/android/`, the core crates, `native/Cargo.lock`, `contracts/` or the workflow;
+neither signs anything, and the core's cargo tests run once, in the `native` job of `ci.yml`.
+
+Releases never run on a push. `bundle exec fastlane beta` (iOS, TestFlight, certificates by `match` read-only)
+and `bundle exec fastlane internal` (Android, Play internal testing) are run by hand on the owner's word; each
+names the secrets it needs and stops when one is missing. The variables, the build-number rule and the device
+install recipe are in
 [docs/PHONE.md](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PHONE.md#for-developers).
+
+## Rules a change must keep
+
+- The shell holds no server logic: a new call is added to the core and exposed through the FFI.
+- A change to a feed line or a backup call changes the contract first (`contracts/json/phone_lines.json`,
+  `make contracts`), then the server, then the core.
+- Every route a phone reads goes through the view rule; a phone never sees what the library hides.
+- The Mac's own Photos library is never touched by a build or a test.

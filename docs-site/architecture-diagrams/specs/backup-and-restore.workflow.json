@@ -1,0 +1,374 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Backup and restore: consistent copy, verify, prepare, swap",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
+    "output": "backup-and-restore.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "lanes": [
+    {
+      "id": "beat",
+      "label": "Beat"
+    },
+    {
+      "id": "api",
+      "label": "API"
+    },
+    {
+      "id": "worker",
+      "label": "backup-worker: backup"
+    },
+    {
+      "id": "rworker",
+      "label": "backup-worker: restore"
+    },
+    {
+      "id": "repo",
+      "label": "Repository"
+    },
+    {
+      "id": "pg",
+      "label": "PostgreSQL"
+    },
+    {
+      "id": "swap",
+      "label": "Swap and maintenance"
+    }
+  ],
+  "mainPath": [
+    "tick",
+    "cat",
+    "passa",
+    "manifest",
+    "dump",
+    "passb",
+    "verify"
+  ],
+  "nodes": [
+    {
+      "id": "tick",
+      "lane": "beat",
+      "col": 0,
+      "type": "messagebus",
+      "label": "Schedule tick",
+      "sublabel": "slot due",
+      "sources": [
+        {
+          "path": "src/services/backup/schedule.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "cat",
+      "lane": "worker",
+      "col": 1,
+      "type": "backend",
+      "label": "Check repository",
+      "sublabel": "restic cat config",
+      "sources": [
+        {
+          "path": "src/services/backup/runs.py",
+          "line": 1
+        },
+        {
+          "path": "src/clients/restic.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "passa",
+      "lane": "worker",
+      "col": 2,
+      "type": "backend",
+      "label": "File pass A",
+      "sublabel": "folders, originals",
+      "sources": [
+        {
+          "path": "src/services/backup/sources.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "manifest",
+      "lane": "pg",
+      "col": 3,
+      "type": "database",
+      "label": "Snapshot + manifest",
+      "sublabel": "REPEATABLE READ",
+      "sources": [
+        {
+          "path": "src/services/backup/manifest.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "dump",
+      "lane": "worker",
+      "col": 4,
+      "type": "backend",
+      "label": "pg_dump | restic",
+      "sublabel": "--snapshot, stdin",
+      "sources": [
+        {
+          "path": "src/services/backup/runs.py",
+          "line": 182
+        }
+      ]
+    },
+    {
+      "id": "passb",
+      "lane": "worker",
+      "col": 5,
+      "type": "backend",
+      "label": "File pass B",
+      "sublabel": "only new files",
+      "sources": [
+        {
+          "path": "src/services/backup/runs.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "repo",
+      "lane": "repo",
+      "col": 4,
+      "type": "cloud",
+      "label": "restic repository",
+      "sublabel": "folder, NAS, s3, rest",
+      "sources": [
+        {
+          "path": "src/clients/restic.py",
+          "line": 1
+        },
+        {
+          "path": "docker-compose.backup-nas.yml",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "lane": "pg",
+      "col": 5,
+      "type": "backend",
+      "label": "Verify",
+      "sublabel": "restore to scratch DB",
+      "tag": "backup-verify-db",
+      "sources": [
+        {
+          "path": "src/services/backup/verify.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "req",
+      "lane": "api",
+      "col": 0,
+      "type": "frontend",
+      "label": "Restore request",
+      "sublabel": "confirm_phrase",
+      "sources": [
+        {
+          "path": "src/routers/curation/backup.py",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "id": "prep",
+      "lane": "rworker",
+      "col": 1,
+      "type": "backend",
+      "label": "Prepare",
+      "sublabel": "refuse, read_only, space",
+      "sources": [
+        {
+          "path": "src/services/backup/restore.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "restoredb",
+      "lane": "pg",
+      "col": 2,
+      "type": "database",
+      "label": "live_restore_stamp",
+      "sublabel": "pg_restore, migrate, count",
+      "sources": [
+        {
+          "path": "src/services/backup/dump_restore.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "swap",
+      "lane": "swap",
+      "col": 3,
+      "type": "security",
+      "label": "Swap executor",
+      "sublabel": "journal, offline, drain",
+      "tag": "not a job",
+      "sources": [
+        {
+          "path": "src/services/backup/swap.py",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "rename",
+      "lane": "pg",
+      "col": 4,
+      "type": "database",
+      "label": "Rename live",
+      "sublabel": "one transaction",
+      "sources": [
+        {
+          "path": "src/services/backup/swap.py",
+          "line": 19
+        }
+      ]
+    },
+    {
+      "id": "post",
+      "lane": "swap",
+      "col": 5,
+      "type": "backend",
+      "label": "Post-restore, off",
+      "sublabel": "events, files, reconcile",
+      "sources": [
+        {
+          "path": "src/services/backup/post_restore.py",
+          "line": 1
+        },
+        {
+          "path": "src/services/backup/restore_files.py",
+          "line": 1
+        },
+        {
+          "path": "src/services/backup/reconcile.py",
+          "line": 1
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "b1",
+      "from": "tick",
+      "to": "cat",
+      "variant": "emphasis"
+    },
+    {
+      "id": "b2",
+      "from": "cat",
+      "to": "passa",
+      "variant": "emphasis"
+    },
+    {
+      "id": "b3",
+      "from": "passa",
+      "to": "manifest",
+      "label": "export snapshot",
+      "variant": "emphasis"
+    },
+    {
+      "id": "b4",
+      "from": "manifest",
+      "to": "dump",
+      "label": "same snapshot",
+      "variant": "emphasis"
+    },
+    {
+      "id": "b5",
+      "from": "dump",
+      "to": "passb",
+      "variant": "emphasis"
+    },
+    {
+      "id": "b6",
+      "from": "dump",
+      "to": "repo",
+      "label": "db snapshot",
+      "variant": "dashed"
+    },
+    {
+      "id": "b7",
+      "from": "passb",
+      "to": "verify",
+      "label": "later check",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r1",
+      "from": "req",
+      "to": "prep",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r2",
+      "from": "prep",
+      "to": "restoredb",
+      "label": "restic dump",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r3",
+      "from": "restoredb",
+      "to": "swap",
+      "label": "counts match",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r4",
+      "from": "swap",
+      "to": "rename",
+      "variant": "security"
+    },
+    {
+      "id": "r5",
+      "from": "rename",
+      "to": "post",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "One consistent copy",
+      "items": [
+        "Files, then the database under one exported snapshot, then the files again; the manifest counts what the dump holds"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Verify by restoring",
+      "items": [
+        "A copy counts as good only after a restore into the scratch database matched the manifest"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Restore is a journal",
+      "items": [
+        "The swap is not a job: its journal survives every service, and each step is idempotent",
+        "Before the rename a failure is taken back; after it the executor only goes forward"
+      ]
+    }
+  ]
+}

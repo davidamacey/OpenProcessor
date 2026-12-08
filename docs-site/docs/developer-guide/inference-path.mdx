@@ -1,0 +1,98 @@
+---
+sidebar_position: 5
+title: The inference path
+---
+
+# The inference path
+
+How a request that needs a model gets one: which service calls what, which models exist in Triton and
+what the routes map onto. The engine internals are on [The image engine](./image-engine.mdx); what is
+done to one photo at ingest is [Frame engine and the ingest flow](../architecture/frame-engine-and-ingest.mdx).
+
+<ArchitectureDiagram id="inference-and-ingest" title="Inference and ingest pipeline" height={1000} />
+
+## One rule: pictures go to the engine
+
+Every core route that takes a picture sends it **once** to the frame engine and reads the products back
+(`src/services/engine_inference.py`): `/detect`, `/faces`, `/embed`, `/ocr`, `/analyze`, the `/search`
+routes that take a query picture, `POST /models/{model_name}/test` and the core `/ingest` routes. Nothing
+in the API decodes a picture. The request names a **plan**, a short list of branches from a closed
+vocabulary (`src/domain/processing_plan.py`): `detect`, `embed_frame`, `embed_crops`, `faces`,
+`face_embed`, `ocr`, `near_duplicates`, `region`, `signals`, with one condition kind (`if_detected`, by
+class name) and a per-route allowlist. `resolve` returns a plan that runs exactly as written or raises
+`PlanError`: nothing is added, dropped or guessed. Wire models are in `src/schemas/processing_plan.py`.
+
+The engine answers per photo and per branch; `engine_inference.py` maps its tensors to the route's
+answer (letterbox boxes to normalized corners, face landmarks, OCR quads to boxes and texts) with the
+`BRANCH_OUTPUTS` table of `src/domain/frame_engine_wire.py`.
+
+Text is the one thing the API encodes itself: `src/services/inference.py` and
+`src/services/clip_text_encoder.py` turn query text into a vector in the deployment's encoder family
+(`OP_CORE_ENCODER`: `pe` or `mobileclip`), calling the `pe_text_encoder` or `mobileclip2_s2_text_encoder`
+model in Triton through `src/clients/pe_text_backends.py`, with an LRU cache. There is no in-process
+fallback: a text model that is not ready is a 503 naming it.
+
+## Routes to models
+
+Counts are operations in `contracts/openapi/core.json`; every route also has a `/v1` twin.
+
+| Route family | Operations (examples) | Branches and models |
+|---|---|---|
+| Detect | `POST /detect`, `POST /detect/batch` | `detect`: the active detector (`yolov11_small_trt_end2end` or `yolo26_small_trt`, or a promoted project model) |
+| Faces | `POST /faces/detect`, `/faces/recognize`, `/faces/verify`, `/faces/identify`, `/faces/search` | `faces` and `face_embed`: `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` |
+| Embeddings | `POST /embed/image`, `/embed/batch`, `/embed/text`, `/embed/boxes` | `embed_frame` and `embed_crops`: `pe_image_encoder`, `pe_crop_encoder`, `pe_text_encoder`, or the `mobileclip2_s2_*` pair |
+| OCR | `POST /ocr/predict`, `/ocr/batch` | `ocr`: `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` (PP-OCRv6 dictionary `ppocrv6_dict.txt`) |
+| Analyze | `POST /analyze`, `/analyze/batch` | Any plan of the vocabulary in one call |
+| Search | `POST /search/image`, `/search/text`, `/search/face`, `/search/object`, `/search/ocr` | Encode (engine for pictures, Triton for text) then a VectorChord query in PostgreSQL |
+| Models | `GET /models/`, `POST /models/{model_name}/load`, `/unload`, `/status`, `/test`, `/export`, `/models/upload` | Triton model control and the `gpu_export` job |
+| Library, curation | `/curation/...` | The same engine with the project's detector and encoder (`src/services/library/encoder_choice.py`) |
+
+## The models in `models/`
+
+All are TensorRT plans (`platform: "tensorrt_plan"`); the plan files (`.plan`) are built on the target card
+by `model-export`, not committed. `config.pbtxt` holds the batch size and instance count.
+
+| Directory | Role | Max batch | Instances |
+|---|---|---|---|
+| `yolov11_small_trt_end2end` | Detector (YOLO11, NMS fused in the plan) | 64 | 2 |
+| `yolo26_small_trt` | Detector (YOLO26) | 32 | 2 |
+| `scrfd_10g_bnkps_uint8` / `scrfd_10g_bnkps` | Face detector (uint8 input builds are the engine's) | 64 | 1 |
+| `arcface_w600k_r50_uint8` / `arcface_w600k_r50` | Face recognition, 512-d | 128 | 1 |
+| `pe_image_encoder`, `pe_crop_encoder` | PE-Core frame and crop vectors (two spaces) | 32 | 1 |
+| `pe_text_encoder` | PE-Core text tower | 32 | 1 |
+| `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | MobileCLIP2 pair | 64 | 1 and 2 |
+| `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | Text detection and recognition | 1 and 16 | 2 |
+| `identity_text_detector`, `identity_text_reader` | Text on objects (plates and other identity text) | 8 and 32 | 2 |
+
+`yolov11_small_end2end` holds only a `labels.txt` and no `config.pbtxt`, so Triton does not serve it. A project's
+promoted model is written under a project prefix into the model repository and loaded at once (see
+[Curation](./curation-internals.mdx#train-bake-off-and-promote)).
+
+## Triton client behavior
+
+- **Pool.** `src/clients/triton_pool_core.py`: an async gRPC pool, round-robin over a few gRPC channels per process
+  (`triton_channels()` and `triton_inflight()` in `src/config/api_pools.py`), a semaphore as backpressure, one deadline on every call
+  (`src/clients/triton_deadline.py`), retry only on retryable errors (`src/utils/retry.py`).
+  Exhausted retries answer 503 with `Retry-After` (`triton_unavailable_response` in `src/core/error_handlers.py`); a deadline has its own handler.
+- **Router.** `src/clients/triton_router.py` picks, per call, the server with the fewest outstanding
+  requests in this process among those whose `serving_reports` say the model is ready. The servers come
+  from the active **serving profile**; none ready is `NoServerError` and the call fails closed.
+- **Residency.** `src/clients/model_residency.py` loads a model on first use when Triton preloads only
+  some (`OP_TRITON_PRELOAD`, `OP_TRITON_ON_DEMAND`); `op.periodic.model_idle_unload` unloads idle ones.
+  Triton runs in explicit model-control mode, so a load or unload is a request to its repository API.
+- **Frame engine client.** `src/clients/frame_engine.py`: one request per photo, no pool retry, an
+  overload answer retried three times; readiness verdicts cached for 5 s per detector shape.
+
+## Models you add
+
+`POST /models/upload` checks the structure of a `.pt` file with the standard library
+(`src/services/models/model_export.py`, `checkpoint_inspect.py`) and queues a `model_export` job on the
+`gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the TensorRT
+build. The API image carries no TensorRT, torch or Ultralytics. A promoted project model takes the same
+path through `src/services/training/triton_promote.py`.
+
+## Tests
+
+`tests/clients/` and `tests/models/` cover the pool, router and residency offline; `tests/ocr/` the OCR
+mapping; `tests/gpu` (`-m gpu`) drives a running Triton and engine on real GPUs; the live harness answers
+Triton calls with `docker/test/fake_triton.py`. See [Testing and gates](./testing.mdx).

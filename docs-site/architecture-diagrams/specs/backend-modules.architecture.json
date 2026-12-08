@@ -2,361 +2,372 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
+    "title": "Backend modules: src/ and the layer rules",
+    "repository": {
+      "url": "https://github.com/davidamacey/OpenProcessor.git",
+      "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
+      "link_mode": "local-only"
+    },
     "output": "backend-modules.html",
-    "title": "Backend Module Map",
-    "locale": "en",
     "quality_profile": "showcase",
-    "views": [
-      {
-        "id": "core",
-        "label": "Core API",
-        "focus": [
-          "main",
-          "core_routers",
-          "core_services",
-          "clients"
-        ],
-        "note": "Core routers are thin adapters over the inference, search and face services."
-      },
-      {
-        "id": "curation",
-        "label": "Curation",
-        "focus": [
-          "main",
-          "curation_routers",
-          "curation_services",
-          "projects",
-          "config_store",
-          "training",
-          "config"
-        ],
-        "note": "Curation routers bind a project, then call FastAPI-free services; config lives in the project config store."
-      },
-      {
-        "id": "workers",
-        "label": "Workers",
-        "focus": [
-          "workers",
-          "detection",
-          "labeling",
-          "curation_services",
-          "config_store"
-        ],
-        "note": "Workers import the same services the API uses, outside the API process."
-      }
-    ],
-    "legend": {
-      "entries": {
-        "frontend": {
-          "label": "HTTP layer"
-        },
-        "backend": {
-          "label": "Services"
-        },
-        "database": {
-          "label": "Clients"
-        },
-        "security": {
-          "label": "Config"
-        },
-        "external": {
-          "label": "Workers"
-        }
-      }
-    }
+    "locale": "en"
   },
   "components": [
     {
-      "id": "main",
-      "type": "frontend",
-      "label": "src/main.py",
-      "sublabel": "FastAPI app + lifespan",
+      "id": "front",
+      "type": "backend",
+      "label": "Rust front",
+      "sublabel": "native/op_api",
       "pos": [
-        40,
+        30,
         280
       ],
       "size": [
-        160,
+        140,
         64
-      ]
+      ],
+      "sources": [
+        {
+          "path": "native/op_api/src/lib.rs",
+          "line": 1
+        }
+      ],
+      "tag": "forwards"
     },
     {
-      "id": "core_routers",
-      "type": "frontend",
-      "label": "Core routers",
-      "sublabel": "src/routers/*.py (+ /v1)",
+      "id": "core",
+      "type": "security",
+      "label": "src/core",
+      "sublabel": "auth, csrf, error handlers",
       "pos": [
-        290,
-        140
+        240,
+        80
       ],
       "size": [
-        170,
+        140,
         64
-      ]
-    },
-    {
-      "id": "curation_routers",
-      "type": "frontend",
-      "label": "Curation routers",
-      "sublabel": "scoped by project",
-      "pos": [
-        290,
-        420
       ],
-      "size": [
-        170,
-        64
+      "sources": [
+        {
+          "path": "src/core/auth.py",
+          "line": 389
+        },
+        {
+          "path": "src/core/csrf.py",
+          "line": 1
+        }
       ]
     },
     {
-      "id": "core_services",
+      "id": "routers",
       "type": "backend",
-      "label": "Core services",
-      "sublabel": "inference / search / faces",
+      "label": "src/routers",
+      "sublabel": "thin HTTP adapters",
       "pos": [
-        560,
-        60
-      ],
-      "size": [
-        180,
-        64
-      ]
-    },
-    {
-      "id": "curation_services",
-      "type": "backend",
-      "label": "Curation services",
-      "sublabel": "curation/ (import, reprocess)",
-      "pos": [
-        560,
+        240,
         280
       ],
       "size": [
-        180,
+        140,
         64
+      ],
+      "sources": [
+        {
+          "path": "src/app/factory.py",
+          "line": 86
+        },
+        {
+          "path": "src/routers/_access.py",
+          "line": 3
+        }
+      ],
+      "tag": "core + /curation"
+    },
+    {
+      "id": "services",
+      "type": "backend",
+      "label": "src/services",
+      "sublabel": "logic, no HTTP",
+      "pos": [
+        450,
+        280
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "scripts/codegen/check_layering.py",
+          "line": 11
+        }
+      ],
+      "tag": "project_tx"
+    },
+    {
+      "id": "tasks",
+      "type": "messagebus",
+      "label": "src/tasks",
+      "sublabel": "Celery app, job wrappers",
+      "pos": [
+        240,
+        480
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "src/tasks/app.py",
+          "line": 23
+        },
+        {
+          "path": "src/tasks/runtime/job_task.py",
+          "line": 98
+        }
+      ],
+      "tag": "run_job"
+    },
+    {
+      "id": "celery",
+      "type": "messagebus",
+      "label": "Celery worker",
+      "sublabel": "queues from Valkey",
+      "pos": [
+        30,
+        480
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "src/config/queue.py",
+          "line": 21
+        }
       ]
     },
     {
-      "id": "training",
+      "id": "leaf",
       "type": "backend",
-      "label": "Training",
-      "sublabel": "jobs / arbiter / promote",
+      "label": "domain, config, schemas, utils",
+      "sublabel": "pure rules, settings, wire models",
       "pos": [
-        560,
-        500
+        450,
+        480
       ],
       "size": [
-        180,
+        200,
         64
-      ]
-    },
-    {
-      "id": "detection",
-      "type": "backend",
-      "label": "Detection",
-      "sublabel": "cascade + profiles",
-      "pos": [
-        830,
-        380
       ],
-      "size": [
-        170,
-        64
-      ]
-    },
-    {
-      "id": "labeling",
-      "type": "backend",
-      "label": "Labeling",
-      "sublabel": "vlm_client / labeler",
-      "pos": [
-        830,
-        560
+      "sources": [
+        {
+          "path": "src/domain/fold.py",
+          "line": 197
+        },
+        {
+          "path": "src/config/env.py",
+          "line": 27
+        },
+        {
+          "path": "src/schemas/__init__.py",
+          "line": 1
+        }
       ],
-      "size": [
-        170,
-        64
-      ]
+      "tag": "import nothing above"
     },
     {
       "id": "clients",
-      "type": "database",
-      "label": "Clients",
-      "sublabel": "Triton pool / frame engine / queue",
-      "pos": [
-        830,
-        160
-      ],
-      "size": [
-        190,
-        64
-      ]
-    },
-    {
-      "id": "config",
-      "type": "security",
-      "label": "src/config/",
-      "sublabel": "dataclasses + projects",
-      "pos": [
-        40,
-        620
-      ],
-      "size": [
-        170,
-        64
-      ]
-    },
-    {
-      "id": "workers",
-      "type": "external",
-      "label": "Workers",
-      "sublabel": "scripts/curation/",
-      "pos": [
-        1090,
-        470
-      ],
-      "size": [
-        160,
-        64
-      ]
-    },
-    {
-      "id": "projects",
       "type": "backend",
-      "label": "Projects",
-      "sublabel": "lifecycle / combine",
+      "label": "src/clients",
+      "sublabel": "Triton, engine, photo path, restic",
       "pos": [
-        290,
-        620
+        660,
+        130
       ],
       "size": [
-        170,
+        140,
         64
+      ],
+      "sources": [
+        {
+          "path": "src/clients/triton_pool_core.py",
+          "line": 120
+        },
+        {
+          "path": "src/clients/frame_engine.py",
+          "line": 1
+        }
       ]
     },
     {
-      "id": "config_store",
-      "type": "database",
-      "label": "Config store",
-      "sublabel": "packs / profiles / keymap",
+      "id": "db",
+      "type": "backend",
+      "label": "src/db",
+      "sublabel": "sessions, repos, models",
       "pos": [
-        560,
-        700
+        660,
+        400
       ],
       "size": [
-        180,
+        140,
         64
+      ],
+      "sources": [
+        {
+          "path": "src/db/session.py",
+          "line": 308
+        },
+        {
+          "path": "src/db/roles.py",
+          "line": 39
+        }
+      ],
+      "tag": "SQL only here"
+    },
+    {
+      "id": "ext",
+      "type": "cloud",
+      "label": "Triton, frame-engine",
+      "sublabel": "gRPC model servers",
+      "pos": [
+        870,
+        130
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 118
+        },
+        {
+          "path": "docker-compose.yml",
+          "line": 203
+        }
+      ]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "RLS by project",
+      "pos": [
+        870,
+        400
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "native/op_db/schema/head.sql",
+          "line": 1
+        }
       ]
     }
   ],
   "connections": [
     {
-      "id": "main-core",
-      "from": "main",
-      "to": "core_routers",
-      "label": "mount"
+      "id": "front-routers",
+      "from": "front",
+      "to": "routers",
+      "label": "forward",
+      "variant": "emphasis"
     },
     {
-      "id": "main-curation",
-      "from": "main",
-      "to": "curation_routers",
-      "label": "mount /curation"
+      "id": "routers-core",
+      "from": "routers",
+      "to": "core",
+      "label": "authenticate",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
     },
     {
-      "id": "core-routers-services",
-      "from": "core_routers",
-      "to": "core_services"
+      "id": "routers-services",
+      "from": "routers",
+      "to": "services",
+      "label": "call",
+      "variant": "emphasis"
     },
     {
-      "id": "curation-routers-services",
-      "from": "curation_routers",
-      "to": "curation_services"
-    },
-    {
-      "id": "curation-routers-training",
-      "from": "curation_routers",
-      "to": "training",
-      "label": "/train/*"
-    },
-    {
-      "id": "core-services-clients",
-      "from": "core_services",
-      "to": "clients"
-    },
-    {
-      "id": "curation-services-clients",
-      "from": "curation_services",
-      "to": "clients"
-    },
-    {
-      "id": "curation-services-detection",
-      "from": "curation_services",
-      "to": "detection",
-      "label": "ingest"
-    },
-    {
-      "id": "config-curation",
-      "from": "config",
-      "to": "curation_routers",
-      "label": "prefix + indexes",
-      "variant": "dashed"
-    },
-    {
-      "id": "workers-detection",
-      "from": "workers",
-      "to": "detection",
-      "label": "import"
-    },
-    {
-      "id": "workers-labeling",
-      "from": "workers",
-      "to": "labeling",
-      "label": "import"
-    },
-    {
-      "id": "curation-routers-projects",
-      "from": "curation_routers",
-      "to": "projects",
+      "id": "services-leaf",
+      "from": "services",
+      "to": "leaf",
+      "label": "rules, settings",
       "fromSide": "bottom",
       "toSide": "top"
     },
     {
-      "id": "projects-config-store",
-      "from": "projects",
-      "to": "config_store",
+      "id": "services-clients",
+      "from": "services",
+      "to": "clients",
+      "label": "out of process"
+    },
+    {
+      "id": "services-db",
+      "from": "services",
+      "to": "db",
+      "label": "repos",
+      "variant": "emphasis"
+    },
+    {
+      "id": "celery-tasks",
+      "from": "celery",
+      "to": "tasks",
+      "label": "job id",
       "variant": "dashed"
     },
     {
-      "id": "workers-config-store",
-      "from": "workers",
-      "to": "config_store",
+      "id": "tasks-services",
+      "from": "tasks",
+      "to": "services",
+      "label": "handler",
       "variant": "dashed"
+    },
+    {
+      "id": "clients-ext",
+      "from": "clients",
+      "to": "ext",
+      "label": "gRPC"
+    },
+    {
+      "id": "db-pg",
+      "from": "db",
+      "to": "pg",
+      "label": "psycopg"
     }
   ],
+  "boundaries": [],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Services before routers",
+      "title": "Import direction",
       "items": [
-        "src/services/ has no FastAPI dependency and is tested on its own",
-        "Routers are thin HTTP adapters"
+        "Routers import services and clients, never the reverse",
+        "check_layering.py: no baseline, a violation fails"
       ]
     },
     {
       "dot": "emerald",
-      "title": "Config, not forks",
+      "title": "Isolation",
       "items": [
-        "CurationConfig, DetectionProfile and RegionStatus hold everything domain-specific",
-        "Per-project prompt packs, profiles and VLM choice live in the config store, not in env vars",
-        "Deployment OP_* variables are read at process start"
+        "project_tx binds op.scope and op.project_id; RLS does the isolation",
+        "Routers never import src.db.repos"
       ]
     },
     {
-      "dot": "orange",
-      "title": "One wire vocabulary",
+      "dot": "violet",
+      "title": "Jobs",
       "items": [
-        "wire.py turns storage fields into region_*, vlm_*, classifier_* names; a region is an element of region_boxes",
-        "claims and the lock rule keep human and imported labels safe from automated writers"
+        "src/tasks imports no router and no HTTP library",
+        "src/tasks/runtime is a leaf layer the trainer image carries"
       ]
     }
   ]

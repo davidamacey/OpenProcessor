@@ -6,7 +6,9 @@ title: Frame engine and the ingest flow
 # Frame engine and the ingest flow
 
 For developers. How one photo goes from a request to its stored, findable form, and the rules a
-change to it must keep. The user view is [The frame engine](../operations/frame-engine.mdx); the
+change to it must keep. The crate map and the Rust workspace are on [The image engine and the Rust
+workspace](../developer-guide/image-engine.mdx); the whole path of a request is drawn on [The
+inference path](../developer-guide/inference-path.mdx). The user view is [The frame engine](../operations/frame-engine.mdx); the
 numbers are on [Measured performance](../reference/performance.mdx). What is **planned** (more
 branches, derivatives for the library, storage changes) is in the roadmap,
 [`14_roadmap.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v070_rebuild/14_roadmap.md),
@@ -81,40 +83,52 @@ decoded nowhere**: it fails with a kind (`engine_unavailable`, `decode_failed`,
 
 ## The ingest flow
 
-`ingest_batch.py` takes a request, drops duplicates by content, and checks engine readiness. When
-every new photo ended `engine_unavailable`, nothing was stored and the request answers **503**
+A photo reaches the flow three ways: the Rust upload receiver (`op_ingest`) streams it to the landing zone and
+the Python ingest is called for it; a folder or bucket scan names files by key; the phone's tusd hook moves a
+finished upload into landing. In every case the engine reads the file by key (`source` input), so the photo is
+not copied through a message.
+
+`ingest_batch.py` takes a request and resolves it once for everyone: one query settles every file's `imohash`
+against the photos' unique key (SHA-256 only on a match), and `ingest_dedup.resolve_files` says what a
+source-folder file is to the photo at its key (new, duplicate, an edit in place that refreshes the photo, or a
+refusal). Byte-identical repeats inside a request collapse onto one representative. It then checks engine
+readiness. When every new photo ended `engine_unavailable`, nothing was stored and the request answers **503**
 with `Retry-After` and `code: engine_unavailable` (`src/core/error_handlers.py`).
 `ingest_finish.finish_photos` then runs the photos as a pipeline, not barrier phases:
 
 ```
 todo queue -> K stage workers -> inbox -> one committer -> commit groups (at most 3)
-              (one photo each:           (classes, group transaction,
-               engine or host stage)      then the writes, one group at a time)
+              (one photo each:           (classes, then the group's
+               the engine stage)          one transaction, one group at a time)
 ```
 
 `K = min(OP_MAX_INGEST_CONCURRENCY, photos)`. A photo failure is a value, never an exception that
 cancels the others. The committer takes a group when `ceil(photos / 3)` wait, or when every
-worker ended; the next group starts when the last is written, while the workers keep the GPU
+worker ended; the next group starts when the last is stored, while the workers keep the GPU
 busy.
 
-**What is stored when.** Per group: (1) registry classes of its items are resolved (a label new
-to the project is one class transaction); (2) the group transaction places the photos in their
-partitions, claims their content and marks them pending (`ingest_index.commit_group`); (3) the
-images document, which **lists its item ids**, is written first, then the items
-(`write_group`, `ingest_writer.py`); (4) once per request, in a `finally` that survives
-cancellation, claims are released and every stored photo is announced in **one** statement. A
-photo is stored whole or not at all: a failure or kill between the images document and its items
-leaves a document the next ingest recognizes as incomplete (`incomplete_write`) and repairs, only
-creating missing items, under a lease.
+**What is stored when.** Per group: (1) the registry classes of its items are resolved in memory (a label
+new to the project is one class transaction); (2) `ingest_index.commit_group` writes the group in **one
+transaction of the bound project, or none of it**: the analysers the rows name, the `imohash` locks of the new
+photos and of the folder keys they write (sorted, so two requests cannot deadlock), the duplicate and taken-id
+checks, the original-hash locks and the `photos` rows, then `record/attach.py` (the `items` and `detections`
+rows, `photo_derivatives`, `photo_capture`, and the fold into `item_state`), then the vectors of the new items
+and photos in the project's primary embedding spaces (a subject without one gets a `vector_gaps` row), the
+analysis ledger, the near-duplicate pending marks and one `crop.created` event per new item; the wake-up
+follows the commit. A photo is stored whole or not at all: a failure rolls the group back and the group is run
+again photo by photo, so one photo cannot fail the others. Once per request, claims are released and the
+stored photos announced.
 
 | Failure point | The photo ends |
 |---|---|
 | Engine call fails | `failed`: `engine_unavailable` (down, overloaded past its deadline), `decode_failed`, `detector_infer` (a branch errored) |
 | Class create fails | the photos with that class `failed` (`detector_infer`) |
-| Content claim held by another image | `duplicate` of the holder (`incomplete_write` if the holder is not whole) |
-| Group 1: pool timeout | the request fails 503, nothing stored |
+| The same bytes stored by another photo | `duplicate` of the holder; nothing of this one is written |
+| Its id taken meanwhile, or a folder key held by another photo | `failed` (`bulk_index`, `changed_meanwhile`); nothing stored; a retry resolves it |
+| An object with no known box origin | `failed` (`detector_infer`); nothing of the photo is stored |
+| The group's transaction fails | run again photo by photo; a photo whose own transaction fails ends `failed` (`bulk_index`) |
+| Group 1: pool timeout or no connection | the request fails 503, nothing stored |
 | Group 2 or 3: the same | stored photos keep `success`; that group and the rest answer `failed` / `database_busy` |
-| Publish fails | the request fails; documents and claims stay |
 
 In a bulk run (`src/services/curation/bulk_ingest/`) the transient kinds (`engine_unavailable`,
 `database_busy`, `incomplete_write`, `busy`) wait 10 to 300 s and are sent again **without using
@@ -130,7 +144,8 @@ an attempt**; a `Retry-After` can lengthen the wait.
 | Host decode | `native/frame_engine/src/host/` |
 | Front, health, metrics | `front/`, `health.rs`, `metrics.rs` |
 | Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py`, `native/frame_engine/src/wire/` |
-| API client and ingest | `src/clients/frame_engine.py`, `src/services/curation/ingest_*.py` |
+| API client and ingest | `src/clients/frame_engine.py`, `src/services/curation/ingest_*.py`, `src/services/record/attach.py` |
+| Upload receiver, photo-path calls | `native/op_ingest/`, `native/op_api/src/upload/`, `native/op_api/src/photo_path/` |
 | Image and compose | `docker/frame-engine/`, `docker-compose.yml` (service `frame-engine`) |
 
 ## Tests

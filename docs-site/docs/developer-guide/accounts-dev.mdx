@@ -1,30 +1,105 @@
 ---
-sidebar_position: 18
-title: Accounts, principals and route classes (developers)
+sidebar_position: 8
+title: Accounts, sharing and access (developers)
 ---
 
-# Accounts, principals and route classes, for developers
+# Accounts, sharing and access, for developers
 
-**Principal.** `authenticate` (`src/core/auth.py`) is the one global dependency of the app. It reads a session
-cookie or an `Authorization: Bearer op_<prefix>_<secret>` key and sets a `Principal` (kind `user`, `job` or
-`service`; role; scopes; the project a key is limited to) on `request.state` and as the database actor. A route
-nobody classified is closed. Handlers read the principal through the helper dependencies (`require_admin`,
-`require_session`, `require_reauth`).
+Who may call what, and how one library is shared with another person. The user views are
+[Accounts and sign-in](../operations/accounts-and-sign-in.mdx) and [Security](../deployment/security.mdx);
+the database tables are listed in [The data model](./data-model.mdx#the-tables-by-group).
 
-**Route classes.** Every route is in exactly one class of `ROUTE_ACCESS` (`src/routers/_access.py`; the closed
-list is `ROUTE_CLASSES` in `src/domain/access.py`): `public`, `session`, `member`, `user`, `inference`, `admin`,
+## Principals and credentials
+
+`authenticate` (`src/core/auth.py`) is the one global dependency of the app (`create_app` installs it with
+`enforce_file_cap`). It reads a **session cookie**, or an `Authorization: Bearer op_<prefix>_<secret>` **API
+key**, and sets a `Principal` on `request.state` and as the database actor: kind `user`, `job` or `service`
+(a fourth kind, a **link visitor**, exists only on `link` routes); role; scopes; the project a key is limited
+to. A route nobody classified is closed (401 `not_signed_in`). Handlers read the principal through
+`require_admin`, `require_session` and `require_reauth`.
+
+| Credential | Made by | Stored as |
+|---|---|---|
+| Session | Password, passkey or OIDC sign-in, or a one-time setup link (`AuthMethod` in `src/domain/access.py`) | 32 random bytes in the cookie, SHA-256 in `user_sessions.token_sha256`; idle expiry 14 days (moved at most every 5 minutes), absolute 90 days (`services/accounts/sessions.py`); a step-up, a role change or a sign-in with a session cookie issues a new token and revokes the old one |
+| Password | `services/accounts/passwords.py` | Argon2id (argon2-cffi defaults, RFC 9106 low-memory profile); NIST 800-63B-4 policy (`OP_PASSWORD_MIN_LENGTH`, 8 by default, 15 on a public install; optional blocklist `src/domain/common_passwords.txt`); every hash runs through one limiter of concurrent hashes (`hash_limiter.py`) |
+| Passkey | `services/accounts/passkeys.py`, `passkeys` table | WebAuthn credentials |
+| OIDC | `services/accounts/oidc.py`, `oidc_provider.py`, `auth_flows` | State, nonce, PKCE verifier kept server side; a browser secret in the cookie `__Host-op_flow` binds the flow to the browser (RFC 9700 4.7) |
+| API key | `services/accounts/api_keys.py` | `op_<prefix>_<secret>`, only a hash kept; scopes from `SCOPES`: `library.read`, `library.write`, `upload`, `curation.read`, `curation.write`, `inference`, `admin`, `events.publish` (services only) |
+| Job key | `tasks/runtime/job_keys.py` | Minted per run for kinds that call the API over HTTP, acting as the person who started the job, limited to the job's project, revoked when the run ends |
+| Service key | `services/accounts/service_keys.py`, `scripts/admin/service_keys.py` | Long-lived keys of the detection and VLM workers, files under `secrets/service_keys/<name>` mounted into that one service |
+| PIN (locked folder) | `services/accounts/pin.py` | Six digits, Argon2id; 5 wrong tries in 15 minutes, 15 cumulative until a step-up; unlocking sets `elevated_until` on the session; `locked_access.py` makes a worker, script or key see the folder shut |
+
+CSRF (`src/core/csrf.py`, OWASP) applies to every non-safe request that carries this app's cookie and to public
+sign-in posts: `Sec-Fetch-Site: cross-site` is refused; otherwise `Origin` must be allowed. Users move through
+the states `pending`, `active`, `disabled`, `deleting`, `deleted`; deletion has a seven-day grace and ends in a
+tombstone row, never a delete, so claims, jobs and audit rows that name the person stay valid
+(`services/accounts/deletion.py`).
+
+## Route classes
+
+Every route is in exactly one class of `ROUTE_ACCESS` (`src/routers/_access.py`; the closed list is
+`ROUTE_CLASSES` in `src/domain/access.py`): `public`, `session`, `member`, `user`, `inference`, `admin`,
 `internal`, `link` and `shared`. `tests/auth/test_route_access.py` walks the table and fails on a route in none.
+The probes (`/live`, `/ready`, `/health`, `/metrics`) are public, and the maintenance state is answered with no
+cookie lookup. `internal` routes (`/internal/ingest/v1`, `/internal/phone/v1`) are for our own services and the
+Rust front refuses them on the public port.
 
-**Actors.** The database actor is the signed-in person, or the system for a worker and for the terminal. Row
-policies read it, so a query without an actor sees nothing. `bind_script_actor` (`src/services/projects/script_binding.py`)
-binds the system actor for a script; the audit row of a terminal act has no actor user (`AuditContext()`).
+## The actor and row-level security
 
-**The terminal.** `scripts/admin/users.py` (`python -m scripts.admin.users`) and `scripts/admin/service_keys.py`
-call the product's own services (`setup_links`, `admin`, `service_keys`); they hold no SQL. `./openprocessor user ...`
-(`scripts/lib/cli_core.sh`) runs them in the API image. The CLI never takes a password on its argv; a person sets
-one on the setup page. Tests: `tests/auth/test_terminal_links.py`, `tests/auth/test_terminal_people.py` (the entry
-over an in-memory world) and `tests/installer/test_cli_user.py` (the shell side).
+The database actor is the signed-in person, or the system for a worker and for the terminal. Policies read it,
+so a query without an actor sees nothing (`actor_not_set`). A person is bound with `bind_user_actor`, the
+system only by the modules of `SYSTEM_ACTOR_MODULES` (`system_actor`), a share with `share_actor`. A person
+who is not an active member of a project cannot bind it; a share binds only while it is live. See
+`src/db/session.py`. `bind_script_actor` (`src/services/projects/script_binding.py`) binds the system actor
+for a script; the audit row of a terminal act has no actor user (`AuditContext()`).
 
-**The installer.** `scripts/lib/setup_access.sh` asks for `OP_PUBLIC_URL` on a published bind, picks the HSTS
-setting from the certificate in `secrets/tls`, and prints the owner's link while `GET /curation/auth/status`
-answers `setup_required: true`.
+Audit rows (`audit_events`, `src/services/accounts/audit.py`) are written in the same transaction as the act.
+
+## Sharing
+
+A library (project of kind `library`) is shared three ways. All three read through one guard.
+
+| Mode | Owner side | Visitor side | Credential |
+|---|---|---|---|
+| **Album share** to a person or a group | `services/sharing/albums.py`, `groups.py`, `share_grants` | A signed-in person on a `shared` route; roles `viewer`, `contributor`, `editor` (`domain/share_roles.py`) | The person's session or key with the library scopes |
+| **Public link** | `services/sharing/links.py`: `secrets.token_urlsafe(32)`, only the SHA-256 stored; an optional custom slug needs a password; any change that weakens access ends the link's visitor sessions | A `link` route; cookie `__Host-op_link_<link_id>` names a visitor session and nothing else counts | The capability URL (W3C), addresses built from `OP_PUBLIC_URL`, never the request's `Host` |
+| **Partner share** | `services/sharing/partners.py`: a read-only view of the whole library | A `shared` route with role `partner` | The partner's session |
+
+**The guard** (`src/services/sharing/guard.py`): a request names a share, never a library. The guard finds the
+share through `credentials`, binds it as the database actor (`op_bind_scope` refuses a share that is not live,
+so a revoked link or removed member stops serving at the next transaction whatever Python believes), binds the
+library read-only, reads the library's share rule, and answers a `ShareScope`. Every "not yours", "not there",
+"revoked" and "wrong library" is the **one** 404 `share_not_found`; the only other refusal is 410
+`share_expired` for an expired link whose visitor holds a valid session. The least role of every route of the
+`shared` and `link` classes is `ROUTE_ROLES` in `src/domain/share_roles.py`; `tests/sharing/test_share_roles.py`
+fails for a route with no entry, so a route cannot be added without deciding who may call it.
+
+What a share may show is decided once: every photo, count and month goes through `where_shared`
+(`services/sharing/views.py`), so nothing hidden, archived, trashed, unprocessed, kept out by a rule or a video
+is served; the library's location policy narrows the details. `src/services/sharing/` never imports a graph
+repository (enforced by `check_layering.py`), so a share cannot read a relation that names people. Contributions
+land in `share_contributions`, and `share_activity` and `notification_outbox` feed the owner's notices
+(`share_notify` sweep). Tests are in `tests/sharing/`.
+
+## The terminal
+
+`scripts/admin/users.py` (`python -m scripts.admin.users`) and `scripts/admin/service_keys.py` call the
+product's own services (`setup_links`, `admin`, `service_keys`) and hold no SQL. `./openprocessor user ...`
+(`scripts/lib/cli_core.sh`) runs them in the API image: `user list`, `disable`, `enable`, `sessions-revoke`,
+`setup-link`, `reset-link`, `service-keys`. The CLI never takes a password on its argv; a person sets one on the
+setup page. Tests: `tests/auth/test_terminal_links.py`, `tests/auth/test_terminal_people.py` and
+`tests/installer/test_cli_user.py`.
+
+## The installer
+
+`scripts/lib/setup_access.sh` asks for `OP_PUBLIC_URL` on a published bind, picks the HSTS setting from the
+certificate in `secrets/tls`, and prints the owner's link while `GET /curation/auth/status` answers
+`setup_required: true`.
+
+## Rules a change must keep
+
+- A new route has an entry in `ROUTE_ACCESS`; a `shared` or `link` route also has one in `ROUTE_ROLES`.
+- Never read a share's library by name: go through the guard.
+- Credentials are stored hashed; a secret is never logged or returned twice.
+- A weaker access (revoke, rotate, password change) ends sessions in the same transaction.
+- Admin-only terminal acts write an audit row with no actor user.

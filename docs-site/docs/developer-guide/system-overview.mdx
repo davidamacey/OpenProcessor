@@ -1,0 +1,114 @@
+---
+sidebar_position: 1
+title: System overview
+---
+
+# System overview
+
+For developers. What the services are, how a request reaches the code that answers it, and where
+state lives. Every statement here is read from `docker-compose.yml`, `src/` and `native/`; the
+diagrams are drawn from the same files. The other developer pages go one level deeper:
+[backend modules](./backend-modules.mdx), [the data model](./data-model.mdx), [the image
+engine](./image-engine.mdx), [the inference path](./inference-path.mdx),
+[curation](./curation-internals.mdx), [jobs and leases](./jobs-and-leases.mdx).
+
+<ArchitectureDiagram id="system-overview" title="System overview" height={950} />
+
+## The product in one paragraph
+
+A photo comes in, is decoded once on the GPU, goes through detection, faces, embeddings and text
+reading, is stored and becomes findable. A person labels their own classes cluster by cluster, trains
+a model on those labels and promotes it into the model server, which serves it at once. The same
+backend serves a **photo library** (the `library` routes) and **projects** (the labeling workspace).
+Cropwright, the SvelteKit app in `frontend/`, is the web frontend; the phone apps in `phone/` are the
+mobile one.
+
+## The request path
+
+```
+browser / phone / curl
+   |  :4603
+ api            Rust front (native/op_server, `op-server api`): answers /live, the photo upload
+   |            receiver and its internal photo-path listener; forwards every other request unchanged
+   v
+ api-py         FastAPI (src/main.py, uvicorn workers), port 4613 on the compose network, not published
+   |  \
+   |   `--- jobs: a row in `jobs`, one Celery message --> Valkey --> a worker container
+   v
+ postgres       the one datastore: record, control plane, vectors, events, job rows
+```
+
+- **`api`** (`native/op_api`, `native/op_server`). The Rust front listens on `API_PORT` (4603). The
+  routes Rust owns are listed in `native/op_api/src/routes.rs`; today they are the probes, the upload
+  receiver (`op_ingest`) and the internal photo-path calls Python makes to put files in the store
+  (`native/op_api/src/photo_path/`). Everything else passes through `forward/` with body and event
+  streams intact, so a client sees one API. Requests for `/internal/` and the Python metrics path are
+  refused with 404 on the public listener.
+- **`api-py`**. The FastAPI app: `src/main.py` builds the app, `src/app/factory.py::create_app` mounts
+  the core routers, their `/v1` twins and the `/curation` routers. The contract is
+  `contracts/openapi/core.json` (106 operations) and `contracts/openapi/curation.json` (844). See
+  [Contracts](./contracts.mdx).
+- **`phone-upload`**. tusd (resumable uploads for the phone app) on its own port; its blocking hooks
+  call `api-py` (`/internal/phone/v1/upload_hooks`) with the client's `Authorization` forwarded.
+- **`cropwright`** (profile `cropwright`). nginx serving the static frontend and proxying the API
+  prefix; it is also the gateway that publishes Grafana, Prometheus and MLflow under sub-paths.
+
+## Services by role
+
+| Role | Services | What they do |
+|---|---|---|
+| Model serving | `triton-server` (4600 HTTP, 4601 gRPC, 4602 metrics) | TensorRT plans of every model in `models/`; explicit model control; promote loads here |
+| Image engine | `frame-engine` (Rust, `native/frame_engine`) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, calls Triton as a client |
+| Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `native/video_engine`; built locally, never pushed (NVIDIA licence) |
+| Control plane | `postgres`, `valkey`, `db-migrate`, `volumes-init` | PostgreSQL 18 with VectorChord; Valkey as the Celery broker and event wake-ups; Alembic once at start; the shared volumes populated once |
+| Workers | `jobs-worker`, `interactive-worker`, `periodic-worker`, `backup-worker`, `open-vocab-worker`, `library-worker`, `library-scan-worker`, `media-remux-worker`, `media-transcode-worker`, `media-analyse-worker`, `jobs-beat` | One Celery consumer per queue family, same API image; `jobs-beat` is the single scheduler. [Jobs and leases](./jobs-and-leases.mdx) |
+| Curation tier (profile `curation`) | `cluster-worker`, `curation-detection-worker`, `curation-vlm-worker`, `curation-auto-label-worker`, `curation-assist-loop-worker`, `curation-probe-worker` | The region cascade, VLM labeling, auto-label and assist loops, probes, clustering |
+| Training and models | `curation-trainer`, `curation-mlflow` (profile `training`), `curation-evaluator` (`evaluator`), `model-export` (`setup`), `model-export-worker` (`export`) | Training on queue `gpu_train`, bake-off on `gpu_eval`, engine builds and promote on `gpu_export` |
+| Optional model hosts | `segmenter` (`segmenter`, 4611), `vlm` (`vlm`, 4612) | SAM-family region proposals; a local vLLM serving a catalog model |
+| Rendering | `library-render` (profile `render`) | Slideshow renders and music beat analysis on queue `media_render` |
+| Monitoring (profile `monitoring`) | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `dcgm-exporter`, `valkey-exporter`, `flower` | Metrics, logs, GPU series, Celery view |
+| Local S3 (profile `s3local`) | `s3-local`, `s3-local-init`, `s3-local-setup` | An S3-compatible store for trying the bucket layouts |
+| Benchmark | `triton-sdk` (profile `benchmark`) | `perf_analyzer` client |
+
+The full per-service table with ports and profiles is
+[Compose profiles](../getting-started/compose-profiles.mdx); sizing is
+[GPU sizing](../deployment/gpu-sizing.mdx).
+
+## Where state lives
+
+| State | Where | Notes |
+|---|---|---|
+| Everything relational: projects, classes, claims, item and photo state, jobs, users, shares, backup runs | PostgreSQL, schema head `0068_plate_line_search` | [The data model](./data-model.mdx); one dump at `native/op_db/schema/head.sql` |
+| Vectors | `vec.v<lock_key>_<target>_<space>` tables, VectorChord `vchordrq` index | One table per embedding space |
+| Photo files | the store volume (`openprocessor-store`), or an S3 bucket | Keys are `store/projects/<n>/originals/<aa>/<sha256>`, derived files under `derived/`; rows hold keys, never absolute paths (`src/domain/storage_keys.py`, `native/op_storage/`) |
+| Landing zone | the same file system as the store | Uploads land here, the engine reads them by key, then the original is kept |
+| Broker | Valkey | Carries only job ids; the truth is the `jobs` row |
+| Maintenance flag | `maintenance/state.json` on the state volume | One file every process reads; see [Backup and restore](./library-backup-dev.mdx) |
+| Secrets | `${OP_SECRETS_DIR}` files mounted per service | Mode 600; a service mounts only the files it needs |
+
+There is **no search engine**: OpenSearch is not part of the stack. Text search is PostgreSQL
+(`pg_trgm`, `unaccent`, the `txt` schema), vector search is VectorChord, and the frontend never reads
+a datastore directly.
+
+## Languages and where they run
+
+| Language | Where | Why there |
+|---|---|---|
+| Python 3.12 | `src/`, `scripts/`, `docker/trainer`, `export/` | Routes, services, job handlers, ML tooling, the trainer |
+| Rust (edition 2024) | `native/` | The image engine, the API front, upload receiver, storage layer, job runner crate, the phone core |
+| C++ | `native/video_engine/` | DeepStream video pipeline |
+| TypeScript, Svelte | `frontend/`, `docs-site/` | Cropwright and this site |
+| Swift, Kotlin | `phone/ios/`, `phone/android/` | Phone shells over the Rust core |
+
+The Python and Rust halves share generated contracts rather than code; see
+[Contracts](./contracts.mdx). The direction of travel for the engine is
+[Standalone Rust GPU crates](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/rust_gpu_crates_plan.md),
+**next**: a plan only, nothing of it is built, and it is described on
+[The image engine](./image-engine.mdx#next-standalone-rust-gpu-crates).
+
+## Tiers
+
+The installer records the tiers in `OP_TIERS` (`src/config/installed_tiers.py`); its `TIER_LIST` is `core`,
+`curation`, `segmenter`, `vlm`, `trainer`, `cropwright`, `render`, `video`. The first is always on; the project tiers
+(`curation`, `vlm`, `trainer`) can be added to a library-only install later with no re-ingest. See
+[Deployment](./deployment.mdx).
