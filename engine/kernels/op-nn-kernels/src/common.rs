@@ -127,3 +127,26 @@ pub unsafe fn block_max(value: f32, scratch: *mut f32) -> f32 {
     // SAFETY: the caller upholds `block_reduce`'s contract.
     unsafe { block_reduce(value, f32::NEG_INFINITY, scratch, f32::max) }
 }
+
+/// Feature levels of a detection head (P3, P4, P5).
+pub const LEVELS: usize = 3;
+
+/// The level of anchor `a` and its cell: `(stride, x, y)` from the three levels' widths and the
+/// anchor offsets of levels 1 and 2. Shared by the `yolo` and `obb` areas' decodes.
+#[inline(always)]
+pub fn cell(
+    a: usize,
+    widths: [usize; LEVELS],
+    offsets: [usize; LEVELS],
+    strides: [f32; LEVELS],
+) -> (f32, usize, usize) {
+    let level = if a >= offsets[2] {
+        2
+    } else if a >= offsets[1] {
+        1
+    } else {
+        0
+    };
+    let local = a - offsets[level];
+    (strides[level], local % widths[level], local / widths[level])
+}

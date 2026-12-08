@@ -34,6 +34,9 @@ conv = []
 # The detection family's own kernels: max pool 5x5, upsample 2x, position-sensitive attention, the
 # DFL decode and the end-to-end head's gather and box rows (K5 to K9).
 yolo = []
+# The oriented-box head's kernels (K14, K15): decode with sin and cos, rotated suppression with the
+# probabilistic IoU. Its own area because sin, cos and ln are libdevice calls (as `gelu`).
+obb = []
 # The vision transformer's token-side kernels (card P3.1): half-split 2-D rotary embedding, scaled
 # dot-product attention with an online softmax, row tables (class token, position embedding).
 attn = []

@@ -250,3 +250,35 @@ class = "exact"
 
 [kernels.attn_setrows_f32]
 class = "exact"
+
+# The `obb` area and the pooling of the classification head (card P4.1), figures from
+# `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test numerics_obb` on the host emulation; each limit
+# is twice the largest figure and PROVISIONAL until the wave's device legs add the device's (the
+# decode's sin and cos are libdevice's on the device, Rust's libm here).
+
+# The mean of 400 pixels (sum in order, one division) of values in [-3, 3): relative L2 4.4e-7 (the
+# means are near zero, the terms are not), max_abs 1.2e-7 emulated.
+[kernels.yolo_avgpool_f32]
+class = "fp32_reduction"
+max_rel_l2 = 9e-7
+max_abs = 2.4e-7
+reason = "400 FP32 terms summed in order and a mean near zero: relative L2 4.4e-7, max_abs 1.2e-7 emulated, twice that here; the device figure is pending"
+
+# Sines, cosines and a sigmoid in FP32, coordinates up to 250 pixels: relative L2 1.9e-8, max_abs
+# 7.6e-6 emulated (one ulp of a coordinate near 250 is 1.5e-5).
+[kernels.obb_decode_f32]
+class = "fp32_reduction"
+max_abs = 1.6e-5
+reason = "coordinates reach 250 pixels, so one FP32 ulp is 1.5e-5: max_abs 7.6e-6 emulated, twice that here; the device figure is pending"
+
+# The suppression's decisions: a survivor keeps its input score, the others are zero. No element
+# differs between the emulation and the f64 oracle on crowded boxes of three classes.
+[kernels.obb_suppress_f32]
+class = "exact"
+
+# Index lookups and copies.
+[kernels.obb_rows_nms_f32]
+class = "exact"
+
+[kernels.obb_rows_topk_f32]
+class = "exact"

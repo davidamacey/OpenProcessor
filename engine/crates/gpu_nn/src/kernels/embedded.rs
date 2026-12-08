@@ -40,3 +40,8 @@ pub(crate) const fn yolo() -> AreaPtx {
 pub(crate) const fn attn() -> AreaPtx {
     AreaPtx::EMPTY
 }
+
+/// The embedded variants of the `obb` area (source-only: embeds nothing).
+pub(crate) const fn obb() -> AreaPtx {
+    AreaPtx::EMPTY
+}

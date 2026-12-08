@@ -19,6 +19,7 @@ pub const ENTRIES: &[&str] = &[
     "yolo_upsample2_f32",
     "yolo_attn_f32",
     "yolo_dfl_f32",
+    "yolo_avgpool_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
 ];
@@ -39,6 +40,11 @@ pub const ABI: &[(&str, &str)] = &[
         "yolo_dfl_f32",
         "src: &[f32], dst: DisjointSlice<f32>, batch: u32, pixels: u32, reg_max: u32, \
          src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
+    ),
+    (
+        "yolo_avgpool_f32",
+        "src: &[f32], dst: DisjointSlice<f32>, batch: u32, pixels: u32, c: u32, src_pix: u32, \
+         src_img: u32, dst_img: u32",
     ),
     (
         "yolo_attn_f32",
@@ -80,6 +86,7 @@ pub struct Yolo {
     upsample: CudaFunction,
     attn: CudaFunction,
     dfl: CudaFunction,
+    avgpool: CudaFunction,
     gather: CudaFunction,
     rows: CudaFunction,
 }
@@ -97,6 +104,7 @@ impl Yolo {
             upsample: kernels.function("yolo_upsample2_f32")?,
             attn: kernels.function("yolo_attn_f32")?,
             dfl: kernels.function("yolo_dfl_f32")?,
+            avgpool: kernels.function("yolo_avgpool_f32")?,
             gather: kernels.function("yolo_gather_scores_f32")?,
             rows: kernels.function("yolo_decode_rows_f32")?,
         })
@@ -201,6 +209,61 @@ impl Yolo {
         // SAFETY: the kernel is `yolo_dfl_f32` of `ABI`: two slices (pointer, `u64` length) then
         // seven `u32` in the order of `words`; both views were checked against the shape; one
         // thread per `(pixel, side)`, each writing its own element.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// The global average pool: each image's `h * w` pixels of `shape.c` channels become one pixel of
+    /// `shape.c` channels (`dst.layout.img` apart; its pixel stride is never read).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map; [`Error::BufferLength`] when a view does not cover
+    /// the map or the pooled pixels; a launch error.
+    pub fn avgpool(
+        &self,
+        stream: &CudaStream,
+        shape: &MapShape,
+        src: Operand<'_>,
+        dst: Target<'_, '_>,
+    ) -> Result<(), Error> {
+        let context = "avgpool";
+        let MapShape { batch, h, w, c } = *shape;
+        let pixels = h * w;
+        if batch * pixels * c == 0 {
+            return Err(unsupported(context, "empty map"));
+        }
+        check_holds(
+            context,
+            view_len(src.layout, batch, pixels, c),
+            src.data.len(),
+        )?;
+        check_holds(context, view_len(dst.layout, batch, 1, c), dst.data.len())?;
+        let words = scalars_of(
+            context,
+            &[
+                batch,
+                pixels,
+                c,
+                src.layout.pix,
+                src.layout.img,
+                dst.layout.img,
+            ],
+        )?;
+        let grid = elements(context, batch * c)?;
+        let lens = [src.data.len() as u64, dst.data.len() as u64];
+        let mut launch = stream.launch_builder(&self.avgpool);
+        launch
+            .arg(src.data)
+            .arg(&lens[0])
+            .arg(&mut *dst.data)
+            .arg(&lens[1]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `yolo_avgpool_f32` of `ABI`: two slices (pointer, `u64` length) then
+        // six `u32` in the order of `words`; the views were checked to cover the input map and one
+        // output pixel per image; one thread per `(image, channel)`, each writing its own element.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }
