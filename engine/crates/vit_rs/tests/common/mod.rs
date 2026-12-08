@@ -15,9 +15,17 @@ use vit_rs::weights::{self, Checkpoint, layout::f32_le};
 /// The two buckets of the tiny model and its two golden images per bucket.
 pub const BUCKETS: [usize; 2] = [32, 24];
 
-/// The folder of the tiny model (`tests/fixtures/make_fixtures.py` wrote it).
+/// The committed fixture folder `name` (`tests/fixtures/make_fixtures.py` and
+/// `make_clip_fixtures.py` wrote them).
+pub fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// The folder of the tiny PE model.
 pub fn tiny_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny_pe")
+    fixture("tiny_pe")
 }
 
 /// The tiny model: manifest, spec and the verified checkpoint.
@@ -33,9 +41,28 @@ pub fn tiny() -> (Manifest, PeSpec, Checkpoint) {
 pub struct Golden(Vec<u8>);
 
 impl Golden {
-    /// Reads `golden.safetensors`.
+    /// Reads `golden.safetensors` of the tiny PE model.
     pub fn read() -> Self {
-        Self(std::fs::read(tiny_dir().join("golden.safetensors")).expect("golden.safetensors"))
+        Self::open(&tiny_dir())
+    }
+
+    /// Reads `golden.safetensors` of the fixture folder `dir`.
+    pub fn open(dir: &std::path::Path) -> Self {
+        Self(std::fs::read(dir.join("golden.safetensors")).expect("golden.safetensors"))
+    }
+
+    /// The values of the `int64` tensor `name`.
+    pub fn i64s(&self, name: &str) -> Vec<i64> {
+        let store = SafeTensors::deserialize(&self.0).expect("a safetensors file");
+        store
+            .tensor(name)
+            .unwrap_or_else(|_| panic!("{name}"))
+            .data()
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| i64::from_le_bytes(*b))
+            .collect()
     }
 
     /// The FP32 values of `name`.
