@@ -5,7 +5,8 @@ Run inside the API image (the database is reachable there, the host has no crede
 (``setup_links``, ``admin``), so each writes its audit row with the system actor and keeps the owner protected.
 
 * ``setup-link``: the install owner's link, the only way to the owner's first one (a fresh install has an owner
-  row that is waiting to set up, and no one to ask an administrator).
+  row that is waiting to set up, and no one to ask an administrator). An owner who has set up gets no link and
+  is pointed to ``reset-link``.
 * ``reset-link EMAIL``: a new link for any person, the owner included, who has lost their way to sign in.
 
 Both go through ``src.services.accounts.setup_links``, which makes the link, ends the person's earlier unused
@@ -115,6 +116,13 @@ async def make_link(email: str | None, *, web_app: bool = True, api_url: str | N
         return EXIT_REFUSED
     try:
         made = await setup_links.issue_from_terminal(email)
+    except setup_links.OwnerAlreadySetUpError:
+        print(
+            'no link made: the install owner has already set up. Lost the password or passkey? '
+            'Make a new link for their email: ./openprocessor user reset-link EMAIL',
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
     except AccountRefusalError as exc:
         return _refused(exc, 'no link made')
     if made is None:
