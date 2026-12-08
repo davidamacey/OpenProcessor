@@ -134,7 +134,9 @@ sims_remove() {
 # Periphery, the Swift unused-code scanner (https://github.com/peripheryapp/periphery, MIT, the last open-source
 # release; the project moved to a commercial product in 2026, so the pin is deliberate). The Mac has no copy
 # and nothing is installed globally: the release binary is fetched into the run's scratch folder, checked against
-# the pinned digest and removed with it.
+# the pinned digest and removed with it. The index also depends on the Xcode compiler (CI: Xcode 26.6, the Mac: 27.2):
+# 27 stops counting a `$state` projection as a read, so a `// periphery:ignore` that one needs is superfluous on the
+# other (and fails strict). Keep a @State read and written by name in the type that owns it and use no ignore for it.
 PERIPHERY_VERSION=3.8.0
 PERIPHERY_SHA256=07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7
 
