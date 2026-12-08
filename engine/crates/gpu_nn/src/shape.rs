@@ -263,6 +263,39 @@ pub struct Levels {
     pub strides: [f32; 3],
 }
 
+/// What the angle branch of an oriented-box head outputs: Ultralytics 8.4.220 `OBB.forward_head`
+/// (YOLO11) shifts a sigmoid into `[-pi/4, 3pi/4]`, `OBB26.forward_head` (YOLO26) keeps the raw value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AngleForm {
+    /// `(sigmoid(a) - 0.25) * pi`.
+    SigmoidShifted,
+    /// `a`.
+    Raw,
+}
+
+impl AngleForm {
+    /// The kernel's code for the form (`FORM_*` in `obb/decode.rs` of the device crate).
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::SigmoidShifted => 0,
+            Self::Raw => 1,
+        }
+    }
+}
+
+/// What the suppression is told: the score floor, the `IoU` threshold and whether classes share one
+/// set of boxes (`agnostic`) or are offset by `reference::obb::CLASS_OFFSET` per class first.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Suppress {
+    /// Candidates score strictly above this.
+    pub conf: f32,
+    /// A later box is dropped when an earlier one overlaps it above this.
+    pub iou: f32,
+    /// No class offset.
+    pub agnostic: bool,
+}
+
 /// The shape of a rotary-embedding launch: `heads` heads of `head_dim` channels of `tokens`
 /// tokens of `batch` images, rotated in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

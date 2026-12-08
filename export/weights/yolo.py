@@ -1,4 +1,4 @@
-"""Convert an Ultralytics detection checkpoint to verified FP32 safetensors plus ``model.json``.
+"""Convert an Ultralytics checkpoint (detect, obb or classify) to verified FP32 safetensors plus ``model.json``.
 
     cd export && python -m weights.yolo convert yolo26s.pt --out models/yolo26s/1 --name yolo26s --source-url URL
     cd export && python -m weights.yolo verify  models/yolo26s/1 yolo26s.pt
@@ -6,15 +6,19 @@
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
-Ultralytics export wrote (the published plate detector asset). Batch norm is folded, the head the product
-serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's NMS),
+Ultralytics export wrote (the published plate detector asset; detect only). Batch norm is folded, the head the
+product serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's
+NMS; the oriented-box head with its angle branch; the classification head with its softmax), the task is read
+from the head class and recorded in ``model.json``; segment and pose are read and refused,
 and the written folder is verified: structure against the architecture the source defines, then a NumPy
 forward built only from the safetensors against the source framework (PyTorch for a ``.pt``, ONNX Runtime
 for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
-Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``), ``nn/modules/head.py``,
-``engine/exporter.py`` (``NMSModel``); ONNX Runtime 1.30 Python API (``SessionOptions``, ``InferenceSession``).
+Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
+``ClassificationModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``, ``Classify``), ``utils/nms.py``
+(``non_max_suppression``, ``TorchNMS.fast_nms``), ``utils/tal.py`` (``dist2rbox``), ``utils/metrics.py``
+(``batch_probiou``), ``engine/exporter.py`` (``NMSModel``); ONNX Runtime 1.30 Python API (``SessionOptions``, ``InferenceSession``).
 """
 
 from __future__ import annotations
@@ -172,7 +176,10 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
     """The structure the file is held to, from the architecture the source defines (never from the file)."""
     shapes = expected_shapes(src.spec)
     head = src.spec['layers'][-1]
-    cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
+    if head['type'] == 'Classify':
+        cls_last = f'model.{head["index"]}.linear.weight'
+    else:
+        cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
     return common.ModelSpec(
         name=name,
         version=version,
@@ -217,7 +224,7 @@ def public_images(size: int) -> dict[str, np.ndarray]:
 
 
 def _torch_reference(model: Any, spec: dict[str, Any], x: np.ndarray) -> dict[str, np.ndarray]:
-    """Per-layer outputs, the raw head and the served rows of the source model on ``x``."""
+    """Per-layer outputs, the raw head and the served answer of the source model on ``x``."""
     import torch
 
     head = model.model[-1]
@@ -229,23 +236,66 @@ def _torch_reference(model: Any, spec: dict[str, Any], x: np.ndarray) -> dict[st
         )
         for i in range(layers)
     ]
-    end2end = bool(spec['layers'][-1]['attrs']['end2end'])
+    task = spec['layers'][-1]['type']
+    end2end = bool(spec['layers'][-1]['attrs'].get('end2end'))
     if end2end:
         head.end2end = True
     tensor = torch.from_numpy(x)
     try:
         with torch.no_grad():
             _, preds = model(tensor)
-            raw = preds['one2one'] if 'one2one' in preds and end2end else preds
-            captured['head.boxes'], captured['head.scores'] = (
-                raw['boxes'].numpy(),
-                raw['scores'].numpy(),
-            )
-            captured['output'] = _served_rows(model, head, tensor, end2end)
+            if task == 'Classify':
+                captured['head.logits'] = preds.numpy()
+            else:
+                raw = preds['one2one'] if 'one2one' in preds and end2end else preds
+                captured['head.boxes'], captured['head.scores'] = (
+                    raw['boxes'].numpy(),
+                    raw['scores'].numpy(),
+                )
+                if task != 'Detect':
+                    captured['head.angle'] = raw['angle'].numpy()
+            captured['output'] = _served(model, head, tensor, (task, end2end))
     finally:
         for handle in handles:
             handle.remove()
     return captured
+
+
+def _served(model: Any, head: Any, x: Any, kind: tuple[str, bool]) -> np.ndarray:
+    """The served answer by task: classification probabilities, oriented rows, or detection rows."""
+    import torch
+
+    task, end2end = kind
+    if task == 'Classify':
+        with torch.no_grad():
+            return np.asarray(model(x)[0].numpy())
+    if task == 'Detect':
+        return _served_rows(model, head, x, end2end)
+    return _served_obb(model, head, x, end2end)
+
+
+def _served_obb(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
+    """``[B, max_det, 7]`` oriented rows: ``Detect.postprocess`` (one-to-one head) or ``non_max_suppression(rotated=True)``."""
+    import torch
+    from ultralytics.utils.nms import non_max_suppression
+
+    saved = {key: getattr(head, key) for key in ('export', 'format', 'max_det')}
+    head.export, head.format, head.max_det = True, 'onnx', MAX_DET
+    try:
+        with torch.no_grad():
+            if end2end:
+                return np.asarray(model(x).numpy())
+            decoded = model(x)
+    finally:
+        for key, value in saved.items():
+            setattr(head, key, value)
+    kept = non_max_suppression(
+        decoded, NMS_CONF, NMS_IOU, agnostic=False, max_det=MAX_DET, nc=head.nc, rotated=True
+    )
+    out = np.zeros((x.shape[0], MAX_DET, 7), dtype=np.float32)
+    for i, rows in enumerate(kept):
+        out[i, : len(rows)] = rows.numpy()
+    return out
 
 
 def _served_rows(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
@@ -329,13 +379,29 @@ def _solid_rows(rows: np.ndarray) -> int:
     return n
 
 
+def _output_errors(image: str, ref: np.ndarray, mine: np.ndarray) -> dict[str, float]:
+    """Errors of the served answer on one image: the probabilities of a classifier, or the leading rows of a
+    detector split by column group (an oriented box adds its angle)."""
+    if ref.ndim == 2:  # classification probabilities [B, nc]
+        return {f'{image}.probs': reference.relative_error(ref, mine)}
+    n = _solid_rows(ref)
+    groups = [('boxes', slice(0, 4)), ('scores', slice(4, 5)), ('classes', slice(5, 6))]
+    if ref.shape[2] == 7:
+        groups.append(('angle', slice(6, 7)))
+    return {
+        f'{image}.{part}': reference.relative_error(ref[:, :n, cols], mine[:, :n, cols])
+        for part, cols in groups
+    }
+
+
 def numeric_checks(
     folder: Path, src: Loaded, images: dict[str, np.ndarray]
 ) -> tuple[dict[str, float], dict[str, float]]:
     """``(module errors, final-output errors)`` of the file's NumPy forward against the source framework.
 
     Module errors are the worst over the images; final outputs are per image and per column group (boxes,
-    scores, classes), so a score error is not hidden by the pixel scale of the boxes.
+    scores, classes, and the angle of an oriented box), so a score error is not hidden by the pixel scale of
+    the boxes.
     """
     net = YoloNumpy(src.spec, _file_tensors(folder))
     modules: dict[str, float] = {}
@@ -351,15 +417,7 @@ def numeric_checks(
         errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
         for key, err in errs.items():
             modules[key] = max(modules.get(key, 0.0), err)
-        n = _solid_rows(ref['output'])
-        for part, cols in (
-            ('boxes', slice(0, 4)),
-            ('scores', slice(4, 5)),
-            ('classes', slice(5, 6)),
-        ):
-            outputs[f'{image}.{part}'] = reference.relative_error(
-                ref['output'][:, :n, cols], mine['output'][:, :n, cols]
-            )
+        outputs.update(_output_errors(image, ref['output'], mine['output']))
     return modules, outputs
 
 

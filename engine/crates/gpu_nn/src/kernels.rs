@@ -9,7 +9,7 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`] and [`attn`], over the helpers of [`launch`];
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`] and [`attn`], over the helpers of [`launch`];
 //! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
@@ -46,6 +46,11 @@ pub mod linear;
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
 pub mod norm;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod obb;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -103,11 +108,13 @@ pub enum NnKernels {
     Yolo,
     /// The vision transformer's token-side kernels: rotary embedding, attention, row tables.
     Attn,
+    /// The oriented-box head: decode with sin and cos, rotated suppression, the row writers.
+    Obb,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
@@ -115,6 +122,7 @@ impl NnKernels {
         Self::Conv,
         Self::Yolo,
         Self::Attn,
+        Self::Obb,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -128,6 +136,7 @@ impl NnKernels {
             Self::Conv => conv::ENTRIES,
             Self::Yolo => yolo::ENTRIES,
             Self::Attn => attn::ENTRIES,
+            Self::Obb => obb::ENTRIES,
         }
     }
 }
@@ -147,6 +156,7 @@ impl KernelArea for NnKernels {
             Self::Conv => "conv",
             Self::Yolo => "yolo",
             Self::Attn => "attn",
+            Self::Obb => "obb",
         }
     }
 
@@ -175,5 +185,6 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Conv => embedded::conv(),
         NnKernels::Yolo => embedded::yolo(),
         NnKernels::Attn => embedded::attn(),
+        NnKernels::Obb => embedded::obb(),
     }
 }

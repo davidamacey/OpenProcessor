@@ -111,6 +111,7 @@ fn kind_of(case: &Case) -> BlockKind {
         },
         "sppf" => BlockKind::Sppf {
             add: flag(case, "add"),
+            silu: false,
         },
         "attention" => BlockKind::Attention {
             heads: param(case, "heads"),
@@ -219,9 +220,9 @@ fn lower_case(lw: &mut Lowering, case: &Case, x: Map) -> Map {
             c3k2::lower(lw, "blk", x, out, &shape).expect("a C3k2");
             out
         }
-        BlockKind::Sppf { add } => {
+        BlockKind::Sppf { add, silu } => {
             let out = lw.new_map(hw, c("cv2.conv.weight"));
-            sppf::lower(lw, "blk", x, out, (5, 3, add)).expect("an SPPF");
+            sppf::lower(lw, "blk", x, out, (5, 3, add, silu)).expect("an SPPF");
             out
         }
         BlockKind::Attention { heads } => {

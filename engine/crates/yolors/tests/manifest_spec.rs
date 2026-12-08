@@ -21,7 +21,7 @@ fn fixture() -> Value {
 
 /// The tiny template: the family's own with the fixture's scale.
 fn template() -> Template {
-    Template::builtin("yolo26")
+    Template::builtin("yolo26", Task::Detect)
         .expect("the yolo26 template")
         .with_scale("t", [0.5, 0.03125, 1024.0])
 }
@@ -126,7 +126,7 @@ fn a_live_graph_the_template_does_not_describe_is_refused() {
 #[test]
 fn a_template_of_another_width_disagrees_where_the_widths_first_differ() {
     let (manifest, _) = tiny();
-    let wider = Template::builtin("yolo26")
+    let wider = Template::builtin("yolo26", Task::Detect)
         .expect("template")
         .with_scale("t", [0.5, 0.0625, 1024.0]);
     let error = Spec::from_manifest_with(&manifest, &wider).expect_err("another width");

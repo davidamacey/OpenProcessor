@@ -4,8 +4,10 @@
 use super::blocks::{Block, BlockKind, C3k2Mode};
 use super::decode::{Level, postprocess};
 use super::ops::{Act, concat, conv2d, upsample2};
+use super::oriented;
 use super::tensor::{Tensor, Weights};
 use crate::arch::spec::{Module, Spec};
+use gpu_nn::shape::AngleForm;
 
 /// A forward pass.
 #[derive(Debug, Clone)]
@@ -16,8 +18,11 @@ pub struct Forward {
     pub boxes: Tensor,
     /// The head's class logits `[n, nc, anchors]`.
     pub logits: Tensor,
-    /// The decoded rows `[n, k, 6]`.
+    /// The served answer: the detection rows `[n, k, 6]`, the oriented rows
+    /// `[n, k, 7]` (`x, y, w, h, score, class, angle`), or a classifier's probabilities `[n, nc]`.
     pub rows: Tensor,
+    /// The oriented-box head's angles after the head's own transform, `[n, 1, anchors]`.
+    pub angle: Option<Tensor>,
 }
 
 fn conv(w: &Weights, name: &str, x: &Tensor, (stride, silu): (usize, bool)) -> Tensor {
@@ -55,16 +60,20 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
             };
             run(BlockKind::C3k2 { n: *n, mode })
         }
-        Module::Sppf { add, .. } => run(BlockKind::Sppf { add: *add }),
+        Module::Sppf { add, silu, .. } => run(BlockKind::Sppf {
+            add: *add,
+            silu: *silu,
+        }),
         Module::C2psa { n, .. } => run(BlockKind::C2psa { n: *n }),
         Module::Upsample { .. } => upsample2(x),
-        Module::Concat | Module::Detect => x.clone(),
+        Module::Concat | Module::Detect | Module::Obb { .. } | Module::Classify => x.clone(),
     }
 }
 
-/// The head's per-level raw outputs `([n, 4, h*w], [n, nc, h*w])`.
-fn head_level(w: &Weights, name: &str, l: usize, x: &Tensor) -> (Tensor, Tensor) {
-    let b = format!("{name}.one2one_cv2.{l}");
+/// The head's per-level raw outputs `([n, 4 * reg_max, h*w], [n, nc, h*w])`, the box and class
+/// branches named `<prefix>cv2.<l>` and `<prefix>cv3.<l>`.
+fn head_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -> (Tensor, Tensor) {
+    let b = format!("{name}.{prefix}cv2.{l}");
     let t = conv(
         w,
         &format!("{b}.1"),
@@ -72,7 +81,7 @@ fn head_level(w: &Weights, name: &str, l: usize, x: &Tensor) -> (Tensor, Tensor)
         (1, true),
     );
     let boxes = plain(w, &format!("{b}.2"), &t);
-    let c = format!("{name}.one2one_cv3.{l}");
+    let c = format!("{name}.{prefix}cv3.{l}");
     let t = conv(
         w,
         &format!("{c}.0.1"),
@@ -86,6 +95,18 @@ fn head_level(w: &Weights, name: &str, l: usize, x: &Tensor) -> (Tensor, Tensor)
         (1, true),
     );
     (flatten(&boxes), flatten(&plain(w, &format!("{c}.2"), &t)))
+}
+
+/// The angle branch `<prefix>cv4.<l>` of an oriented-box head: `[n, 1, h*w]`.
+fn angle_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -> Tensor {
+    let a = format!("{name}.{prefix}cv4.{l}");
+    let t = conv(
+        w,
+        &format!("{a}.1"),
+        &conv(w, &format!("{a}.0"), x, (1, true)),
+        (1, true),
+    );
+    flatten(&plain(w, &format!("{a}.2"), &t))
 }
 
 /// `[n, c, h, w]` to `[n, c, h * w]`.
@@ -120,16 +141,25 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
         image.data.iter().map(|v| v / 255.0).collect(),
     );
     let mut layers: Vec<Tensor> = Vec::new();
-    let mut head = None;
     for (i, layer) in spec.layers.iter().enumerate() {
         let input: Vec<&Tensor> = layer
             .from
             .iter()
             .map(|f| if *f == usize::MAX { &x } else { &layers[*f] })
             .collect();
-        if matches!(layer.module, Module::Detect) {
-            head = Some((i, layer.from.clone()));
-            break;
+        if layer.module.is_head() {
+            let name = format!("model.{i}");
+            let head = match &layer.module {
+                Module::Classify => classify_head(w, &name, input[0]),
+                module => levels_head(spec, w, (&name, module), &input, image.dims().2),
+            };
+            return Forward {
+                layers,
+                boxes: head.boxes,
+                logits: head.logits,
+                rows: head.rows,
+                angle: head.angle,
+            };
         }
         let out = match &layer.module {
             Module::Concat => concat(&input),
@@ -137,23 +167,78 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
         };
         layers.push(out);
     }
-    let (index, from) = head.unwrap_or_else(|| panic!("the spec has no head"));
-    let name = format!("model.{index}");
-    let levels: Vec<(Tensor, Tensor)> = from
+    panic!("the spec has no head")
+}
+
+/// What a head produces.
+struct HeadOut {
+    boxes: Tensor,
+    logits: Tensor,
+    rows: Tensor,
+    angle: Option<Tensor>,
+}
+
+/// `Classify.forward`: the 1x1 `Conv`, the mean over the map, the `Linear`, `softmax(1)`.
+fn classify_head(w: &Weights, name: &str, x: &Tensor) -> HeadOut {
+    let hidden = conv(w, &format!("{name}.conv"), x, (1, true));
+    let (n, c, h, wd) = hidden.dims();
+    let weight = w.get(&format!("{name}.linear.weight"));
+    let bias = w.get(&format!("{name}.linear.bias"));
+    let classes = weight.shape[0];
+    let mut logits = Vec::with_capacity(n * classes);
+    let mut probs = Vec::with_capacity(n * classes);
+    for image in 0..n {
+        let pooled: Vec<f64> = (0..c)
+            .map(|ch| {
+                let plane = &hidden.data[(image * c + ch) * h * wd..(image * c + ch + 1) * h * wd];
+                plane.iter().map(|v| f64::from(*v)).sum::<f64>() / (h * wd) as f64
+            })
+            .collect();
+        let row: Vec<f64> = (0..classes)
+            .map(|j| {
+                f64::from(bias.data[j])
+                    + (0..c)
+                        .map(|i| pooled[i] * f64::from(weight.data[j * c + i]))
+                        .sum::<f64>()
+            })
+            .collect();
+        let top = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = row.iter().map(|v| (v - top).exp()).sum();
+        logits.extend(row.iter().map(|v| *v as f32));
+        probs.extend(row.iter().map(|v| ((v - top).exp() / total) as f32));
+    }
+    HeadOut {
+        boxes: Tensor::new(vec![0], Vec::new()),
+        logits: Tensor::new(vec![n, classes], logits),
+        rows: Tensor::new(vec![n, classes], probs),
+        angle: None,
+    }
+}
+
+/// The detection head and the oriented-box heads, which read three levels.
+fn levels_head(
+    spec: &Spec,
+    w: &Weights,
+    (name, module): (&str, &Module),
+    input: &[&Tensor],
+    net_h: usize,
+) -> HeadOut {
+    let prefix = if spec.end2end { "one2one_" } else { "" };
+    let per_level: Vec<(Tensor, Tensor)> = input
         .iter()
         .enumerate()
-        .map(|(l, f)| head_level(w, &name, l, &layers[*f]))
+        .map(|(l, x)| head_level(w, (name, prefix), l, x))
         .collect();
-    let boxes = join(&levels.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
-    let logits = join(&levels.iter().map(|l| l.1.clone()).collect::<Vec<_>>());
-    let geometry: Vec<Level> = from
+    let boxes = join(&per_level.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
+    let logits = join(&per_level.iter().map(|l| l.1.clone()).collect::<Vec<_>>());
+    let geometry: Vec<Level> = input
         .iter()
-        .map(|f| {
-            let (_, _, h, wd) = layers[*f].dims();
+        .map(|t| {
+            let (_, _, h, wd) = t.dims();
             Level {
                 h,
                 w: wd,
-                stride: (image.dims().2 / h) as f32,
+                stride: (net_h / h) as f32,
             }
         })
         .collect();
@@ -165,11 +250,45 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
             .map(|v| 1.0 / (1.0 + (-v).exp()))
             .collect(),
     );
-    let rows = postprocess(&boxes, &probs, &geometry);
-    Forward {
-        layers,
+    let Module::Obb { angle: form } = module else {
+        let rows = postprocess(&boxes, &probs, &geometry);
+        return HeadOut {
+            boxes,
+            logits,
+            rows,
+            angle: None,
+        };
+    };
+    let raw = join(
+        &input
+            .iter()
+            .enumerate()
+            .map(|(l, x)| angle_level(w, (name, prefix), l, x))
+            .collect::<Vec<_>>(),
+    );
+    let dist = oriented::distances(&boxes, spec.reg_max);
+    let decoded = oriented::boxes(&dist, &raw, &geometry, *form);
+    let rows = match (spec.end2end, spec.nms) {
+        (true, _) => oriented::rows_topk(&decoded, &probs),
+        (false, Some(rule)) => oriented::rows_nms(&decoded, &probs, &rule),
+        (false, None) => panic!("the spec has no suppression recipe"),
+    };
+    let shifted = match form {
+        AngleForm::SigmoidShifted => Tensor::new(
+            raw.shape.clone(),
+            raw.data
+                .iter()
+                .map(|a| {
+                    ((1.0 / (1.0 + f64::from(-*a).exp()) - 0.25) * std::f64::consts::PI) as f32
+                })
+                .collect(),
+        ),
+        AngleForm::Raw => raw,
+    };
+    HeadOut {
         boxes,
         logits,
         rows,
+        angle: Some(shifted),
     }
 }

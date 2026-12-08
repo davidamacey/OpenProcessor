@@ -1,4 +1,5 @@
-//! `SPPF`: a 1x1 convolution without activation (the YOLO26 form), three chained 5x5 max pools,
+//! `SPPF`: a 1x1 convolution without activation (the YOLO26 form) or with `SiLU` (YOLO11's), three chained
+//! 5x5 max pools,
 //! and a 1x1 convolution over the four maps, plus the input when the module adds it (`add`). The four maps are one buffer: `cv1` and each pool write consecutive channel
 //! ranges, `cv2` reads it whole.
 
@@ -8,7 +9,8 @@ use super::conv::conv_to;
 use crate::SpecError;
 use crate::arch::graph::{Lowering, Map};
 
-/// An SPPF of `x` into `out`; `(k, n, add)` are the pool side, the pool count and whether the input is added.
+/// An SPPF of `x` into `out`; `(k, n, add, silu)` are the pool side, the pool count, whether the input is
+/// added and whether `cv1` has the `SiLU` activation.
 ///
 /// # Errors
 ///
@@ -18,7 +20,7 @@ pub fn lower(
     name: &str,
     x: Map,
     out: Map,
-    (k, n, add): (usize, usize, bool),
+    (k, n, add, silu): (usize, usize, bool, bool),
 ) -> Result<(), SpecError> {
     if k != 5 {
         return Err(SpecError::NotBuilt(format!("{name}: SPPF pool side {k}")));
@@ -36,7 +38,11 @@ pub fn lower(
         x,
         cat.slice(0, c),
         (1, 1),
-        Activation::None,
+        if silu {
+            Activation::Silu
+        } else {
+            Activation::None
+        },
         None,
     );
     for i in 0..n {

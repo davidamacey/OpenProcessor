@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use yolors::arch::{Spec, Template};
+use yolors::arch::{Spec, Task, Template};
 use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights};
 
@@ -25,7 +25,7 @@ pub fn tiny_dir() -> PathBuf {
 /// checked against the template (scale `t` is the fixture's own, so the template gets it).
 pub fn tiny() -> (Manifest, Spec) {
     let manifest = Manifest::read(&tiny_dir()).expect("the fixture's model.json");
-    let template = Template::builtin("yolo26")
+    let template = Template::builtin("yolo26", Task::Detect)
         .expect("the yolo26 template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
     let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
@@ -87,4 +87,26 @@ pub fn assert_same_rows(what: &str, got: &[f32], want: &[f32]) {
         let i = at.unwrap_or_else(|| panic!("{what}: no row matches {w:?}"));
         free[i] = false;
     }
+}
+
+/// The folder of a committed tiny oriented-box or classification model (`make_task_fixtures.py`).
+pub fn task_dir(name: &str) -> PathBuf {
+    fixtures().join(name)
+}
+
+/// Such a model's manifest and architecture, built from its spec and checked against the template
+/// of its family and task (scale `t` is the fixture's own, so the template gets it).
+pub fn task_model(name: &str) -> (Manifest, Spec) {
+    let manifest = Manifest::read(&task_dir(name)).expect("the fixture's model.json");
+    let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
+    let template = Template::builtin(&manifest.architecture, task)
+        .expect("a template")
+        .with_scale("t", [0.5, 0.03125, 1024.0]);
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+    (manifest, spec)
+}
+
+/// The goldens `PyTorch` wrote for a tiny oriented-box or classification model.
+pub fn task_golden(name: &str) -> Weights {
+    Weights::read(&task_dir(name).join("golden.safetensors")).expect("golden.safetensors")
 }

@@ -9,7 +9,7 @@
 mod common;
 
 use gpu_nn::net::host::{Feed, run_with};
-use gpu_nn::net::{BufferDesc, BufferId, Decode, DecodeBuffers, Program, Step};
+use gpu_nn::net::{BufferDesc, BufferId, Decode, DecodeBuffers, Program, RowForm, Step};
 use gpu_nn::shape::Levels;
 use yolors::plan;
 use yolors::reference::{Tensor, Weights};
@@ -60,6 +60,7 @@ fn program(nc: usize, anchors: usize, k: usize, levels: Levels) -> Program {
             rows: id(6),
             scratch: id(7),
         },
+        form: RowForm::Boxes,
     };
     Program {
         buffers,

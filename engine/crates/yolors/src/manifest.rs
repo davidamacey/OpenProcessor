@@ -17,7 +17,7 @@ use crate::arch::LiveSpec;
 pub use gpu_runtime::manifest::{FileEntry, TensorEntry, Verification};
 
 /// `model.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Manifest {
     /// The model's name.
     pub name: String,
