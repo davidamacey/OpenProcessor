@@ -1,0 +1,279 @@
+//! The in-process filling of [`ModelCalls`]: a call becomes a job on a model of the
+//! [`gpu_runtime::ModelRegistry`], and its answer comes back as the same [`OutputTensor`]s the
+//! model server's does (plan section 6.1: no branch code changes).
+//!
+//! * **Bounded everywhere.** The queue is the batcher's (a full class answers
+//!   [`CallError::Overload`] with a retry hint at once); the wait for the answer is the smaller of
+//!   the per-call timeout and what is left of the request.
+//! * **Input slots.** A job carries the device range of the region slice the writer filled, and
+//!   the model reads it in place. That range is the caller's: the call's future therefore never
+//!   ends while the job could still read it. A future dropped with its job queued removes the job;
+//!   with its job running it waits, for at most [`DRAIN_BOUND`], for the unit to finish. This is
+//!   the one blocking wait in the path; it lasts a unit's run, milliseconds, and it replaces
+//!   handing a freed slice to a writer under a running kernel.
+//! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Ready`] event, so the
+//!   model waits for the kernels that filled its input on the device instead of the host waiting
+//!   for them before it asks.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use gpu_frame::model_calls::call_timeout;
+use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
+use gpu_runtime::{
+    EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, ScratchArena,
+    SubmitError, WeightStore,
+};
+use gpu_sched::{Class, FairnessKey, Submission};
+use tokio::time::Instant;
+
+use super::job::{Flight, InferJob, InputSpan, Ready, ShapeKey};
+use super::metrics::{ByModel, ModelMetrics};
+
+/// The longest a dropped call waits for a running unit that still reads its input.
+pub const DRAIN_BOUND: Duration = Duration::from_secs(5);
+
+/// Where a call's queue entry stands in the scheduler: who is waiting and whose turn it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Queueing {
+    /// The batcher's class (interactive, ingest, background).
+    pub class: Class,
+    /// The round-robin key of the call's owner.
+    pub fairness: FairnessKey,
+}
+
+impl Default for Queueing {
+    fn default() -> Self {
+        Self {
+            class: Class::Ingest,
+            fairness: FairnessKey::default(),
+        }
+    }
+}
+
+/// What the runtime holds on the card that the metrics read.
+pub struct Residents<D: gpu_runtime::DeviceBackend> {
+    /// The ledger of leased bytes.
+    pub governor: Arc<EvictingGovernor>,
+    /// The resident weights.
+    pub weights: Arc<WeightStore<D>>,
+    /// The scratch slots.
+    pub arena: ScratchArena<D>,
+}
+
+/// The in-process filling.
+pub struct InProcess<D: gpu_runtime::DeviceBackend> {
+    registry: ModelRegistry<D>,
+    residents: Residents<D>,
+    per_call: Duration,
+    queueing: Queueing,
+    next_job: AtomicU64,
+}
+
+impl<D> InProcess<D>
+where
+    D: gpu_runtime::DeviceBackend,
+    D::Buffer: Sync,
+{
+    /// The filling over `registry`: a call waits at most `per_call` for its answer and queues as
+    /// `queueing` unless [`Self::infer_with`] says otherwise.
+    pub fn new(
+        registry: ModelRegistry<D>,
+        residents: Residents<D>,
+        per_call: Duration,
+        queueing: Queueing,
+    ) -> Self {
+        Self {
+            registry,
+            residents,
+            per_call,
+            queueing,
+            next_job: AtomicU64::new(1),
+        }
+    }
+
+    /// The registry the models are loaded into.
+    pub fn registry(&self) -> &ModelRegistry<D> {
+        &self.registry
+    }
+
+    /// One call, queued as `queueing`, whose inputs are still being written by `ready`.
+    ///
+    /// # Errors
+    ///
+    /// As [`ModelCalls::infer`].
+    pub async fn infer_with(
+        &self,
+        call: InferCall<'_>,
+        queueing: Queueing,
+        ready: Option<Arc<dyn Ready>>,
+    ) -> Result<Vec<OutputTensor>, CallError> {
+        let inputs = call
+            .inputs
+            .iter()
+            .map(|t| InputSpan::of(t.name, t.datatype, t.shape, t.slice))
+            .collect();
+        self.call(
+            call.model,
+            inputs,
+            call.outputs.iter().map(|o| (*o).to_owned()).collect(),
+            call.deadline,
+            queueing,
+            ready,
+        )
+        .await
+    }
+
+    /// The call with its inputs already as device ranges.
+    pub(crate) async fn call(
+        &self,
+        model: &str,
+        inputs: Vec<InputSpan>,
+        outputs: Vec<String>,
+        deadline: Instant,
+        queueing: Queueing,
+        ready: Option<Arc<dyn Ready>>,
+    ) -> Result<Vec<OutputTensor>, CallError> {
+        let bound =
+            call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
+        let handle = self
+            .registry
+            .acquire::<InferJob, ShapeKey>(&ModelId::new(model))
+            .map_err(registry_refusal)?;
+        let id = self.next_job.fetch_add(1, Ordering::Relaxed);
+        let key = ShapeKey::of(&inputs);
+        let (job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
+        let pending = Pending {
+            handle: &handle,
+            id,
+            flight,
+        };
+        handle
+            .submit(Submission {
+                class: queueing.class,
+                fairness: queueing.fairness,
+                key,
+                deadline: Some(deadline.into_std()),
+                item: job,
+            })
+            .map_err(|e| match e {
+                SubmitError::Busy(busy) => CallError::Overload {
+                    retry_after: busy.retry_after,
+                    detail: format!("{model}: the {:?} queue is full", queueing.class),
+                },
+                SubmitError::Closed(_) => {
+                    CallError::Unavailable(format!("{model} is shutting down"))
+                }
+            })?;
+        let reply = tokio::time::timeout(bound, answer).await;
+        drop(pending);
+        match reply {
+            Err(_) => Err(CallError::Deadline),
+            Ok(Err(_)) => Err(CallError::Unavailable(format!(
+                "{model}: the job was dropped without an answer"
+            ))),
+            Ok(Ok(Ok(outputs))) => Ok(outputs),
+            Ok(Ok(Err(e))) => Err(job_refusal(model, &e)),
+        }
+    }
+
+    /// Set the card gauges (`scratch_slots_busy`, `weight_store_bytes`, each model's
+    /// `device_bytes`) from what the runtime holds now; the health tick calls it.
+    pub fn sample(&self, metrics: &ModelMetrics, models: &[String]) {
+        let to_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
+        metrics
+            .scratch_slots_busy
+            .set(i64::try_from(self.residents.arena.busy_slots()).unwrap_or(i64::MAX));
+        metrics
+            .weight_store_bytes
+            .set(to_i64(self.residents.weights.resident_bytes()));
+        let snapshot = self.residents.governor.snapshot();
+        for model in models {
+            let held: u64 = snapshot
+                .leases
+                .iter()
+                .filter(|l| l.model.as_str() == model)
+                .map(|l| l.bytes)
+                .sum();
+            metrics
+                .device_bytes
+                .get_or_create(&ByModel {
+                    model: model.clone(),
+                })
+                .set(to_i64(held));
+        }
+    }
+}
+
+impl<D> ModelCalls for InProcess<D>
+where
+    D: gpu_runtime::DeviceBackend,
+    D::Buffer: Sync,
+{
+    fn infer<'a>(
+        &'a self,
+        call: InferCall<'a>,
+    ) -> impl Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a {
+        self.infer_with(call, self.queueing, None)
+    }
+}
+
+/// A call's job in the queue or running: while it lives, the input it reads is not the caller's
+/// to free. Dropping it (the future ended or was dropped) cancels a queued job and waits for a
+/// running one.
+struct Pending<'h> {
+    handle: &'h ModelHandle<InferJob, ShapeKey>,
+    id: u64,
+    flight: Arc<Flight>,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if self.flight.is_over() {
+            return;
+        }
+        let id = self.id;
+        drop(self.handle.cancel_where(|job| job.id == id));
+        if !self.flight.wait_over(DRAIN_BOUND) {
+            tracing::error!(
+                job = id,
+                "a model call was dropped while its unit still ran, and the unit did not finish \
+                 within {DRAIN_BOUND:?}"
+            );
+        }
+    }
+}
+
+/// Why the registry has no model to give the call.
+fn registry_refusal(e: RegistryError) -> CallError {
+    match e {
+        RegistryError::Unknown(model) => CallError::Model {
+            code: "NotFound".into(),
+            message: format!("model {model} is not loaded"),
+        },
+        RegistryError::State { .. } | RegistryError::StillLeased { .. } => {
+            CallError::Unavailable(e.to_string())
+        }
+        other => CallError::Model {
+            code: "Internal".into(),
+            message: other.to_string(),
+        },
+    }
+}
+
+/// What a job's failure means to the caller.
+pub(crate) fn job_refusal(model: &str, e: &JobError) -> CallError {
+    match e {
+        JobError::OutOfMemory | JobError::ScratchBusy => CallError::Overload {
+            retry_after: Duration::from_millis(100),
+            detail: format!("{model}: {e}"),
+        },
+        JobError::Expired => CallError::Deadline,
+        JobError::Failed(_) | JobError::Panicked | _ => CallError::Model {
+            code: "Internal".into(),
+            message: format!("{model}: {e}"),
+        },
+    }
+}

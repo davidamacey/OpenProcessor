@@ -18,6 +18,8 @@ clap = { version = "=4.6.10", default-features = false, features = ["derive", "e
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
 crc32fast = { workspace = true }
 gpu_frame = { path = "../gpu_frame" }
+gpu_runtime = { path = "../gpu_runtime" }
+gpu_sched = { path = "../gpu_sched" }
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
@@ -62,6 +64,7 @@ rustix = { workspace = true, features = ["fs"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+thiserror = { workspace = true }
 # The photo placeholder (`branches/derivatives.rs`): Evan Wallace's ThumbHash encoder, the reference
 # implementation's own Rust port (MIT; https://evanw.github.io/thumbhash/).
 thumbhash = { workspace = true }

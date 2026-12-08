@@ -25,7 +25,7 @@ const MAX_NAME_LEN: usize = 128;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeSettings {
     /// `OP_FRAME_ENGINE_NATIVE_MODELS`: the models the in-process runtime serves; every other
-    /// model goes to the model server (`Routed`). Only while the families are
+    /// model goes to the model server ([`crate::models::Routed`]). Only while the families are
     /// gated: the switch retires the setting. Sorted, no duplicates.
     pub models: Vec<String>,
     /// `OP_FRAME_ENGINE_MODEL_DIR`: the repository the in-process models load
