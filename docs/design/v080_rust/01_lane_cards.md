@@ -230,8 +230,9 @@ uint8 with `v / 255.0` fused (yolo.cu `k_conv0`); K4 depthwise 3x3 (`k_dwconv`);
 `k_maxpool5`); K6 upsample x2 (`k_upsample2`); K7 PSA attention on K1 by the stride trick, arm B fused
 flash-style (yolo.cu `k_attn`; sibling and sam3rs attention); K8 DFL decode (`k_softmax_ch`, `k_decode`);
 K9 one-to-one decode and two-stage top-k, ties to the lower index (new); K10 NMS as Ultralytics
-`NMSModel` exports it (score filter, top 1,500, its box scaling, class-agnostic IoU 0.7, first 300, zero
-pad; from `k_nms`); K11 mask assembly, keypoint decode (later); K12 INT8 conv (research); K13 classify head tail: global
+`NMSModel` exports it (score filter > 0.25, boxes scaled by `1/(max side * nc)`, class-agnostic IoU 0.7, first 300, zero
+pad; from `k_nms`; the `max_det*5` top-k runs only for TensorFlow and OBB-ONNX exports in 8.4.220, so the detect path has none,
+measured by P2.1; ONNX Runtime keeps the lower index on equal scores in `TopK` and `NonMaxSuppression`); K11 mask assembly, keypoint decode (later); K12 INT8 conv (research); K13 classify head tail: global
 average pool, linear and softmax over channels (later; Ultralytics `nn/modules/head.py` `Classify.forward`: `Conv`
 1x1 to 1280 channels (K1), `AdaptiveAvgPool2d(1)`, `Dropout(p=0.0)` (identity at inference), `Linear`, then
 `softmax(1)` in inference and export mode; the `Conv` reuses K1); K14 OBB decode (later; `OBB.forward_head`: angle
@@ -255,6 +256,10 @@ retried without new evidence.
 - **Tests (red):** verifier passes on the four; a planted wrong tensor and a wrong shape each fail; the
   ONNX Runtime NMS tie order measured and recorded (owed if it needs the image).
 - **Done when:** converted manifests verified; goldens owed to wave 2.
+- **Result (merged 8 Dec, 5d07be24dd):** four models verified at 1e-4 (worst 8.1e-5, YOLO26s layer 19, FP32 noise
+  against an FP64 forward). The converter reads all five tasks from the head class but converts detect only.
+  Owed: the export image copies `scripts/native_parity/` (wave 1). Settle the m/l/x tolerance (1e-4 or 2e-4) on
+  measurement against an FP64 forward.
 
 ### P2.2 Y1: FP32 path
 - **Task note:** `model.json` records the task; `arch/spec.rs` refuses a task that has no head built yet.
@@ -309,6 +314,7 @@ retried without new evidence.
 ### P4.1 Y4: YOLO family widened
 - **Goal:** YOLO11 head (K8, K10), promoted models (custom class counts, every scale), all five tasks for
   YOLO26 and YOLO11 (owner decision 8 Dec 2026): segment and pose heads (K11), classify (K13), OBB (K14, K15);
+  `export/weights/yolo*.py` converts and verifies the four non-detect tasks (today it reads them and refuses);
   trainer promotion writes verified safetensors for every task, including cls and obb models. No product
   route or UI for the non-detect tasks here; that is a later decision.
 - **Files:** `engine/crates/yolors/src/heads/{detect_dfl,segment,pose,classify,obb}.rs`, `docker/trainer/`
