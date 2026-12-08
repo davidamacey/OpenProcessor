@@ -21,6 +21,13 @@ path = "src/lib.rs"
 [features]
 # The toolchain's smoke kernel: a device-to-device copy, tolerance class `exact`.
 ncopy = []
+# Element-wise epilogues (ReLU, SiLU, PReLU, bias, residual), NCHW/NHWC layout and im2col.
+elementwise = []
+# Exact-erf GELU through libdevice's `__nv_erff`: its own area because a libdevice call changes how
+# cuda-oxide links an area, and the other areas keep the plain `llc` path.
+gelu = []
+# Layer norm, softmax, arg-max and top-k: the row reductions.
+norm = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

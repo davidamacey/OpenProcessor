@@ -11,8 +11,23 @@
 //! `tier-sm80` or `tier-sm120`. Every variant of an area exports the same kernels with the same
 //! parameters, because the host picks one variant at run time.
 //!
+//! Storage is FP16 (travelling as `u16` bits, entries ending `_f16`) or FP32 (`_f32`); arithmetic
+//! is FP32, and an FP16 store rounds once. The host reference and emulation of every kernel is in
+//! `gpu_nn::reference`, its launcher in `gpu_nn::kernels`, its tolerance row in
+//! `engine/kernels/tolerances.toml`.
+//!
 //! cuda-oxide passes every `&[T]` and `DisjointSlice<T>` parameter as two PTX parameters, a device
 //! pointer and a `u64` element count; the host launchers push both.
 
+#![feature(f16)]
+
+pub mod common;
+
+#[cfg(feature = "elementwise")]
+pub mod elementwise;
+#[cfg(feature = "gelu")]
+pub mod gelu;
 #[cfg(feature = "ncopy")]
 pub mod ncopy;
+#[cfg(feature = "norm")]
+pub mod norm;

@@ -10,19 +10,40 @@
 
 mod common;
 
+use std::fmt::Write;
 use std::process::Output;
 
 use common::{Fixture, kernel_source, stderr};
 
-const MANIFEST: &str = r#"[[area]]
-project = "op-nn"
-name = "ncopy"
-state = "source-only"
-entry_points = ["ncopy_u32"]
-"#;
+/// The areas of the real project besides `ncopy`, which the tests build: each stays source-only
+/// with one entry point, because the check requires the manifest to list every declared area.
+const OTHER_AREAS: [(&str, &str); 3] = [
+    ("elementwise", "elementwise_relu_f16"),
+    ("gelu", "gelu_erf_f16"),
+    ("norm", "norm_layernorm_f16"),
+];
 
-const TOLERANCES: &str =
-    "[classes.exact]\nmax_abs = 0.0\n\n[kernels.ncopy_u32]\nclass = \"exact\"\n";
+fn manifest() -> String {
+    let mut text = String::new();
+    for (name, entry) in [("ncopy", "ncopy_u32")].into_iter().chain(OTHER_AREAS) {
+        let _ = write!(
+            text,
+            "[[area]]\nproject = \"op-nn\"\nname = \"{name}\"\nstate = \"source-only\"\nentry_points = [\"{entry}\"]\n\n"
+        );
+    }
+    text
+}
+
+fn tolerances() -> String {
+    let mut text = String::from("[classes.exact]\nmax_abs = 0.0\n\n");
+    for entry in ["ncopy_u32"]
+        .into_iter()
+        .chain(OTHER_AREAS.map(|(_, entry)| entry))
+    {
+        let _ = write!(text, "[kernels.{entry}]\nclass = \"exact\"\n\n");
+    }
+    text
+}
 
 const ENTRIES: &[&str] = &["ncopy_u32"];
 const KERNEL_SOURCE: &str = "kernels/op-nn-kernels/src/ncopy.rs";
@@ -51,18 +72,24 @@ fn engine(host_default: &[&str]) -> Fixture {
         "[package]\nname = \"frame_engine\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\ngpu_nn = { path = \"../gpu_nn\" }\n\n[features]\nkernels = [\"gpu_nn/kernels\"]\n",
     );
     fixture.write("crates/frame_engine/src/lib.rs", "");
-    fixture.write("kernels/manifest.toml", MANIFEST);
-    fixture.write("kernels/tolerances.toml", TOLERANCES);
+    fixture.write("kernels/manifest.toml", &manifest());
+    fixture.write("kernels/tolerances.toml", &tolerances());
     fixture.write(
         "kernels/op-nn-kernels/Cargo.toml",
-        "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\ntier-sm80 = []\n",
+        "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\nelementwise = []\ngelu = []\nnorm = []\ntier-sm80 = []\n",
     );
     fixture.write("kernels/op-nn-kernels/Cargo.lock", "version = 4\n");
     fixture.write(
         "kernels/op-nn-kernels/src/lib.rs",
-        "#[cfg(feature = \"ncopy\")]\npub mod ncopy;\n",
+        "#[cfg(feature = \"ncopy\")]\npub mod ncopy;\n#[cfg(feature = \"elementwise\")]\npub mod elementwise;\n#[cfg(feature = \"gelu\")]\npub mod gelu;\n#[cfg(feature = \"norm\")]\npub mod norm;\n",
     );
     fixture.write(KERNEL_SOURCE, &kernel_source(ENTRIES));
+    for (name, entry) in OTHER_AREAS {
+        fixture.write(
+            &format!("kernels/op-nn-kernels/src/{name}.rs"),
+            &kernel_source(&[entry]),
+        );
+    }
     for tier in ["sm75", "sm80", "sm120"] {
         fixture.write(&format!("crates/gpu_kernels_ptx_{tier}/Cargo.toml"), "");
     }
@@ -74,7 +101,7 @@ fn engine(host_default: &[&str]) -> Fixture {
 /// `kernels build` with a canned PTX module exporting `entries`.
 fn build(fixture: &Fixture, entries: &[&str]) -> Output {
     fixture.canned("ncopy", "sm_75", entries);
-    fixture.xtask(&["kernels", "build", "--project", "op-nn"])
+    fixture.xtask(&["kernels", "build", "ncopy", "--project", "op-nn"])
 }
 
 fn check(fixture: &Fixture, extra: &[&str]) -> Output {

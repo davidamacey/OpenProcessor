@@ -46,6 +46,8 @@ name = "kernels_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# The tolerance file and the agreement metrics the numerics tests judge the emulations with.
+gpu_parity = { path = "../gpu_parity" }
 # `AreaPtx::fixture`: PTX text without cubins, for the loader-path test on a fake device.
 cudakit = { workspace = true, features = ["test-support"] }
 # The manifest and tolerance tests read engine/kernels/*.toml.

@@ -9,23 +9,144 @@
 # the same commit as the kernel's row; until then the class sets no limit and a row of that class
 # must set its own, because `cargo xtask kernels check` refuses a row that judges nothing.
 #
-# Only `exact` is defined from the start: it is the definition of a bit-for-bit copy, not a
-# measured figure.
+# `exact` is the definition of a bit-for-bit copy, not a measured figure. The other classes below
+# were filled by the lane that added the first kernel of each (P1.3) from two of the three
+# figures, because the lane has no GPU: the host emulation of each kernel as written against the
+# f64 oracle (`cargo test -p gpu_nn --test numerics`; `OP_NUMERICS_MEASURE=1` prints every figure)
+# and the planted-defect margins. Every limit is PROVISIONAL until the wave's device legs
+# (`crates/gpu_nn/tests/gpu_*.rs`) add the third figure, the device's agreement with the emulation
+# and the oracle; a limit the device exceeds is raised there, with a reason, not silently.
 
 # Bit-equal: no element differs at all, for any element type.
 [classes.exact]
 max_abs = 0.0
 max_differing_fraction = 0.0
 
+# One FP32 operation (or a few, with no reduction) rounded once to FP16. Measured on the host
+# emulation: silu 1 of 20,003 differs (5.0e-5), 1 ulp; softmax 1 of 12,000 (8.3e-5), 1 ulp. Twice
+# the largest, the fraction rounded up.
 [classes.one_rounding]
+max_ulp = 2
+max_differing_fraction = 2e-4
 
+# FP32 statistics in the kernel's order against the f64 oracle, FP16 out (layer norm over rows of 64,
+# 300 and 1,001). Emulated: relative L2 up to 8.5e-6, 4 of 12,000 differ (3.3e-4), scaled excess 0
+# (a floor of 1e-6 stands for 2x0). Twice the largest, rounded up.
 [classes.accumulation_order]
+max_scaled_excess = 1e-6
+max_rel_l2 = 1.7e-5
+max_differing_fraction = 7e-4
 
 [classes.fused]
 
+# FP32 output of FP32 arithmetic against the f64 oracle: layer norm (relative L2 up to 7.1e-8,
+# max_abs 4.8e-7), SiLU (5.1e-8, 9.5e-7) and exact-erf GELU (1.3e-8, 4.8e-7) over [-12, 12). The
+# class holds twice the largest of each; a row tightens it for its own kernel.
 [classes.fp32_reduction]
+max_rel_l2 = 1.5e-7
+max_abs = 1.9e-6
 
+# A softmax probability in FP32 against the f64 oracle: max_abs up to 1.2e-7 over rows of 2 to
+# 1,001 logits, spread up to 100. Twice that.
 [classes.probability]
+max_abs = 2.4e-7
 
 [kernels.ncopy_u32]
+class = "exact"
+
+# Element-wise kernels. Compares, a product of two FP16 or FP32 values, and a sum of two (one FP32
+# addition rounded once is the correctly rounded sum of two FP16 values, and FP64 of two FP32), are
+# bit-exact against the f64 oracle: no limit but the class's.
+[kernels.elementwise_relu_f16]
+class = "exact"
+
+[kernels.elementwise_relu_f32]
+class = "exact"
+
+[kernels.elementwise_prelu_f16]
+class = "exact"
+
+[kernels.elementwise_prelu_f32]
+class = "exact"
+
+[kernels.elementwise_bias_f16]
+class = "exact"
+
+[kernels.elementwise_bias_f32]
+class = "exact"
+
+[kernels.elementwise_residual_f16]
+class = "exact"
+
+[kernels.elementwise_residual_f32]
+class = "exact"
+
+# Pure gathers.
+[kernels.elementwise_nchw_to_nhwc_f16]
+class = "exact"
+
+[kernels.elementwise_nchw_to_nhwc_f32]
+class = "exact"
+
+[kernels.elementwise_nhwc_to_nchw_f16]
+class = "exact"
+
+[kernels.elementwise_nhwc_to_nchw_f32]
+class = "exact"
+
+[kernels.elementwise_im2col_f16]
+class = "exact"
+
+[kernels.elementwise_im2col_f32]
+class = "exact"
+
+# exp rounds in FP32 against the f64 oracle: 1 of 20,003 FP16 results differs by 1 ulp.
+[kernels.elementwise_silu_f16]
+class = "one_rounding"
+
+# FP32: relative L2 5.1e-8, max_abs 9.5e-7 emulated; twice that.
+[kernels.elementwise_silu_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1.1e-7
+
+# Exact-erf GELU with a single-precision erf: 1 + erf cancels in the negative tail, so the FP32
+# error of erf moves 967 of 20,003 FP16 results (4.8%), by up to 2 ulp, over [-12, 12). Twice that.
+[kernels.gelu_erf_f16]
+class = "one_rounding"
+max_ulp = 4
+max_differing_fraction = 0.1
+reason = "1 + erf(x/sqrt 2) cancels for x below -2: FP32 erf error moves 4.8% of the FP16 results by up to 2 ulp over [-12, 12), against 1 in 20,000 for SiLU; emulated figure x 2, device figure pending"
+
+# FP32: relative L2 1.3e-8, max_abs 4.8e-7 emulated; twice that.
+[kernels.gelu_erf_f32]
+class = "fp32_reduction"
+max_rel_l2 = 2.6e-8
+max_abs = 9.6e-7
+
+[kernels.norm_layernorm_f16]
+class = "accumulation_order"
+
+# Relative L2 7.1e-8, max_abs 4.8e-7 emulated; twice that.
+[kernels.norm_layernorm_f32]
+class = "fp32_reduction"
+max_abs = 9.6e-7
+
+# Probabilities rounded once to FP16; 1 of 12,000 differs by 1 ulp emulated (the class's figure).
+[kernels.norm_softmax_f16]
+class = "one_rounding"
+
+[kernels.norm_softmax_f32]
+class = "probability"
+
+# Selection: integer indices and the input's own scores, bit for bit.
+[kernels.norm_argmax_f16]
+class = "exact"
+
+[kernels.norm_argmax_f32]
+class = "exact"
+
+[kernels.norm_topk_chunks]
+class = "exact"
+
+[kernels.norm_topk_merge]
 class = "exact"
