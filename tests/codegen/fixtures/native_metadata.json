@@ -200,6 +200,10 @@
      "path": "/w/engine/crates/op_config"
     }
    ]
+  },
+  {
+   "name": "xtask",
+   "dependencies": []
   }
  ]
 }

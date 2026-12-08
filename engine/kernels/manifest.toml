@@ -1,0 +1,19 @@
+# The kernel areas of every project in engine/xtask/src/kernels/projects.rs.
+#
+# - `state`: `source-only` until the coordinator runs `cargo xtask kernels build` in the pinned
+#   builder image (docker/kernel-builder/Dockerfile); the build flips it to `built`. While any
+#   area of a project is source-only, `cargo xtask kernels check` fails if a default build turns
+#   that project's kernel features on.
+# - `entry_points`: every kernel the area exports, which is every name the host may look up.
+#   `check` requires each to be a `#[kernel] pub fn` in the area's source, an `.entry` in every
+#   built PTX variant and a `[kernels.<entry>]` row in tolerances.toml, and nothing more.
+#
+# Hashes of sources, PTX and cubins live in cudakit-build's per-area manifests
+# (kernels/manifests/<area>.manifest), written by `build` and verified by `check`.
+# How to add an area or rebuild: kernels/README.md.
+
+[[area]]
+project = "op-nn"
+name = "ncopy"
+state = "source-only"
+entry_points = ["ncopy_u32"]

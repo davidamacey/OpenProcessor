@@ -1,0 +1,199 @@
+//! `cargo xtask kernels` end to end on a fixture tree, with stand-ins for the two tools the
+//! builder image provides (`tests/common`). Everything else is the real thing: the real `op-nn`
+//! project declaration, cudakit-build's build and check, the manifests, the generated embed module,
+//! the tolerance rows and the feature gate. No GPU, CUDA toolkit or nightly is involved.
+//!
+//! Source: `engine/xtask/tests/kernels_check.rs` and `kernels_mixed.rs` of the sibling
+//! transcription project (`release/v0.8.0`, commit `748d2d78e`), on this repository's project.
+
+#![cfg(unix)]
+
+mod common;
+
+use std::process::Output;
+
+use common::{Fixture, kernel_source, stderr};
+
+const MANIFEST: &str = r#"[[area]]
+project = "op-nn"
+name = "ncopy"
+state = "source-only"
+entry_points = ["ncopy_u32"]
+"#;
+
+const TOLERANCES: &str =
+    "[classes.exact]\nmax_abs = 0.0\n\n[kernels.ncopy_u32]\nclass = \"exact\"\n";
+
+const ENTRIES: &[&str] = &["ncopy_u32"];
+const KERNEL_SOURCE: &str = "kernels/op-nn-kernels/src/ncopy.rs";
+const EMBEDDED: &str = "crates/gpu_nn/src/kernels/embedded.rs";
+const PTX: &str = "crates/gpu_kernels_ptx_sm75/ptx/ncopy.sm75.ptx";
+
+/// A source-only `ncopy` area; the host's default features are `host_default`.
+fn engine(host_default: &[&str]) -> Fixture {
+    let fixture = Fixture::new("op_nn_kernels.ptx");
+    let default = host_default
+        .iter()
+        .map(|feature| format!("\"{feature}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    fixture.write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"3\"\nmembers = [\"crates/gpu_nn\", \"crates/frame_engine\"]\n",
+    );
+    fixture.write(
+        "crates/gpu_nn/Cargo.toml",
+        &format!("[package]\nname = \"gpu_nn\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[features]\ndefault = [{default}]\nkernels = [\"kernels-sm75\", \"kernels-sm80\", \"kernels-sm120\"]\nkernels-sm75 = []\nkernels-sm80 = [\"kernels-sm75\"]\nkernels-sm120 = [\"kernels-sm80\"]\n"),
+    );
+    fixture.write("crates/gpu_nn/src/lib.rs", "");
+    fixture.write(
+        "crates/frame_engine/Cargo.toml",
+        "[package]\nname = \"frame_engine\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[dependencies]\ngpu_nn = { path = \"../gpu_nn\" }\n\n[features]\nkernels = [\"gpu_nn/kernels\"]\n",
+    );
+    fixture.write("crates/frame_engine/src/lib.rs", "");
+    fixture.write("kernels/manifest.toml", MANIFEST);
+    fixture.write("kernels/tolerances.toml", TOLERANCES);
+    fixture.write(
+        "kernels/op-nn-kernels/Cargo.toml",
+        "[package]\nname = \"op-nn-kernels\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nncopy = []\ntier-sm80 = []\n",
+    );
+    fixture.write("kernels/op-nn-kernels/Cargo.lock", "version = 4\n");
+    fixture.write(
+        "kernels/op-nn-kernels/src/lib.rs",
+        "#[cfg(feature = \"ncopy\")]\npub mod ncopy;\n",
+    );
+    fixture.write(KERNEL_SOURCE, &kernel_source(ENTRIES));
+    for tier in ["sm75", "sm80", "sm120"] {
+        fixture.write(&format!("crates/gpu_kernels_ptx_{tier}/Cargo.toml"), "");
+    }
+    let out = fixture.xtask(&["kernels", "embeds", "--project", "op-nn"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    fixture
+}
+
+/// `kernels build` with a canned PTX module exporting `entries`.
+fn build(fixture: &Fixture, entries: &[&str]) -> Output {
+    fixture.canned("ncopy", "sm_75", entries);
+    fixture.xtask(&["kernels", "build", "--project", "op-nn"])
+}
+
+fn check(fixture: &Fixture, extra: &[&str]) -> Output {
+    let mut args = vec!["kernels", "check", "--project", "op-nn"];
+    args.extend_from_slice(extra);
+    fixture.xtask(&args)
+}
+
+fn fails_with(out: &Output, expected: &str) {
+    assert!(!out.status.success(), "the check passed");
+    let message = stderr(out);
+    assert!(message.contains(expected), "{message}");
+}
+
+#[test]
+fn a_source_only_project_with_kernels_off_passes() {
+    let fixture = engine(&[]);
+    let out = check(&fixture, &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
+fn source_only_with_kernels_enabled_fails() {
+    let fixture = engine(&["kernels"]);
+    let out = check(&fixture, &[]);
+    fails_with(&out, "a default build of gpu_nn turns on gpu_nn/kernels");
+    fails_with(&out, "source-only area");
+}
+
+#[test]
+fn a_built_area_passes_and_a_planted_ptx_edit_fails() {
+    let fixture = engine(&[]);
+    let out = build(&fixture, ENTRIES);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let manifest = fixture.read("kernels/manifest.toml");
+    assert!(manifest.contains("state = \"built\""), "{manifest}");
+    let embeds = fixture.read(EMBEDDED);
+    assert!(embeds.contains("\"ptx/ncopy.sm75\""), "{embeds}");
+    // The baseline area is embedded for every target tier, each with its cubins.
+    assert!(embeds.contains("\"kernels-sm120\"]"), "{embeds}");
+    // Once built, kernels may be on: the gate only guards source-only projects.
+    assert!(check(&fixture, &[]).status.success());
+    // The stand-in ptxas copies the PTX, so the rebuilt cubins equal the committed ones.
+    let rebuilt = check(&fixture, &["--rebuild"]);
+    assert!(rebuilt.status.success(), "{}", stderr(&rebuilt));
+
+    let file = fixture.path(PTX);
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str("// edited by hand\n");
+    std::fs::write(&file, text).unwrap();
+    fails_with(
+        &check(&fixture, &[]),
+        "ncopy.sm75.ptx does not match its manifest",
+    );
+}
+
+#[test]
+fn an_edited_source_in_a_built_area_is_refused() {
+    let fixture = engine(&[]);
+    let out = build(&fixture, ENTRIES);
+    assert!(out.status.success(), "{}", stderr(&out));
+    fixture.write(
+        KERNEL_SOURCE,
+        &format!("{}// edited\n", fixture.read(KERNEL_SOURCE)),
+    );
+    fails_with(
+        &check(&fixture, &[]),
+        "ncopy: kernel sources or build pins changed since ncopy.sm75.ptx",
+    );
+}
+
+#[test]
+fn a_changed_cubin_fails_the_check_and_the_rebuild() {
+    let fixture = engine(&[]);
+    let out = build(&fixture, ENTRIES);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let cubin = fixture.path("crates/gpu_kernels_ptx_sm75/ptx/ncopy.sm75.sm_86.cubin");
+    std::fs::write(cubin, b"not the pinned build").unwrap();
+    fails_with(&check(&fixture, &[]), "ncopy.sm75.sm_86.cubin cubin sha256");
+}
+
+#[test]
+fn a_missing_entry_point_fails() {
+    let fixture = engine(&[]);
+    let out = build(&fixture, &[]);
+    assert!(!out.status.success());
+    let message = stderr(&out);
+    assert!(
+        message.contains("ncopy.sm75.ptx lacks entry point `ncopy_u32`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_listed_entry_point_missing_from_the_source_fails() {
+    let fixture = engine(&[]);
+    fixture.write(KERNEL_SOURCE, &kernel_source(&["ncopy_u64"]));
+    fails_with(
+        &check(&fixture, &[]),
+        "kernel source lacks entry point `ncopy_u32`",
+    );
+}
+
+#[test]
+fn a_stale_embed_module_fails() {
+    let fixture = engine(&[]);
+    fixture.write(EMBEDDED, "// edited\n");
+    fails_with(&check(&fixture, &[]), "embedded.rs is missing or stale");
+}
+
+#[test]
+fn an_entry_point_with_no_tolerance_row_fails() {
+    let fixture = engine(&[]);
+    fixture.write(
+        "kernels/tolerances.toml",
+        "[classes.exact]\nmax_abs = 0.0\n",
+    );
+    fails_with(
+        &check(&fixture, &[]),
+        "has no [kernels.ncopy_u32] row; a kernel nobody measured has no tolerance",
+    );
+}
