@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Projects page header has the account menu, so a member there can reach the account; it is the same component the other pages use.
 - A member no longer sends `GET /curation/projects/<default slug>` on every page, a 404 and a console error each time. The project list reads
   the served default project by slug only when the served list is a partial page that lacks it; a complete list without it means the person has no access.
 - A member who opens the Backup screen by address no longer sees a blank "Library section" select on a phone. The sidebar and the select

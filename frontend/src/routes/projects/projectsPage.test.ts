@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 const pageState = vi.hoisted(() => ({
-  page: { url: new URL('http://x/projects') },
+  page: { url: new URL('http://x/projects'), data: {} as Record<string, unknown> },
 }));
 vi.mock('$app/state', () => pageState);
 
@@ -125,6 +125,7 @@ class FakeEventSource {
 
 beforeEach(() => {
   pageState.page.url = new URL('http://x/projects');
+  pageState.page.data = {};
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   listed = [DEFAULT, ALPHA, OLD, WIP];
@@ -275,6 +276,30 @@ describe('row actions follow served flags only', () => {
     expect(q('project-clone-pinned')).not.toBeNull();
     expect(q('project-unarchive-frozen')).toBeNull();
     expect(q('project-unarchive-odd')).not.toBeNull();
+  });
+});
+
+describe('account menu', () => {
+  it('is in the header for a signed-in person, so a member can reach the account', async () => {
+    pageState.page.data = {
+      session: { user: { display_name: 'Ben', role: 'user', role_label: 'Member' } },
+    };
+    await render();
+    const trigger = q<HTMLButtonElement>('account-menu')!;
+    expect(trigger.closest('header')).not.toBeNull();
+    expect(trigger.getAttribute('aria-label')).toBe('Account: Ben');
+    trigger.click();
+    flushSync();
+    expect(q('account-menu-account')!.getAttribute('href')).toBe('/account');
+    q('account-menu-about')!.click();
+    flushSync();
+    expect(q('about-library')).not.toBeNull();
+  });
+
+  it('is absent without a session', async () => {
+    pageState.page.data = {};
+    await render();
+    expect(q('account-menu')).toBeNull();
   });
 });
 
