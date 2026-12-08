@@ -9,7 +9,8 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`] and [`attn`], over the helpers of [`launch`]. They are
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`] and [`attn`], over the helpers of [`launch`];
+//! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
 //! unchecked. cuda-oxide passes every `&[T]` and `DisjointSlice<T>` parameter as a device pointer
@@ -39,6 +40,7 @@ pub mod conv;
 pub mod elementwise;
 pub mod gelu;
 pub mod launch;
+pub mod linear;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -58,7 +60,9 @@ pub mod yolo;
 mod embedded;
 
 /// The build policy: the tiers the `kernels-*` features embed, the tiers with shipped kernels,
-/// and the feature to name when a tier is missing. Driver only until a kernel needs cuBLASLt.
+/// and the feature to name when a tier is missing. Libraries are allowed for cuBLASLt, which the linear layers of
+/// the transformer families run on ([`linear`]); cudakit's `Gpu::open` then no longer refuses a card whose native tier
+/// is not embedded, and runs a lower embedded tier's PTX instead, which a driver-only profile never does.
 pub static PROFILE: Profile = Profile {
     consumer: "gpu_nn",
     compiled: TierSet::EMPTY
@@ -71,7 +75,7 @@ pub static PROFILE: Profile = Profile {
         (PtxTier::Sm80, "kernels-sm80"),
         (PtxTier::Sm120, "kernels-sm120"),
     ],
-    libraries: LibraryPolicy::DriverOnly,
+    libraries: LibraryPolicy::Allowed,
     extra_symbols: ExtraSymbols::NONE,
 };
 

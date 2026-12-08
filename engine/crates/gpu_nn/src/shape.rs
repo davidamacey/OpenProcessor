@@ -304,3 +304,17 @@ pub struct RowsShape {
     /// Channels.
     pub c: usize,
 }
+
+/// The shape of a linear-layer launch: `batch` images of `rows` tokens through a layer of `k`
+/// inputs and `n` outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Tokens per image.
+    pub rows: usize,
+    /// Inputs per token (the reduction length).
+    pub k: usize,
+    /// Outputs per token.
+    pub n: usize,
+}

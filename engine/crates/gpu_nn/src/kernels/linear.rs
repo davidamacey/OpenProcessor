@@ -1,0 +1,145 @@
+//! The linear layer on cuBLASLt: `dst = src * weight^T (+ dst) + bias` over the tokens of a view,
+//! one product per image so that an image's bits do not depend on the batch it travels in.
+//!
+//! cudakit's `Matmul` is a row-major `m x k` by `k x n` product with a fused epilogue and strides
+//! between rows (cudakit 0.3.0, `matmul` module docs; <https://docs.rs/cudakit/0.3.0>). A `PyTorch`
+//! `Linear` is `Matmul::linear(rows, outputs, inputs)` (weight stored `[outputs][inputs]` as the
+//! `b` operand, transposed) with the `Bias` epilogue; the residual is `beta = 1` over a `c` that
+//! already holds it, so the residual of a product is its own destination (cuBLASLt reads and
+//! writes the same `c`), and the bias is added after `beta * c`, the order of
+//! [`crate::reference::linear`]. FP32 operands in `Math::Fp32`: no TF32 rounding.
+//!
+//! Batch invariance (plan section 9.2, BI-1): the algorithm is part of the plan, chosen once per
+//! product key by cuBLASLt's first heuristic result, and the key here is the geometry of one
+//! image (`rows`, `n`, `k`, the two row strides), never the batch. A batch is `batch` launches of
+//! that one plan on the images' own slices, so an image alone and the same image in a batch run
+//! the same kernel on the same bytes. The plans are built when a shape is first seen
+//! (`MatmulCache` without tuning: the heuristic's first algorithm, which needs no stream work and
+//! so is safe during a graph capture once the shape has been seen; cudakit's `MatmulCache`
+//! docs). Persisting the algorithms (`gpu_runtime::PlanStore`) is wired by the engine, which may
+//! `insert` plans into [`Linear::plans`].
+
+use cudakit::cudarc::driver::{CudaView, CudaViewMut};
+use cudakit::{Epilogue, Error, Gpu, Library, Math, Matmul, MatmulCache, Operands, Scale};
+
+use super::attn::{Operand, Target};
+use super::conv::{check_holds, view_len};
+use super::launch::unsupported;
+use crate::shape::LinearShape;
+
+/// The views of a linear launch.
+#[derive(Debug)]
+pub struct LinearOperands<'a, 'b> {
+    /// The input tokens, `shape.k` channels from the view's first channel and row.
+    pub src: Operand<'a, f32>,
+    /// The weight `[n][k]` (`F.linear`'s layout), exactly `n * k` values.
+    pub weight: &'a CudaView<'a, f32>,
+    /// One bias per output, `n` values.
+    pub bias: &'a CudaView<'a, f32>,
+    /// The output, `shape.n` channels; with `accumulate` it also holds the residual.
+    pub dst: Target<'a, 'b, f32>,
+    /// Add the product to what `dst` holds (`beta = 1`) instead of overwriting it.
+    pub accumulate: bool,
+}
+
+/// The cuBLASLt product of one image's tokens: a `Linear` with the bias epilogue and the two row
+/// strides of its views, FP32 without TF32.
+#[must_use]
+pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize) -> Matmul {
+    Matmul::linear(shape.rows, shape.n, shape.k, Operands::F32(Math::Fp32))
+        .with_epilogue(Epilogue::Bias)
+        .with_strides(Some(src_pix), None, Some(dst_pix))
+}
+
+/// The linear launcher of one device: its plans, and cuBLASLt prepared on the device.
+#[derive(Debug)]
+pub struct Linear {
+    plans: MatmulCache,
+}
+
+impl Linear {
+    /// Prepares cuBLASLt on `gpu` (its handle and workspace allocate here, never during a launch).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::LibraryForbidden`] under a driver-only profile, [`Error::LibraryUnavailable`]
+    /// when cuBLASLt cannot be loaded.
+    pub fn load(gpu: &Gpu) -> Result<Self, Error> {
+        gpu.prepare(Library::CublasLt)?;
+        Ok(Self {
+            plans: MatmulCache::new(None),
+        })
+    }
+
+    /// The plans built so far.
+    #[must_use]
+    pub fn plans(&self) -> &MatmulCache {
+        &self.plans
+    }
+
+    /// Queues the products of `shape`, one per image, on `gpu`'s stream.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty shape or a row stride below the channels;
+    /// [`Error::BufferLength`] when a view does not cover the shape; cuBLASLt's error, including
+    /// a pointer that is not 16-byte aligned ([`cudakit::MATMUL_ALIGNMENT`]).
+    pub fn run(
+        &self,
+        gpu: &Gpu,
+        shape: &LinearShape,
+        ops: LinearOperands<'_, '_>,
+    ) -> Result<(), Error> {
+        let context = "linear";
+        let LinearShape { batch, rows, k, n } = *shape;
+        if batch == 0 || rows == 0 || k == 0 || n == 0 {
+            return Err(unsupported(context, "empty shape"));
+        }
+        let (src, dst) = (ops.src.layout, ops.dst.layout);
+        if src.pix < k || dst.pix < n {
+            return Err(unsupported(
+                context,
+                "a row stride below the channels of the view",
+            ));
+        }
+        check_holds(context, view_len(src, batch, rows, k), ops.src.data.len())?;
+        check_holds(context, view_len(dst, batch, rows, n), ops.dst.data.len())?;
+        // cuBLASLt checks each buffer for exactly its stored matrix.
+        let weight = exact(ops.weight, n * k)?;
+        let bias = exact(ops.bias, n)?;
+        let plan = self.plans.plan(gpu, product(shape, src.pix, dst.pix))?;
+        let scale = if ops.accumulate {
+            Scale::ACCUMULATE
+        } else {
+            Scale::OVERWRITE
+        };
+        let (a_len, c_len) = ((rows - 1) * src.pix + k, (rows - 1) * dst.pix + n);
+        for image in 0..batch {
+            let (a_at, c_at) = (image * src.img, image * dst.img);
+            let a = ops
+                .src
+                .data
+                .try_slice(a_at..a_at + a_len)
+                .ok_or_else(|| unsupported(context, "an input image out of range"))?;
+            let mut c = slice_mut(ops.dst.data, c_at, c_len)
+                .ok_or_else(|| unsupported(context, "an output image out of range"))?;
+            gpu.matmul_bias(&plan, scale, &a, &weight, &bias, &mut c)?;
+        }
+        Ok(())
+    }
+}
+
+/// The first `len` elements of `view`.
+fn exact<'v>(view: &'v CudaView<'_, f32>, len: usize) -> Result<CudaView<'v, f32>, Error> {
+    check_holds("linear", len, view.len())?;
+    view.try_slice(0..len)
+        .ok_or_else(|| unsupported("linear", "a weight view out of range"))
+}
+
+fn slice_mut<'v>(
+    view: &'v mut CudaViewMut<'_, f32>,
+    at: usize,
+    len: usize,
+) -> Option<CudaViewMut<'v, f32>> {
+    view.try_slice_mut(at..at + len)
+}
