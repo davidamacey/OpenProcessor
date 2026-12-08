@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- The two-edit plate search reads its key index at any planner cost setting. The key probe of `txt.near_folds` could be planned as a sequential scan of the text copy with the key test as a join filter (2.7 s in a CI run; the index is about three times cheaper at the product's `random_page_cost` of 1.1, within a few percent at the PostgreSQL default of 4, dearer at 8). Each key probe is now planned alone (`OFFSET 0`), and revision `0069_near_folds_fence` installs the body on a database already at `0065_near_folds_key_probe` or later (safe to replay; nothing to undo).
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights
