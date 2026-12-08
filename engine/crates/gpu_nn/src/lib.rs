@@ -10,5 +10,6 @@
 #![deny(unsafe_code)]
 
 pub mod kernels;
+pub mod net;
 pub mod reference;
 pub mod shape;

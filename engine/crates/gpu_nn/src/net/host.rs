@@ -1,0 +1,385 @@
+//! The host runner: executes a [`Program`] step by step with the kernels' emulations
+//! ([`crate::reference`]) on an arena of 32-bit words laid out by a memory plan.
+//!
+//! It is what the GPU runs, on the CPU: the same views, the same arena offsets and the same
+//! order of steps, so a lowering bug (a wrong channel offset, a buffer planned over a live one)
+//! shows up on any machine. Each step copies its inputs out of the arena, computes densely and
+//! scatters the result into the destination view.
+
+use crate::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv};
+use crate::reference::select::topk;
+use crate::reference::yolo::{
+    Ranked, attn_emulate, decode_rows, gather_scores, maxpool5, upsample2,
+};
+use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
+
+use super::{
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, Step, View,
+};
+
+/// Why a host run did not start or finish.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum HostError {
+    /// The program is not valid.
+    #[error(transparent)]
+    Program(#[from] ProgramError),
+    /// The weights, offsets or input do not fit the program.
+    #[error("{0}")]
+    Operands(String),
+}
+
+/// A buffer's byte offset in the arena for each [`BufferId`], and the arena's size: the result
+/// of the memory plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arena {
+    /// Byte offset of each buffer, indexed by [`BufferId`].
+    pub offsets: Vec<u64>,
+    /// Bytes of the arena.
+    pub total_bytes: u64,
+}
+
+/// The arena of a run: words, so a `u32` index and an `f32` value share one buffer bit for bit.
+struct Memory<'a> {
+    words: Vec<u32>,
+    arena: &'a Arena,
+    program: &'a Program,
+    batch: usize,
+}
+
+impl Memory<'_> {
+    fn start(&self, id: BufferId) -> usize {
+        usize::try_from(self.arena.offsets[id.0 as usize] / 4).unwrap_or(usize::MAX)
+    }
+
+    fn len(&self, id: BufferId) -> usize {
+        let b = self.program.buffers[id.0 as usize];
+        self.batch * b.rows * b.c
+    }
+
+    fn layout(&self, id: BufferId) -> Layout {
+        let b = self.program.buffers[id.0 as usize];
+        Layout {
+            pix: b.c,
+            img: b.rows * b.c,
+        }
+    }
+
+    /// The whole buffer as values, and the offset of `view`'s first element inside it.
+    fn read(&self, view: View) -> (Vec<f32>, usize) {
+        let start = self.start(view.buf);
+        let values = self.words[start..start + self.len(view.buf)]
+            .iter()
+            .map(|w| f32::from_bits(*w))
+            .collect();
+        let pix = self.program.buffers[view.buf.0 as usize].c;
+        (values, view.row_off * pix + view.c_off)
+    }
+
+    /// Writes the dense `[batch][pixels][view.c]` values into the view.
+    fn write(&mut self, view: View, pixels: usize, values: &[f32]) {
+        let layout = self.layout(view.buf);
+        let start = self.start(view.buf);
+        for n in 0..self.batch {
+            for p in 0..pixels {
+                for c in 0..view.c {
+                    let at = start + layout.at(n, view.row_off + p, view.c_off + c);
+                    self.words[at] = values[(n * pixels + p) * view.c + c].to_bits();
+                }
+            }
+        }
+    }
+
+    fn write_words(&mut self, id: BufferId, words: &[u32]) {
+        let start = self.start(id);
+        self.words[start..start + words.len()].copy_from_slice(words);
+    }
+
+    fn read_words(&self, id: BufferId) -> &[u32] {
+        let start = self.start(id);
+        &self.words[start..start + self.len(id)]
+    }
+}
+
+/// A buffer filled before the first step, for a program whose input is not the `uint8` planes
+/// (a block under test, the head's decode on stored heads).
+#[derive(Debug, Clone, Copy)]
+pub struct Feed<'a> {
+    /// The buffer; it must be first touched by step 0, so nothing planned before overwrites it.
+    pub buffer: BufferId,
+    /// `batch * rows * c` values.
+    pub data: &'a [f32],
+}
+
+/// Runs `program` for `batch` images of planar `uint8` input (`[batch][3][h][w]`) and returns the
+/// output buffer (`[batch][rows][c]`).
+///
+/// `weights` is the host weight list, indexed by [`super::WeightId`], in the layouts the kernels
+/// read (`[oc][ky][kx][wc]`, `[ky * k + kx][wc]`, biases).
+///
+/// # Errors
+///
+/// [`HostError::Program`] for an invalid program; [`HostError::Operands`] when the weights, the
+/// arena offsets (a buffer outside the arena or unaligned) or the input do not fit it.
+pub fn run(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: &[u8],
+) -> Result<Vec<f32>, HostError> {
+    run_with(program, weights, arena, batch, input, &[])
+}
+
+/// [`run`] with `feeds` written into their buffers first.
+///
+/// # Errors
+///
+/// As [`run`]; also [`HostError::Operands`] for a feed of the wrong length or one that is not
+/// live from step 0.
+pub fn run_with(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: &[u8],
+    feeds: &[Feed<'_>],
+) -> Result<Vec<f32>, HostError> {
+    program.validate()?;
+    check_operands(program, weights, arena, batch, input)?;
+    check_feeds(program, batch, feeds)?;
+    let words = usize::try_from(arena.total_bytes / 4).unwrap_or(usize::MAX);
+    let mut mem = Memory {
+        words: vec![0; words],
+        arena,
+        program,
+        batch,
+    };
+    for feed in feeds {
+        let bits: Vec<u32> = feed.data.iter().map(|v| v.to_bits()).collect();
+        mem.write_words(feed.buffer, &bits);
+    }
+    for step in &program.steps {
+        match step {
+            Step::First(f) => first(&mut mem, weights, f, input),
+            Step::Conv(c) => convolve(&mut mem, weights, c),
+            Step::MaxPool5(p) => pool(&mut mem, p, false),
+            Step::Upsample2(p) => pool(&mut mem, p, true),
+            Step::Attn(a) => attention(&mut mem, a),
+            Step::Decode(d) => decode(&mut mem, d),
+        }
+    }
+    let out = program.output;
+    Ok(mem
+        .read_words(out)
+        .iter()
+        .map(|w| f32::from_bits(*w))
+        .collect())
+}
+
+fn check_feeds(program: &Program, batch: usize, feeds: &[Feed<'_>]) -> Result<(), HostError> {
+    let lives = program.lifetimes();
+    for feed in feeds {
+        let want = program.buffer_bytes(feed.buffer, batch) as usize / 4;
+        let live_from_start = matches!(lives.get(feed.buffer.0 as usize), Some(Some((0, _))));
+        if feed.data.len() != want || !live_from_start {
+            return Err(HostError::Operands(format!(
+                "feed of buffer {} has {} values ({want} wanted) or is not live from step 0",
+                feed.buffer.0,
+                feed.data.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_operands(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: &[u8],
+) -> Result<(), HostError> {
+    let bad = |message: String| Err(HostError::Operands(message));
+    if weights.len() != program.weights.len() {
+        return bad(format!(
+            "{} weights for a program of {}",
+            weights.len(),
+            program.weights.len()
+        ));
+    }
+    for (i, (w, d)) in weights.iter().zip(&program.weights).enumerate() {
+        if w.len() != d.len {
+            return bad(format!(
+                "weight {i} has {} elements, the program declares {}",
+                w.len(),
+                d.len
+            ));
+        }
+    }
+    let (h, w) = program.input_hw;
+    if input.len() != batch * 3 * h * w {
+        return bad(format!(
+            "input has {} bytes, {} expected",
+            input.len(),
+            batch * 3 * h * w
+        ));
+    }
+    if arena.offsets.len() != program.buffers.len() {
+        return bad("one arena offset per buffer is required".to_owned());
+    }
+    for (i, offset) in arena.offsets.iter().enumerate() {
+        let bytes = program.buffer_bytes(BufferId(i as u32), batch);
+        if offset % 4 != 0 || offset + bytes > arena.total_bytes {
+            return bad(format!(
+                "buffer {i} at byte {offset} of {bytes} does not fit the arena"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, input: &[u8]) {
+    let shape = ConvShape {
+        batch: mem.batch,
+        h: f.in_hw.0,
+        w: f.in_hw.1,
+        c_in: 3,
+        c_out: f.dst.c,
+        k: f.k,
+        stride: f.stride,
+        pad: f.pad,
+    };
+    let out = conv_first_u8(
+        &shape,
+        input,
+        &weights[f.weight.0 as usize],
+        f.wc,
+        &weights[f.bias.0 as usize],
+        f.act,
+    );
+    let (oh, ow) = shape.out_size().unwrap_or((0, 0));
+    mem.write(f.dst, oh * ow, &out);
+}
+
+fn convolve(mem: &mut Memory<'_>, weights: &[Vec<f32>], c: &Conv) {
+    let shape = ConvShape {
+        batch: mem.batch,
+        h: c.in_hw.0,
+        w: c.in_hw.1,
+        c_in: c.src.c,
+        c_out: c.dst.c,
+        k: c.k,
+        stride: c.stride,
+        pad: c.pad,
+    };
+    let (src, src_base) = mem.read(c.src);
+    let residual = c.residual.map(|r| (mem.read(r), mem.layout(r.buf)));
+    let operands = ConvOperands {
+        src: &src[src_base..],
+        src_layout: mem.layout(c.src.buf),
+        weight: &weights[c.weight.0 as usize],
+        wc: c.wc,
+        bias: &weights[c.bias.0 as usize],
+        act: c.act,
+        residual: residual.as_ref().map(|((data, base), layout)| Residual {
+            data: &data[*base..],
+            layout: *layout,
+        }),
+    };
+    let out = match c.kind {
+        ConvKind::Dense => conv(&shape, &operands),
+        ConvKind::Depthwise => dwconv(&shape, &operands),
+    };
+    let (oh, ow) = shape.out_size().unwrap_or((0, 0));
+    mem.write(c.dst, oh * ow, &out);
+}
+
+fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: p.in_hw.0,
+        w: p.in_hw.1,
+        c: p.src.c,
+    };
+    let (src, base) = mem.read(p.src);
+    let layout = mem.layout(p.src.buf);
+    let (out, pixels) = if up {
+        (
+            upsample2(&shape, &src[base..], layout),
+            4 * shape.h * shape.w,
+        )
+    } else {
+        (maxpool5(&shape, &src[base..], layout), shape.h * shape.w)
+    };
+    mem.write(p.dst, pixels, &out);
+}
+
+fn attention(mem: &mut Memory<'_>, a: &Attn) {
+    let shape = AttnShape {
+        batch: mem.batch,
+        tokens: a.hw.0 * a.hw.1,
+        heads: a.heads,
+        key_dim: a.key_dim,
+        head_dim: a.head_dim,
+        scale: a.scale,
+    };
+    let (qkv, base) = mem.read(a.qkv);
+    let out = attn_emulate(&shape, &qkv[base..], mem.layout(a.qkv.buf));
+    mem.write(a.ctx, shape.tokens, &out.ctx);
+    mem.write(a.v_out, shape.tokens, &out.v);
+}
+
+/// The two selections and the rows of the end-to-end decode, image by image.
+fn decode(mem: &mut Memory<'_>, d: &Decode) {
+    let b = &d.buffers;
+    let cls = mem
+        .read_words(d.cls)
+        .iter()
+        .map(|w| f32::from_bits(*w))
+        .collect::<Vec<_>>();
+    let boxes = mem
+        .read_words(d.boxes)
+        .iter()
+        .map(|w| f32::from_bits(*w))
+        .collect::<Vec<_>>();
+    let mut best = Vec::with_capacity(mem.batch * d.anchors);
+    let (mut first, mut second): (Vec<Ranked>, Vec<Ranked>) = (Vec::new(), Vec::new());
+    for image in cls.chunks(d.anchors * d.nc) {
+        let row_best: Vec<f32> = topk(image, d.nc, 1).iter().map(|(_, v)| *v).collect();
+        first.push(topk(&row_best, d.anchors, d.k));
+        best.extend(row_best);
+    }
+    let ids: Vec<Vec<u32>> = first
+        .iter()
+        .map(|r| r.iter().map(|(i, _)| *i).collect())
+        .collect();
+    let cand = gather_scores(&cls, d.anchors, d.nc, &ids);
+    for image in cand.chunks(d.k * d.nc) {
+        second.push(topk(image, d.k * d.nc, d.k));
+    }
+    let rows = decode_rows(&boxes, d.anchors, d.nc, &d.levels, (&first, &second));
+    mem.write_words(
+        b.best,
+        &best.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+    );
+    mem.write_words(b.sel1, &pairs(&first));
+    mem.write_words(
+        b.cand,
+        &cand.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+    );
+    mem.write_words(b.sel2, &pairs(&second));
+    mem.write_words(
+        b.rows,
+        &rows.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+    );
+}
+
+/// `(id, score bits)` words of each image's ranking, the device selection's output layout.
+fn pairs(rankings: &[Ranked]) -> Vec<u32> {
+    rankings
+        .iter()
+        .flatten()
+        .flat_map(|(id, score)| [*id, score.to_bits()])
+        .collect()
+}

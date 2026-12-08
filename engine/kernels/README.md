@@ -64,13 +64,18 @@ project's builder. A pin moves in `projects.rs`, the Dockerfile and the kernel c
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
 | `norm` | `src/norm/` | `norm_{layernorm,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
+| `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw}_f32` | `gpu_nn::kernels::conv` |
+| `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,gather_scores,decode_rows}_f32` | `gpu_nn::kernels::yolo` |
 
-`_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. All four
+`_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
+`conv` and `yolo` areas are FP32 only (the reference precision of the detection family, card P2.2): they
+read and write strided views of NHWC buffers. `norm_topk_*` takes `k` up to 512 for the detector's 300
+rows. All six
 areas are `source-only` until the first build in the builder image. Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
 the device source on the host (no GPU, no ptxas) with
-`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm`.
+`cd engine/kernels/op-nn-kernels && cargo check --offline --features elementwise,gelu,norm,conv,yolo`.
 `cargo test -p gpu_nn --test numerics` judges the emulations and planted defects against the rows
 (`OP_NUMERICS_MEASURE=1` prints the figures to re-measure a limit); `crates/gpu_nn/tests/gpu/` is the
 device leg (`--features kernels`, `CUDAKIT_REQUIRE_GPU=1`).

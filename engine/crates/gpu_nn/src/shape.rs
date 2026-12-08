@@ -13,6 +13,116 @@ pub enum ShapeError {
     KernelTooLarge(&'static str),
 }
 
+/// The activation a convolution applies after its bias; the codes are the device's (`ACT_*` in
+/// `engine/kernels/op-nn-kernels/src/conv.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Activation {
+    /// No activation.
+    None,
+    /// `x / (1 + e^-x)`.
+    Silu,
+    /// `1 / (1 + e^-x)`.
+    Sigmoid,
+}
+
+impl Activation {
+    /// The kernel's activation code.
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::Silu => 1,
+            Self::Sigmoid => 2,
+        }
+    }
+}
+
+/// Element strides of a view of an NHWC buffer: pixel `(y, x)` of image `n`, channel `c` is at
+/// `n * img + (y * width + x) * pix + c` once the slice starts at the view's first channel and row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// Elements between two pixels: the buffer's channel count.
+    pub pix: usize,
+    /// Elements between two images: rows times `pix`.
+    pub img: usize,
+}
+
+impl Layout {
+    /// A dense NHWC tensor of `h * w` pixels and `c` channels.
+    pub const fn dense(h: usize, w: usize, c: usize) -> Self {
+        Self {
+            pix: c,
+            img: h * w * c,
+        }
+    }
+
+    /// The element of pixel number `pixel` (`y * width + x`) of image `n`, channel `c`.
+    pub const fn at(self, n: usize, pixel: usize, c: usize) -> usize {
+        n * self.img + pixel * self.pix + c
+    }
+}
+
+/// A 2-D convolution with a square kernel: the geometry the conv kernels take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConvShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Input height.
+    pub h: usize,
+    /// Input width.
+    pub w: usize,
+    /// Input channels (the logical count; the weights' channel stride may be larger).
+    pub c_in: usize,
+    /// Output channels (for a depthwise convolution, equal to `c_in`).
+    pub c_out: usize,
+    /// Kernel height and width.
+    pub k: usize,
+    /// Stride.
+    pub stride: usize,
+    /// Zero padding on each side.
+    pub pad: usize,
+}
+
+impl ConvShape {
+    /// The output height and width.
+    ///
+    /// # Errors
+    ///
+    /// [`ShapeError`] for a zero dimension or a kernel larger than the padded input.
+    pub fn out_size(&self) -> Result<(usize, usize), ShapeError> {
+        for (name, value) in [
+            ("batch", self.batch),
+            ("height", self.h),
+            ("width", self.w),
+            ("input channels", self.c_in),
+            ("output channels", self.c_out),
+            ("kernel", self.k),
+            ("stride", self.stride),
+        ] {
+            if value == 0 {
+                return Err(ShapeError::Zero(name));
+            }
+        }
+        let along = |name, size: usize| {
+            let padded = size + 2 * self.pad;
+            if self.k > padded {
+                return Err(ShapeError::KernelTooLarge(name));
+            }
+            Ok((padded - self.k) / self.stride + 1)
+        };
+        Ok((along("height", self.h)?, along("width", self.w)?))
+    }
+
+    /// Elements of the dense output, `batch * oh * ow * c_out`.
+    ///
+    /// # Errors
+    ///
+    /// [`ShapeError`] as [`Self::out_size`].
+    pub fn output_len(&self) -> Result<usize, ShapeError> {
+        let (oh, ow) = self.out_size()?;
+        Ok(self.batch * oh * ow * self.c_out)
+    }
+}
+
 /// A 2-D convolution's operand: an NHWC input of `batch` images of `h * w` pixels and `c` channels
 /// read through a `kh * kw` kernel.
 ///
@@ -109,4 +219,46 @@ impl Im2colShape {
         let (oh, ow) = self.out_size()?;
         Ok(self.batch * oh * ow * self.kernel.0 * self.kernel.1 * self.c)
     }
+}
+
+/// Geometry shared by the pool, upsample and DFL kernels: images of `h * w` pixels of `c`
+/// channels read and written through views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Input height.
+    pub h: usize,
+    /// Input width.
+    pub w: usize,
+    /// Channels of the view.
+    pub c: usize,
+}
+
+/// The shape of an attention launch: `tokens = h * w` per image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttnShape {
+    /// Images in the batch.
+    pub batch: usize,
+    /// Tokens per image.
+    pub tokens: usize,
+    /// Heads.
+    pub heads: usize,
+    /// Channels of a query or key per head.
+    pub key_dim: usize,
+    /// Channels of a value per head.
+    pub head_dim: usize,
+    /// The query scale, `key_dim^-0.5` as the module computes it.
+    pub scale: f32,
+}
+
+/// The three feature levels of the decode: width, first anchor index and stride of each.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Levels {
+    /// Feature-map widths of P3, P4 and P5.
+    pub widths: [usize; 3],
+    /// Index of the first anchor of each level.
+    pub offsets: [usize; 3],
+    /// The stride of each level, in input pixels.
+    pub strides: [f32; 3],
 }

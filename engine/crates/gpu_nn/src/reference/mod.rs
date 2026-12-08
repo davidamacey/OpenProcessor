@@ -8,8 +8,11 @@
 //!
 //! Both are CUDA-free and tested on any machine; the GPU legs compare the device against them.
 
+pub mod conv;
 pub mod elementwise;
 pub mod emulate;
 pub mod norm;
+pub mod real;
 pub mod select;
 pub mod storage;
+pub mod yolo;

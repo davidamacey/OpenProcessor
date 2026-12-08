@@ -3,7 +3,7 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{elementwise, gelu, norm};
+use gpu_nn::kernels::{conv, elementwise, gelu, norm, yolo};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -17,8 +17,16 @@ const SOFTMAX: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/soft
 const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/select.rs");
 const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
 
-const SOURCES: [&str; 8] = [
-    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, SOFTMAX, SELECT,
+const CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/conv.rs");
+const POOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/pool.rs");
+const ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/attn.rs");
+const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs");
+const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decode.rs");
+const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
+
+const SOURCES: [&str; 14] = [
+    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, SOFTMAX, SELECT, CONV, POOL, ATTN, DFL,
+    DECODE, YOLO_MOD,
 ];
 
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
@@ -97,6 +105,39 @@ fn the_norm_launchers_follow_the_device_signatures() {
         .map(|(name, parameters)| ((*name).to_owned(), normalise(parameters)))
         .collect();
     check(norm::ENTRIES, &[expand(norm::ABI), f32_only]);
+}
+
+/// The launcher tables of the FP32-only areas: one entry per kernel, no `{T}`.
+fn plain(table: &[(&str, &str)]) -> Vec<(String, String)> {
+    table
+        .iter()
+        .map(|(name, parameters)| ((*name).to_owned(), normalise(parameters)))
+        .collect()
+}
+
+#[test]
+fn the_conv_launchers_follow_the_device_signatures() {
+    check(conv::ENTRIES, &[plain(conv::ABI)]);
+}
+
+#[test]
+fn the_yolo_launchers_follow_the_device_signatures() {
+    check(yolo::ENTRIES, &[plain(yolo::ABI)]);
+}
+
+#[test]
+fn the_attention_launch_shape_shares_the_device_constants() {
+    assert_eq!(
+        constant(ATTN, "MAX_TOKENS"),
+        yolo::MAX_TOKENS,
+        "the attention kernel's shared scores"
+    );
+    assert_eq!(
+        constant(YOLO_MOD, "ATTN_THREADS"),
+        yolo::ATTN_THREADS as usize
+    );
+    // A block must be whole warps for the shuffle reductions.
+    assert_eq!(yolo::ATTN_THREADS % 32, 0);
 }
 
 fn constant(source: &str, name: &str) -> usize {

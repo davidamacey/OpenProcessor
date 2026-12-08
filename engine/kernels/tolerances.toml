@@ -150,3 +150,49 @@ class = "exact"
 
 [kernels.norm_topk_merge]
 class = "exact"
+
+# The `conv` area (P2.2). FP32 sums of up to 864 terms (the deepest case measured: 3x3 over 96
+# channels) in the kernel's fixed order against the f64 oracle, host emulation only; the device's
+# figure joins at the wave. The limits are twice the largest measured: relative L2 up to 5.1e-7 and
+# max_abs up to 9.2e-5 (outputs reach magnitude 100) for the dense kernel.
+[kernels.conv_nhwc_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1.1e-6
+max_abs = 2e-4
+reason = "sum of up to 864 FP32 products: the rounding error grows with the number of terms and the output scale (relative L2 5.1e-7, max_abs 9.2e-5 measured on the host emulation, twice that here); the device figure is pending"
+
+# One division by 255 in front of 27 terms: relative L2 1.0e-7, max_abs 4.8e-7 emulated.
+[kernels.conv_first_u8_f32]
+class = "fp32_reduction"
+max_rel_l2 = 2.1e-7
+max_abs = 9.6e-7
+reason = "27 FP32 terms after a division, then SiLU: relative L2 1.0e-7 and max_abs 4.8e-7 emulated, twice that here; the device figure is pending"
+
+# 9 terms per output: relative L2 7.9e-8, max_abs 4.8e-7 emulated, inside the class.
+[kernels.conv_dw_f32]
+class = "fp32_reduction"
+
+# The `yolo` area (P2.2). Comparisons and copies are exact.
+[kernels.yolo_maxpool5_f32]
+class = "exact"
+
+[kernels.yolo_upsample2_f32]
+class = "exact"
+
+# Softmax and expectation over 16 bins: relative L2 8.2e-8, max_abs 1.9e-6 emulated (the expected
+# distance reaches 15, so the absolute error sits at the class's edge).
+[kernels.yolo_dfl_f32]
+class = "fp32_reduction"
+max_abs = 3.8e-6
+reason = "expected distances reach 15, so one FP32 ulp of the sum is 1e-6: max_abs 1.9e-6 emulated, twice that here; the device figure is pending"
+
+# Attention over 37 tokens, key_dim 8, head_dim 16: relative L2 1.3e-7, max_abs 1.5e-7 emulated.
+[kernels.yolo_attn_f32]
+class = "fp32_reduction"
+
+# Index lookups and copies; the decode's arithmetic is one IEEE operation per coordinate.
+[kernels.yolo_gather_scores_f32]
+class = "exact"
+
+[kernels.yolo_decode_rows_f32]
+class = "exact"
