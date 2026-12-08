@@ -2157,7 +2157,7 @@ __op_define() {
     }
 
     # encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the
-    # same one, else both (an encoder's models stay exported and loaded once built).
+    # same one, else both (an encoder's models stay exported once built and load on demand).
     encoder_sets_union() {
         if [[ -z "$1" ]]; then echo "$2"; elif [[ -z "$2" || "$1" == "$2" ]]; then echo "$1"; else echo both; fi
     }
@@ -4573,7 +4573,7 @@ EOF
         OP_FACES_ENABLED="$(read_env_var "$ENV_FILE" OP_FACES_ENABLED || true)"
         export OP_FACES_ENABLED
         # The library encoder: written (a re-run keeps it), and the engine sets this install builds are the earlier
-        # ones plus the asked-for ones (an encoder built once stays exported and loaded).
+        # ones plus the asked-for ones (an encoder built once stays exported and loads on demand).
         local prev_sets prev_encoder
         prev_sets="$(state_get encoders || true)"
         prev_encoder="$ENC_CURRENT"

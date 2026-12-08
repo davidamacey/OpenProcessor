@@ -344,7 +344,7 @@ def test_a_rerun_keeps_the_encoder_and_the_other_option_says_each_library_needs_
     assert other.returncode == 0, other.stderr[-1500:]
     text = other.stdout + other.stderr
     assert 're-embed' in text
-    assert 'stay exported and loaded' in text
+    assert 'stay exported and load on demand' in text
     assert env_file(shimmed)['OP_CORE_ENCODER'] == 'pe'
     state = json.loads((shimmed.root / 'inst' / '.install' / 'state.json').read_text())
     assert state['encoders'] == 'both'
