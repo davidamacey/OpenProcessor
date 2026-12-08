@@ -732,16 +732,16 @@ fn a_size_that_is_not_a_bucket_of_the_manifest_is_refused_at_construction() {
 }
 
 #[test]
-fn loading_a_pe_model_is_refused_until_the_device_executor_exists() {
+fn loading_a_pe_model_is_refused_until_the_device_session_is_wired() {
     let c = card();
     let builder = PeBuilder::new(&pe_manifest(false), 14).expect("a bucket");
     let error = c
         .registry
         .load(&ModelId::new("pe_crop_encoder"), builder, batcher(8))
-        .expect_err("no device executor");
+        .expect_err("no wired device session");
     let text = error.to_string();
     assert!(
-        text.contains("device executor is not built") && text.contains("model server"),
+        text.contains("device session is not wired") && text.contains("model server"),
         "{text}"
     );
 }

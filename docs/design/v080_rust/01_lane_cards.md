@@ -303,13 +303,18 @@ retried without new evidence.
   vectors, retrieval recall; WG speed (the decisive row, plan C).
 - **Result (CPU tiers, lane v8-p31-pe):** `engine/crates/vit_rs` (reference, lowering to `gpu_nn::net::Program`, host runner,
   weights, plan), kernel areas `attn` (rope, sdpa, addrows, setrows) and `norm_l2` (source only), `export/weights/pe.py`
-  (`pe_numpy.py`), `models/pe.rs` (refuses to build until the device executor exists). One weight copy serves both buckets
+  (`pe_numpy.py`), `models/pe.rs` (refuses to build until the registry wiring, card P2.4). One weight copy serves both buckets
   (the converter verifies the one file against PyTorch at 336 and 224). The sdpa kernel is the SIMT online-softmax form in
   FP32 and FP16; the tensor-core `mma` flash form of the sibling's `nattn_flash_lens_h64` is the owed speed arm. cuBLASLt's
   GELU epilogue is the tanh approximation (cudakit 0.3.0), so GELU is a step of its own (`gelu_erf`). Owed (pending wave
-  run): the device legs `tests/gpu/attn.rs`, the build of `attn` and `norm` in the builder image, the device executor,
+  run): the device legs `tests/gpu/attn.rs`, the build of `attn` and `norm` in the builder image, the device legs of
+  `vit_rs::exec::DeviceSession` (`vit_rs/tests/device_gpu.rs`) and of the transformer block (`gpu_nn` `tests/gpu/net_cuda.rs`),
   the card's rungs, the sam3rs comparison (L0-11), per-tensor equality of the two shipped ONNX files (L0-9).
   The tensor-table check and entries of `model.json` now live in `gpu_runtime::manifest`, shared by `yolors` and `vit_rs`.
+  **Device runner (lane v8-p31-pe, after the merge of v8-p22b-device):** the `gpu_nn::net::cuda` runner lowers and launches every vit
+  step (`Runner::with_transformer`; products on cuBLASLt, one per image so the plan key is independent of the batch, BI-1);
+  `vit_rs::exec::DeviceSession` holds both buckets in one arena. Persisting the cuBLASLt algorithms (`gpu_runtime::PlanStore`)
+  is the engine wiring's: `gpu_nn` may not depend on `gpu_runtime`, so `Runner::linear_plans` exposes the cache to insert into.
 
 ### P3.2 Plate reader (CCT-S)
 - **Goal:** fast-plate-ocr `cct-s-v2-global-model` in `vit_rs` (conv tokenizer, transformer blocks,
