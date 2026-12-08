@@ -44,6 +44,10 @@ def test_the_group_runs_the_export_script_and_records_a_stamp() -> None:
 
 def test_the_model_gets_its_config_by_name_only() -> None:
     configs = (REPO_ROOT / 'scripts/lib/config.sh').read_text()
-    assert configs.count(MODEL) == 1, 'a case arm, not a member of generate_all_configs'
+    # The plate pair is a member of the profile pass since the instance counts moved there: a seed
+    # sync carries an installed count, so only the pass can bring an upgraded install down to one.
+    assert configs.count(MODEL) == 3, (
+        'a case arm, a member of generate_all_configs, an instance cap'
+    )
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     assert f',{MODEL}}}' in compose, "Triton preloads the default install's plate reader"

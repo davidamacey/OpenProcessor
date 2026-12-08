@@ -17,7 +17,9 @@ the install last received. Whenever the seed's config differs from that record, 
 is replaced if the user did not edit it, and kept, with the new shipped file saved beside it as
 ``config.pbtxt.dist`` and a notice, if the user did. Values the installer's profile step rewrites
 (max batch size, preferred batch sizes, instance count, GPU ids) do not count as edits, and the
-instance count and GPU ids of the installed file are carried into the refreshed one. An install
+instance count and GPU ids of the installed file are carried into the refreshed one (so a release that
+lowers a count reaches an install through the installer's profile pass, which runs right after this sync:
+``triton_instance_cap`` in ``scripts/lib/config.sh``). An install
 that has no record yet is judged by the same rule against the new shipped config. An engine built
 for the old served batch is rebuilt by the installer's engine stamps (``scripts/lib/model_stamps.sh``).
 
